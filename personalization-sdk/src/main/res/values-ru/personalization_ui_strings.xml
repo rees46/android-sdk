@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="personalization_ui_back">Назад</string>
+    <string name="personalization_ui_close">Закрыть</string>
+    <string name="personalization_ui_menu">Меню</string>
+    <string name="personalization_ui_cart">Корзина</string>
+    <string name="personalization_ui_cart_count">Корзина: %1$d</string>
+    <string name="personalization_ui_account">Кабинет</string>
+    <string name="personalization_ui_clear">Очистить</string>
+    <string name="personalization_ui_increase">Увеличить</string>
+    <string name="personalization_ui_decrease">Уменьшить</string>
+    <string name="personalization_ui_show_password">Показать пароль</string>
+    <string name="personalization_ui_hide_password">Скрыть пароль</string>
+    <string name="personalization_ui_favorite">Избранное</string>
+    <string name="personalization_ui_rating">Оценка: %1$d из %2$d</string>
+</resources>

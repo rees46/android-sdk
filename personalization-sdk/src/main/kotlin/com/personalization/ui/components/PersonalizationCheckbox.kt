@@ -7,6 +7,8 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.CheckBox
 import androidx.annotation.ColorInt
 import com.personalization.ui.PersonalizationTheme
 import com.personalization.R
@@ -51,7 +53,7 @@ class PersonalizationCheckbox @JvmOverloads constructor(
             invalidate()
         }
 
-    /** Галка и черта; null — Text/Light/Primary. */
+    /** Галка и черта; null — Text/Light/Primary, у неактивного Text/Light/Hint. */
     @ColorInt
     var checkmarkColor: Int? = null
         set(value) {
@@ -96,6 +98,14 @@ class PersonalizationCheckbox @JvmOverloads constructor(
             }
             onCheckedChange?.invoke(checkState)
         }
+    }
+
+    override fun getAccessibilityClassName(): CharSequence = CheckBox::class.java.name
+
+    override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        info.isCheckable = true
+        info.isChecked = checkState == CheckState.CHECKED
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -149,8 +159,11 @@ class PersonalizationCheckbox @JvmOverloads constructor(
             CheckState.UNCHECKED -> return
         }
         glyphPaint.strokeWidth = 2f * scale
-        glyphPaint.color = checkmarkColor
-            ?: PersonalizationTheme.color(context, R.color.personalization_text_light_primary)
+        glyphPaint.color = checkmarkColor ?: PersonalizationTheme.color(
+            context,
+            if (isEnabled) R.color.personalization_text_light_primary
+            else R.color.personalization_text_light_hint
+        )
         canvas.drawPath(glyphPath, glyphPaint)
     }
 }
