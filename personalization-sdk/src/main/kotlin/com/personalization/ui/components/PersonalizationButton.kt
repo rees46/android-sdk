@@ -7,6 +7,7 @@ import android.graphics.drawable.StateListDrawable
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.Gravity
+import android.widget.Button
 import android.widget.LinearLayout
 import androidx.annotation.ColorInt
 import androidx.annotation.DrawableRes
@@ -198,6 +199,8 @@ class PersonalizationButton @JvmOverloads constructor(
 
         applyStyle()
     }
+
+    override fun getAccessibilityClassName(): CharSequence = Button::class.java.name
 
     private fun applyStyle() {
         applyTypography()
