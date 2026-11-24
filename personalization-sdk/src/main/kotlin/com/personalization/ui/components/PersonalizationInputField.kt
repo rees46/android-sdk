@@ -1,19 +1,28 @@
 package com.personalization.ui.components
 
 import android.content.Context
-import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.text.Editable
+import android.text.InputType
 import android.text.TextWatcher
+import android.text.method.PasswordTransformationMethod
+import android.text.method.SingleLineTransformationMethod
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
 import android.view.ViewTreeObserver
+import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.Spinner
 import androidx.appcompat.widget.AppCompatEditText
 import androidx.appcompat.widget.AppCompatImageView
+import androidx.core.view.AccessibilityDelegateCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.core.view.isVisible
-import androidx.core.widget.ImageViewCompat
 import androidx.core.widget.TextViewCompat
 import com.personalization.ui.PersonalizationTheme
 import com.personalization.R
@@ -21,11 +30,13 @@ import com.personalization.R
 /**
  * Поле ввода дизайн-системы.
  *
- * Источник: Figma Mobile SDK UI Kit, секция Input (167:3746), фрейм Input Field (205:10194).
- * Матрица: 3 размера x 4 состояния x 3 типа.
+ * Источник: Figma Mobile SDK UI Kit, секция Input (167:3746), фрейм Input Field (205:10194),
+ * подпись и сообщение — Label (665:14922) и Message (665:14927).
+ * Матрица: 3 размера x 5 состояний x 5 типов.
  *
  * Состояния из макета не задаются снаружи, а выводятся из самого поля:
  * Default — пусто, Filled — есть текст, Focus — поле в фокусе, Disabled — [setEnabled].
+ * Ошибку [danger] задаёт хост: рамка, подпись и сообщение становятся Semantic/Danger.
  */
 class PersonalizationInputField @JvmOverloads constructor(
     context: Context,
@@ -79,7 +90,17 @@ class PersonalizationInputField @JvmOverloads constructor(
         )
     }
 
-    enum class Type { SEARCH, INPUT, SELECT }
+    /**
+     * NUMBER — число с кнопками минус и плюс, см. [value]. PASSWORD — текст скрыт, глаз справа
+     * его показывает; своего вида у показанного пароля в макете нет, глаз красится в Text/Brand.
+     */
+    enum class Type { SEARCH, INPUT, SELECT, NUMBER, PASSWORD }
+
+    private val labelView = PersonalizationFieldLabel(context)
+    private val messageView = PersonalizationFieldMessage(context)
+
+    /** Само поле с рамкой; подпись над ним и сообщение под ним — снаружи рамки. */
+    internal val box = LinearLayout(context)
 
     private val startIcon = AppCompatImageView(context)
     private val endIcon = AppCompatImageView(context)
@@ -90,6 +111,8 @@ class PersonalizationInputField @JvmOverloads constructor(
     // Слот OnFocusChangeListener у editText один, а поле публичное — заняв его,
     // мы бы молча ломали подсветку фокуса любому, кто поставит свой слушатель.
     private val focusWatcher = ViewTreeObserver.OnGlobalFocusChangeListener { _, _ ->
+        // Недобранное число или число вне границ — обратно к последнему годному.
+        if (type == Type.NUMBER && !editText.hasFocus()) showValue()
         applyStateStyle()
     }
 
@@ -127,24 +150,103 @@ class PersonalizationInputField @JvmOverloads constructor(
     /** Нажатие на поле у типа Select: список открывает потребитель. */
     var onSelectClick: (() -> Unit)? = null
 
+    /** Подпись над полем. Пусто — без неё. */
+    var label: CharSequence? = null
+        set(value) {
+            field = value
+            labelView.text = value
+            labelView.isVisible = !value.isNullOrEmpty()
+        }
+
+    /** Сообщение под полем: подсказка или текст ошибки. Пусто — без него. */
+    var message: CharSequence? = null
+        set(value) {
+            field = value
+            messageView.text = value
+            messageView.isVisible = !value.isNullOrEmpty()
+        }
+
+    /** Ошибка в поле. У неактивного поля не показывается. */
+    var danger: Boolean = false
+        set(value) {
+            field = value
+            applyStateStyle()
+        }
+
+    /**
+     * Число у типа Number, всегда в пределах [minValue] и [maxValue]. Набранное за пределами
+     * поправляется, когда поле теряет фокус.
+     */
+    var value: Int = 0
+        set(value) {
+            field = limited(value)
+            if (type == Type.NUMBER) showValue()
+        }
+
+    /** Наименьшее число; null — без границы. */
+    var minValue: Int? = null
+        set(value) {
+            field = value
+            applyLimits()
+        }
+
+    /** Наибольшее число; null — без границы. */
+    var maxValue: Int? = null
+        set(value) {
+            field = value
+            applyLimits()
+        }
+
+    /** На сколько меняют число минус и плюс. */
+    var step: Int = 1
+
+    /** Зовётся, когда число изменил пользователь — кнопками или набором. */
+    var onValueChange: ((Int) -> Unit)? = null
+
+    /** Показан ли пароль у типа Password. */
+    var isPasswordRevealed: Boolean = false
+        set(value) {
+            field = value
+            applyPassword()
+            applyStateStyle()
+        }
+
+    /** Число на экране меняем мы сами, а не пользователь. */
+    private var settingText = false
+
+    /** Тип, под который настроены клавиатура и вид текста; у остальных их задаёт хост. */
+    private var keyboardType: Type? = null
+
     init {
-        orientation = HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
+        orientation = VERTICAL
+
+        box.orientation = HORIZONTAL
+        box.gravity = Gravity.CENTER_VERTICAL
+        labelView.isVisible = false
+        messageView.isVisible = false
+        addView(labelView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        // Вес — чтобы поле, которому хост задал высоту, занимало её целиком.
+        addView(box, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, 1f))
+        addView(messageView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         editText.background = null
         editText.setPadding(0, 0, 0, 0)
         editText.includeFontPadding = false
         editText.isSingleLine = true
 
-        addView(startIcon)
-        addView(editText, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        addView(endIcon)
+        box.addView(startIcon)
+        box.addView(editText, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        box.addView(endIcon)
 
         editText.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
-            override fun afterTextChanged(s: Editable?) = applyStateStyle()
+            override fun afterTextChanged(s: Editable?) {
+                readTypedValue()
+                applyStateStyle()
+            }
         })
+        startIcon.setOnClickListener { if (type == Type.NUMBER) stepBy(-step) }
         endIcon.setOnClickListener {
             when (type) {
                 Type.SEARCH -> {
@@ -152,12 +254,48 @@ class PersonalizationInputField @JvmOverloads constructor(
                     onClear?.invoke()
                 }
                 Type.SELECT -> onSelectClick?.invoke()
+                Type.NUMBER -> stepBy(step)
+                Type.PASSWORD -> isPasswordRevealed = !isPasswordRevealed
                 Type.INPUT -> Unit
             }
         }
         setOnClickListener { if (type == Type.SELECT) onSelectClick?.invoke() }
+        startIcon.kitRole(Button::class.java)
+        endIcon.kitRole(Button::class.java)
+        PersonalizationTouchTarget.install(startIcon)
+        PersonalizationTouchTarget.install(endIcon)
+        describeForReaders()
 
         applyAll()
+    }
+
+    /** У Select нажимается поле целиком: иначе касание текста забирает сам EditText. */
+    override fun onInterceptTouchEvent(event: MotionEvent): Boolean =
+        type == Type.SELECT || super.onInterceptTouchEvent(event)
+
+    override fun getAccessibilityClassName(): CharSequence =
+        if (type == Type.SELECT) Spinner::class.java.name else super.getAccessibilityClassName()
+
+    override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        if (type != Type.SELECT) return
+        val value = editText.text.takeUnless { it.isNullOrEmpty() } ?: placeholder
+        info.contentDescription = listOfNotNull(label, value, message).filter { it.isNotEmpty() }.joinToString(", ")
+    }
+
+    /** Подпись и ошибка поля для чтеца: сами по себе это соседние тексты, с полем не связанные. */
+    private fun describeForReaders() {
+        ViewCompat.setAccessibilityDelegate(editText, object : AccessibilityDelegateCompat() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfoCompat) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                if (labelView.isVisible) info.setLabeledBy(labelView)
+                if (danger && isEnabled) {
+                    info.isContentInvalid = true
+                    if (messageView.isVisible) info.error = messageView.text
+                }
+            }
+        })
+        ViewCompat.setAccessibilityLiveRegion(messageView, ViewCompat.ACCESSIBILITY_LIVE_REGION_POLITE)
     }
 
     override fun onAttachedToWindow() {
@@ -176,7 +314,58 @@ class PersonalizationInputField @JvmOverloads constructor(
         applyStateStyle()
     }
 
+    private fun limited(value: Int): Int {
+        val atLeast = minValue?.let { maxOf(it, value) } ?: value
+        return maxValue?.let { minOf(it, atLeast) } ?: atLeast
+    }
+
+    private fun applyLimits() {
+        value = limited(value)
+        if (type == Type.NUMBER) applyNumberKeyboard()
+        applyStateStyle()
+    }
+
+    /** [value] плюс [delta] в пределах границ; у края Int не переполняется. */
+    private fun stepped(delta: Int): Int =
+        limited((value.toLong() + delta).coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt())
+
+    private fun stepBy(delta: Int) {
+        val next = stepped(delta)
+        if (next == value) return
+        value = next
+        onValueChange?.invoke(next)
+    }
+
+    /** Число из набранного текста. Пустое и вне границ не считается: его поправит потеря фокуса. */
+    private fun readTypedValue() {
+        if (settingText || type != Type.NUMBER) return
+        val typed = editText.text?.toString()?.toIntOrNull() ?: return
+        if (typed == value || typed != limited(typed)) return
+        settingText = true
+        value = typed
+        settingText = false
+        onValueChange?.invoke(typed)
+    }
+
+    private fun showValue() {
+        // Пользователь набирает число сам — не мешать курсору.
+        if (!settingText && editText.text?.toString() != value.toString()) {
+            settingText = true
+            editText.setText(value.toString())
+            editText.setSelection(editText.text?.length ?: 0)
+            settingText = false
+        }
+        applyStateStyle()
+    }
+
     private fun applyAll() {
+        val textSize = when (size) {
+            Size.LG -> PersonalizationFieldLabel.Size.LG
+            Size.MD -> PersonalizationFieldLabel.Size.MD
+            Size.SM -> PersonalizationFieldLabel.Size.SM
+        }
+        labelView.size = textSize
+        messageView.size = textSize
         applyTypography()
         applyContent()
         applyStateStyle()
@@ -202,14 +391,20 @@ class PersonalizationInputField @JvmOverloads constructor(
         val iconSize = dpToPx(size.iconSizeDp)
         val gap = resources.getDimensionPixelSize(R.dimen.personalization_spacing_md)
 
-        startIcon.isVisible = type == Type.SEARCH
-        if (startIcon.isVisible) startIcon.setImageResource(R.drawable.personalization_ic_magnifier)
+        startIcon.isVisible = type == Type.SEARCH || type == Type.NUMBER
+        when (type) {
+            Type.SEARCH -> startIcon.setImageResource(R.drawable.personalization_ic_magnifier)
+            Type.NUMBER -> startIcon.setImageResource(R.drawable.personalization_ic_minus_large)
+            else -> Unit
+        }
         startIcon.layoutParams = LayoutParams(iconSize, iconSize).apply { marginEnd = gap }
 
         endIcon.layoutParams = LayoutParams(iconSize, iconSize).apply { marginStart = gap }
         when (type) {
             Type.SELECT -> endIcon.setImageResource(R.drawable.personalization_ic_angle_down)
             Type.SEARCH -> endIcon.setImageResource(R.drawable.personalization_ic_cross)
+            Type.NUMBER -> endIcon.setImageResource(R.drawable.personalization_ic_plus_large)
+            Type.PASSWORD -> endIcon.setImageResource(R.drawable.personalization_ic_eye_slash)
             Type.INPUT -> Unit
         }
 
@@ -218,64 +413,148 @@ class PersonalizationInputField @JvmOverloads constructor(
         editText.isFocusable = editable
         editText.isFocusableInTouchMode = editable
         editText.isCursorVisible = editable
+        editText.importantForAccessibility = if (editable) IMPORTANT_FOR_ACCESSIBILITY_AUTO else IMPORTANT_FOR_ACCESSIBILITY_NO
         isClickable = !editable
+        startIcon.isClickable = type == Type.NUMBER
+        applyKeyboard()
 
         val vertical = resources.getDimensionPixelSize(size.paddingVerticalRes)
         val start = when (type) {
-            Type.SEARCH -> vertical
-            Type.INPUT -> resources.getDimensionPixelSize(size.paddingInputRes)
+            Type.SEARCH, Type.NUMBER -> vertical
+            Type.INPUT, Type.PASSWORD -> resources.getDimensionPixelSize(size.paddingInputRes)
             Type.SELECT -> resources.getDimensionPixelSize(size.paddingSelectStartRes)
         }
         val end = when (type) {
             Type.INPUT -> resources.getDimensionPixelSize(size.paddingInputRes)
-            Type.SEARCH, Type.SELECT -> vertical
+            Type.SEARCH, Type.SELECT, Type.NUMBER, Type.PASSWORD -> vertical
         }
-        setPadding(start, vertical, end, vertical)
+        box.setPaddingRelative(start, vertical, end, vertical)
+    }
+
+    /**
+     * `setRawInputType`, а не `inputType`: второй для пароля подменяет шрифт моноширинным
+     * и сбрасывает однострочность.
+     */
+    private fun applyKeyboard() {
+        val special = type.takeIf { it == Type.NUMBER || it == Type.PASSWORD }
+        if (special == keyboardType) return
+        keyboardType = special
+        when (special) {
+            Type.NUMBER -> applyNumberKeyboard()
+            Type.PASSWORD -> editText.setRawInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+            else -> editText.setRawInputType(InputType.TYPE_CLASS_TEXT)
+        }
+        applyPassword()
+        editText.gravity = if (special == Type.NUMBER) Gravity.CENTER else Gravity.CENTER_VERTICAL or Gravity.START
+        if (special == Type.NUMBER) value = limited(value)
+    }
+
+    /** Знак минуса на клавиатуре — только когда отрицательное число возможно. */
+    private fun applyNumberKeyboard() {
+        val signed = if ((minValue ?: Int.MIN_VALUE) < 0) InputType.TYPE_NUMBER_FLAG_SIGNED else 0
+        editText.setRawInputType(InputType.TYPE_CLASS_NUMBER or signed)
+    }
+
+    private fun applyPassword() {
+        val hidden = type == Type.PASSWORD && !isPasswordRevealed
+        val method = if (hidden) PasswordTransformationMethod.getInstance() else SingleLineTransformationMethod.getInstance()
+        if (editText.transformationMethod === method) return
+        val start = editText.selectionStart
+        val end = editText.selectionEnd
+        editText.transformationMethod = method
+        if (start >= 0 && end >= 0) editText.setSelection(start, end)
     }
 
     private fun applyStateStyle() {
         val filled = !editText.text.isNullOrEmpty()
         // Крестик — это очистка, поэтому он появляется только когда есть что чистить.
         endIcon.isVisible = when (type) {
-            Type.SELECT -> true
+            Type.SELECT, Type.NUMBER, Type.PASSWORD -> true
             Type.SEARCH -> filled && isEnabled
             Type.INPUT -> false
         }
 
-        val foreground = PersonalizationTheme.color(context,
-            if (filled && isEnabled) R.color.personalization_text_primary
-            else R.color.personalization_text_hint
+        editText.setTextColor(
+            PersonalizationTheme.color(
+                context,
+                if (filled && isEnabled) R.color.personalization_text_primary
+                else R.color.personalization_text_hint
+            )
         )
-        editText.setTextColor(foreground)
         editText.setHintTextColor(
             PersonalizationTheme.color(context, R.color.personalization_text_hint)
         )
-        // В макете иконка идёт в цвет текста: серая в Default и Disabled, тёмная в Filled.
-        val tint = ColorStateList.valueOf(foreground)
-        ImageViewCompat.setImageTintList(startIcon, tint)
-        ImageViewCompat.setImageTintList(endIcon, tint)
+        applyIcons()
+
+        val failed = danger && isEnabled
+        val fieldState = when {
+            !isEnabled -> PersonalizationFieldLabel.State.DISABLED
+            failed -> PersonalizationFieldLabel.State.DANGER
+            else -> PersonalizationFieldLabel.State.DEFAULT
+        }
+        if (labelView.state != fieldState) labelView.state = fieldState
+        if (messageView.state != fieldState) messageView.state = fieldState
 
         val focused = editText.hasFocus() && isEnabled
-        val key = (if (focused) 1 else 0) or (if (isEnabled) 2 else 0) or (size.ordinal shl 2)
+        val key = (if (focused) 1 else 0) or (if (isEnabled) 2 else 0) or (if (failed) 4 else 0) or (size.ordinal shl 3)
         if (key == appliedBackgroundKey) return
         appliedBackgroundKey = key
 
-        val borderColor = if (focused) {
-            R.color.personalization_line_input_focus
-        } else {
-            R.color.personalization_line_input
+        val borderColor = when {
+            failed -> R.color.personalization_semantic_danger
+            focused -> R.color.personalization_line_input_focus
+            else -> R.color.personalization_line_input
         }
         val fillColor = if (isEnabled) {
             R.color.personalization_background_input
         } else {
             R.color.personalization_background_input_disabled
         }
-        background = GradientDrawable().apply {
+        box.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = PersonalizationTheme.radius(context, size.radiusRes)
             setColor(PersonalizationTheme.color(context, fillColor))
             setStroke(dpToPx(1), PersonalizationTheme.color(context, borderColor))
         }
+    }
+
+    /**
+     * Лупа всегда Text/Secondary, крестик, стрелка и глаз — Text/Hint (показанный пароль —
+     * Text/Brand). Минус и плюс — Text/Secondary, на границе и у неактивного поля Text/Hint.
+     */
+    private fun applyIcons() {
+        val canDecrease = isEnabled && stepped(-step) < value
+        val canIncrease = isEnabled && stepped(step) > value
+        startIcon.kitTint(
+            if (type == Type.NUMBER && !canDecrease) R.color.personalization_text_hint
+            else R.color.personalization_text_secondary
+        )
+        endIcon.kitTint(
+            when {
+                type == Type.NUMBER && canIncrease -> R.color.personalization_text_secondary
+                type == Type.PASSWORD && isPasswordRevealed && isEnabled -> R.color.personalization_text_brand
+                else -> R.color.personalization_text_hint
+            }
+        )
+        startIcon.isEnabled = type != Type.NUMBER || canDecrease
+        endIcon.isEnabled = if (type == Type.NUMBER) canIncrease else isEnabled
+
+        startIcon.contentDescription =
+            if (type == Type.NUMBER) resources.getString(R.string.personalization_ui_decrease) else null
+        endIcon.contentDescription = when (type) {
+            Type.SEARCH -> resources.getString(R.string.personalization_ui_clear)
+            Type.NUMBER -> resources.getString(R.string.personalization_ui_increase)
+            Type.PASSWORD -> resources.getString(
+                if (isPasswordRevealed) R.string.personalization_ui_hide_password
+                else R.string.personalization_ui_show_password
+            )
+            Type.SELECT, Type.INPUT -> null
+        }
+        // У Select нажимается всё поле, стрелка отдельно чтецу не нужна.
+        startIcon.importantForAccessibility =
+            if (type == Type.NUMBER) IMPORTANT_FOR_ACCESSIBILITY_YES else IMPORTANT_FOR_ACCESSIBILITY_NO
+        endIcon.importantForAccessibility =
+            if (type == Type.SELECT) IMPORTANT_FOR_ACCESSIBILITY_NO else IMPORTANT_FOR_ACCESSIBILITY_YES
     }
 
     private fun dpToPx(dp: Int): Int =
