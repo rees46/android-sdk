@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Иконка angle-right дизайн-системы. Перекрашивается через android:tint
+  или app:tint на ImageView — цвет здесь чёрный по умолчанию.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="32dp"
+    android:height="32dp"
+    android:viewportWidth="32"
+    android:viewportHeight="32">
+    <path
+        android:pathData="M12.2929 8.29289C12.6834 7.90237 13.3164 7.90237 13.707 8.29289L20.707 15.2929C21.0974 15.6834 21.0975 16.3165 20.707 16.707L13.707 23.707C13.3165 24.0975 12.6834 24.0974 12.2929 23.707C11.9024 23.3164 11.9024 22.6834 12.2929 22.2929L18.5859 15.9999L12.2929 9.70696C11.9024 9.31643 11.9024 8.68342 12.2929 8.29289Z"
+        android:fillColor="#000000"/>
+</vector>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Иконка heart-fill дизайн-системы. Перекрашивается через android:tint
+  или app:tint на ImageView — цвет здесь чёрный по умолчанию.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M12.0585 4.15052C14.6186 1.61649 18.7665 1.61649 21.3266 4.15052C23.8907 6.68876 23.8908 10.8071 21.3266 13.3453L20.7399 13.9247V13.9262L13.4281 21.1639C12.6386 21.9453 11.3612 21.9453 10.5717 21.1639L2.67324 13.3453C0.108907 10.8071 0.108935 6.68877 2.67324 4.15052C5.23329 1.61653 9.38048 1.6166 11.9406 4.15052L11.9992 4.20838L12.0585 4.15052Z"
+        android:fillColor="#000000"/>
+</vector>

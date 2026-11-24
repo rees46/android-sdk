@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Иконка check-circle дизайн-системы. Перекрашивается через android:tint
+  или app:tint на ImageView — цвет здесь чёрный по умолчанию.
+  fillType требует API 24; ниже отрабатывает VectorDrawableCompat
+  из appcompat, который уже в зависимостях.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="80dp"
+    android:height="80dp"
+    android:viewportWidth="80"
+    android:viewportHeight="80">
+    <path
+        android:pathData="M51.9824 29.4824C52.9587 28.5061 54.5413 28.5061 55.5176 29.4824C56.4939 30.4587 56.4939 32.0413 55.5176 33.0176L36.7676 51.7676C35.7913 52.7439 34.2087 52.7439 33.2324 51.7676L24.4824 43.0176C23.5061 42.0413 23.5061 40.4587 24.4824 39.4824C25.4587 38.5061 27.0413 38.5061 28.0176 39.4824L35 46.4648L51.9824 29.4824Z"
+        android:fillColor="#000000"/>
+    <path
+        android:pathData="M40 5C59.33 5 75 20.67 75 40C75 59.33 59.33 75 40 75C20.67 75 5 59.33 5 40C5 20.67 20.67 5 40 5ZM40 10C23.4315 10 10 23.4315 10 40C10 56.5685 23.4315 70 40 70C56.5685 70 70 56.5685 70 40C70 23.4315 56.5685 10 40 10Z"
+        android:fillColor="#000000"
+        android:fillType="evenOdd"/>
+</vector>

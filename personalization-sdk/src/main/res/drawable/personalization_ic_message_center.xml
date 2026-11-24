@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Иконка message-center дизайн-системы. Перекрашивается через android:tint
+  или app:tint на ImageView — цвет здесь чёрный по умолчанию.
+  fillType требует API 24; ниже отрабатывает VectorDrawableCompat
+  из appcompat, который уже в зависимостях.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="32dp"
+    android:height="32dp"
+    android:viewportWidth="32"
+    android:viewportHeight="32">
+    <path
+        android:pathData="M22 16C22.5523 16 23 16.4477 23 17C23 17.5523 22.5523 18 22 18H10C9.44772 18 9 17.5523 9 17C9 16.4477 9.44772 16 10 16H22Z"
+        android:fillColor="#000000"/>
+    <path
+        android:pathData="M22 11C22.5523 11 23 11.4477 23 12C23 12.5523 22.5523 13 22 13H10C9.44772 13 9 12.5523 9 12C9 11.4477 9.44772 11 10 11H22Z"
+        android:fillColor="#000000"/>
+    <path
+        android:pathData="M26.2061 3.00488C28.3194 3.11211 30 4.85996 30 7V22C30 24.2091 28.2091 26 26 26H20.4141L16.707 29.707C16.3165 30.0976 15.6835 30.0976 15.293 29.707L11.5859 26H6C3.85996 26 2.11211 24.3194 2.00488 22.2061L2 22V7C2 4.79086 3.79086 3 6 3H26L26.2061 3.00488ZM6 5C4.89543 5 4 5.89543 4 7V22L4.01074 22.2041C4.113 23.2128 4.96435 24 6 24H12C12.2652 24 12.5195 24.1054 12.707 24.293L16 27.5859L19.293 24.293L19.3662 24.2266C19.5442 24.0807 19.7679 24 20 24H26L26.2041 23.9893C27.2128 23.887 28 23.0357 28 22V7C28 5.96435 27.2128 5.11301 26.2041 5.01074L26 5H6Z"
+        android:fillColor="#000000"
+        android:fillType="evenOdd"/>
+</vector>
