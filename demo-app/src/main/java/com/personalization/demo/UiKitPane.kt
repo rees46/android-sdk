@@ -68,7 +68,6 @@ import com.personalization.ui.components.PersonalizationProductCard
 import com.personalization.ui.components.PersonalizationProductImage
 import com.personalization.ui.components.PersonalizationProductsBlock
 import com.personalization.ui.components.PersonalizationProductsGrid
-import com.personalization.ui.components.PersonalizationRating
 import com.personalization.ui.components.PersonalizationSearchResultsTitle
 import com.personalization.ui.components.PersonalizationTag
 import com.personalization.ui.components.PersonalizationTitle
@@ -197,6 +196,7 @@ private fun ComponentsShowcase() {
                 PersonalizationInputField(ctx).apply { size = PersonalizationInputField.Size.MD; type = PersonalizationInputField.Type.INPUT; placeholder = "Disabled"; isEnabled = false }
             )
         }
+        FieldExhibits()
         Exhibit("Title — plain, with trailing action, with leading back") { ctx ->
             ctx.column(
                 PersonalizationTitle(ctx).apply { text = "Recommended for you" },
@@ -224,7 +224,7 @@ private fun ComponentsShowcase() {
             )
         }
         Exhibit("List Label") { ctx -> PersonalizationListLabel(ctx).apply { text = "Popular categories" } }
-        Exhibit("Badge — warning LG / MD / SM, danger") { ctx ->
+        Exhibit("Badge — with a word and a discount") { ctx ->
             ctx.row(
                 ctx.badge("New", PersonalizationBadge.Size.LG),
                 ctx.badge("New", PersonalizationBadge.Size.MD),
@@ -245,18 +245,21 @@ private fun ComponentsShowcase() {
                     ctx.checkbox(PersonalizationCheckbox.CheckState.UNCHECKED),
                     ctx.checkbox(PersonalizationCheckbox.CheckState.CHECKED),
                     ctx.checkbox(PersonalizationCheckbox.CheckState.INDETERMINATE),
-                    ctx.checkbox(PersonalizationCheckbox.CheckState.CHECKED).apply { isEnabled = false }
+                    ctx.checkbox(PersonalizationCheckbox.CheckState.CHECKED).apply { isEnabled = false },
+                    ctx.checkbox(PersonalizationCheckbox.CheckState.INDETERMINATE).apply { isEnabled = false },
+                    ctx.checkbox(PersonalizationCheckbox.CheckState.UNCHECKED).apply { isEnabled = false }
                 ),
                 PersonalizationCheckboxWithLabel(ctx).apply { text = "In stock only"; checkState = PersonalizationCheckbox.CheckState.CHECKED }
             )
         }
-        Exhibit("Dots, Count, Rating") { ctx ->
+        ControlExhibits()
+        Exhibit("Dots, Count") { ctx ->
             ctx.column(
                 PersonalizationDots(ctx).apply { count = 5; selectedIndex = 1 },
-                PersonalizationCount(ctx).apply { set("Showing", 12, "of", 128) },
-                PersonalizationRating(ctx).apply { set("4.7", 128) }
+                PersonalizationCount(ctx).apply { set("Showing", 12, "of", 128) }
             )
         }
+        IndicatorExhibits()
         Exhibit("Loader, Favorites Badge") { ctx -> ctx.row(PersonalizationLoader(ctx), PersonalizationFavoritesBadge(ctx)) }
         Exhibit("Product Image — 1:1, 4:3, 3:4") { ctx ->
             ctx.row(
@@ -266,9 +269,14 @@ private fun ComponentsShowcase() {
             )
         }
         Exhibit("Empty State") { ctx -> PersonalizationEmptyState(ctx).apply { text = "No results for your request." } }
+        NavigationExhibits()
         Exhibit("Barcode — Code 128 on a white plate") { ctx -> ctx.barcode("2000012345678") }
         Exhibit("Icons — the full set, 24 dp") { ctx ->
-            ctx.hscroll(ctx.row(*DemoIcons.all.map { ctx.icon(it) }.toTypedArray()))
+            ctx.column(
+                *DemoIcons.all.chunked(10)
+                    .map { line -> ctx.row(*line.map { ctx.icon(it) }.toTypedArray()) }
+                    .toTypedArray()
+            )
         }
     }
 }
@@ -582,12 +590,12 @@ internal fun Context.column(vararg children: View): LinearLayout = LinearLayout(
     }
 }
 
-private fun Context.hscroll(child: View): HorizontalScrollView = HorizontalScrollView(this).apply {
+internal fun Context.hscroll(child: View): HorizontalScrollView = HorizontalScrollView(this).apply {
     isHorizontalScrollBarEnabled = false
     addView(child, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 }
 
-private fun Context.button(
+internal fun Context.button(
     label: String?,
     size: PersonalizationButton.Size,
     view: PersonalizationButton.ButtonView = PersonalizationButton.ButtonView.PRIMARY
@@ -597,7 +605,7 @@ private fun Context.button(
     buttonView = view
 }
 
-private fun Context.buttonGroup(size: PersonalizationButtonGroup.Size): PersonalizationButtonGroup =
+internal fun Context.buttonGroup(size: PersonalizationButtonGroup.Size): PersonalizationButtonGroup =
     PersonalizationButtonGroup(this).apply {
         this.size = size
         items = listOf(
@@ -606,7 +614,7 @@ private fun Context.buttonGroup(size: PersonalizationButtonGroup.Size): Personal
         )
     }
 
-private fun Context.badge(
+internal fun Context.badge(
     label: String,
     size: PersonalizationBadge.Size,
     view: PersonalizationBadge.BadgeView = PersonalizationBadge.BadgeView.WARNING
@@ -813,7 +821,34 @@ private object DemoIcons {
         SdkR.drawable.personalization_ic_magnifier,
         SdkR.drawable.personalization_ic_rosette,
         SdkR.drawable.personalization_ic_spacing_md,
-        SdkR.drawable.personalization_ic_star_fill
+        SdkR.drawable.personalization_ic_star_fill,
+        SdkR.drawable.personalization_ic_angle_large_down,
+        SdkR.drawable.personalization_ic_angle_large_left,
+        SdkR.drawable.personalization_ic_angle_large_up,
+        SdkR.drawable.personalization_ic_angle_right,
+        SdkR.drawable.personalization_ic_arrow_out_up_right,
+        SdkR.drawable.personalization_ic_arrow_right,
+        SdkR.drawable.personalization_ic_arrow_to_top_bar,
+        SdkR.drawable.personalization_ic_bags,
+        SdkR.drawable.personalization_ic_check_circle,
+        SdkR.drawable.personalization_ic_check_large,
+        SdkR.drawable.personalization_ic_check_rosette,
+        SdkR.drawable.personalization_ic_envelope,
+        SdkR.drawable.personalization_ic_exclamation_circle,
+        SdkR.drawable.personalization_ic_eye_slash,
+        SdkR.drawable.personalization_ic_heart,
+        SdkR.drawable.personalization_ic_heart_fill,
+        SdkR.drawable.personalization_ic_log_out,
+        SdkR.drawable.personalization_ic_message_center,
+        SdkR.drawable.personalization_ic_message_left_check,
+        SdkR.drawable.personalization_ic_minus_large,
+        SdkR.drawable.personalization_ic_pen_paper,
+        SdkR.drawable.personalization_ic_plus_large,
+        SdkR.drawable.personalization_ic_shopping_cart,
+        SdkR.drawable.personalization_ic_star,
+        SdkR.drawable.personalization_ic_trash_can_alt,
+        SdkR.drawable.personalization_ic_trash_can_alt_fill,
+        SdkR.drawable.personalization_ic_user_hexagon
     )
 }
 
