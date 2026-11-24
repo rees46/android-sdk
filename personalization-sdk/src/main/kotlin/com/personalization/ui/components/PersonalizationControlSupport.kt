@@ -34,17 +34,28 @@ internal fun View.kitDisabledOpacity(): Float =
  * Кегль, интерлиньяж и начертание. Размеры заданы числами, а не стилем: у компонентов они
  * часто смешаны с соседних ступеней (18/24, 14/16, 20/24).
  * Трекинг — со ступени кегля: 0.05px у 12 и 14, -0.5px у 30, у остальных ноль.
+ *
+ * Высота строки в макете — вся строка, а Android прибавляет её только между строками: однострочный
+ * текст 16/24 занял бы 19. Недостающее добавляют поля сверху и снизу поровну, поэтому свои
+ * поля вью задаются здесь же — [horizontal], [top] и [bottom] в пикселях.
  */
-internal fun TextView.kitText(sizeSp: Int, lineHeightSp: Int, emphasized: Boolean = false) {
+internal fun TextView.kitText(
+    sizeSp: Int,
+    lineHeightSp: Int,
+    emphasized: Boolean = false,
+    horizontal: Int = 0,
+    top: Int = 0,
+    bottom: Int = 0
+) {
     includeFontPadding = false
     typeface = PersonalizationTheme.typeface(context, emphasized)
     setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp.toFloat())
-    TextViewCompat.setLineHeight(
-        this,
-        TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_SP, lineHeightSp.toFloat(), resources.displayMetrics
-        ).toInt()
-    )
+    val lineHeight = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_SP, lineHeightSp.toFloat(), resources.displayMetrics
+    ).toInt()
+    TextViewCompat.setLineHeight(this, lineHeight)
+    val leading = (lineHeight - paint.getFontMetricsInt(null)).coerceAtLeast(0)
+    setPadding(horizontal, top + leading / 2, horizontal, bottom + leading - leading / 2)
     setLetterSpacingCompat(
         when (sizeSp) {
             12, 14 -> 0.05f / sizeSp

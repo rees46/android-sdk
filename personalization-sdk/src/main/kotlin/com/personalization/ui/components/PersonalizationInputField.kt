@@ -429,6 +429,8 @@ class PersonalizationInputField @JvmOverloads constructor(
             Type.SEARCH, Type.SELECT, Type.NUMBER, Type.PASSWORD -> vertical
         }
         box.setPaddingRelative(start, vertical, end, vertical)
+        // Без иконки поле было бы высотой со шрифт: в макете оно одинаковое у всех типов.
+        box.minimumHeight = resources.getDimensionPixelSize(size.lineHeightRes) + vertical * 2
     }
 
     /**

@@ -84,8 +84,9 @@ class PersonalizationBadge @JvmOverloads constructor(
         val padH = dpToPx(size.paddingHorizontalDp)
         val padV = dpToPx(size.paddingVerticalDp)
         setPadding(padH, padV, padH, padV)
-        // Одна цифра в макете стоит в квадрате: ширина не меньше высоты.
-        minWidth = spToPx(size.lineHeightSp) + padV * 2
+        // Высота — по интерлиньяжу, а не по шрифту: одна цифра в макете стоит в квадрате.
+        minHeight = spToPx(size.lineHeightSp) + padV * 2
+        minWidth = minHeight
 
         background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
