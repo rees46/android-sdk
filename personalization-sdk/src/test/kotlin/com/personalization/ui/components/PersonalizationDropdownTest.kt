@@ -3,6 +3,7 @@ package com.personalization.ui.components
 import android.app.Activity
 import android.content.Context
 import android.os.Looper
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -78,10 +79,10 @@ class PersonalizationDropdownTest {
         assertFalse(dropdown.rows[2].isEnabled)
     }
 
-    private fun anchored(width: Int): View {
+    private fun anchored(width: Int, gravity: Int = Gravity.TOP): View {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         val anchor = View(activity)
-        activity.setContentView(FrameLayout(activity).apply { addView(anchor, FrameLayout.LayoutParams(width, 40)) })
+        activity.setContentView(FrameLayout(activity).apply { addView(anchor, FrameLayout.LayoutParams(width, 40, gravity)) })
         shadowOf(Looper.getMainLooper()).idle()
         return anchor
     }
@@ -129,5 +130,14 @@ class PersonalizationDropdownTest {
         val window = popup()
         assertTrue("${window.height}", window.height in 1 until 80 * context.px(32))
         assertTrue(window.height <= window.getMaxAvailableHeight(anchor))
+    }
+
+    @Test
+    fun `at the bottom of the screen it opens above the anchor and does not cover it`() {
+        val anchor = anchored(100, Gravity.BOTTOM)
+        val dropdown = PersonalizationDropdown(anchor.context).apply { items = List(80) { Item("$it", "Item $it") } }
+        dropdown.show(anchor)
+        val top = IntArray(2).also(anchor::getLocationOnScreen)[1]
+        assertTrue("${popup().height} above $top", popup().height in 1..(top - 2 * context.px(4)))
     }
 }

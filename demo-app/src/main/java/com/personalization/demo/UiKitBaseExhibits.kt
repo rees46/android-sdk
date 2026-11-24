@@ -1,6 +1,7 @@
 package com.personalization.demo
 
 import android.content.Context
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -117,6 +118,7 @@ internal fun FieldExhibits() {
         FrameLayout(ctx).apply {
             // Room for the Elevation 2 shadow, which the exhibit's bounds would otherwise cut square.
             setPadding(ctx.dp(12), ctx.dp(8), ctx.dp(12), ctx.dp(24))
+            clipToPadding = false
             addView(
                 ctx.dropdown("Menu item", "Menu item 2", "Menu item 3", "Disabled", disabled = "Disabled"),
                 FrameLayout.LayoutParams(ctx.dp(173), ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -297,8 +299,8 @@ internal fun NavigationExhibits() {
             items = DemoCategories.all
             activeId = "ps4"
         }.let { drawer ->
-            // A full-screen menu in a list of exhibits: it is given a height.
-            FrameLayout(ctx).apply {
+            // A full-screen menu in a list of exhibits: it is given a height, and scrolls instead of the list.
+            OwnScrollFrame(ctx).apply {
                 addView(drawer, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ctx.dp(420)))
             }
         }
@@ -319,7 +321,14 @@ internal fun NavigationExhibits() {
             }
         )
     }
-    Exhibit("Modal Bar — the cart total") { ctx -> ctx.cartBar() }
+    Exhibit("Modal Bar — the cart total") { ctx ->
+        // On the screen's own background: the bar is white in the light theme.
+        FrameLayout(ctx).apply {
+            setBackgroundColor(PersonalizationTheme.color(ctx, SdkR.color.personalization_background_generic))
+            setPadding(0, ctx.dp(24), 0, 0)
+            addView(ctx.cartBar())
+        }
+    }
     Exhibit("Alert Bar — dark in both themes") { ctx ->
         PersonalizationAlertBar(ctx).apply {
             text = "Keep at least one channel, otherwise we cannot tell you about the delivery"
@@ -432,6 +441,14 @@ private fun Context.caption(text: String, color: Int, sizeSp: Float): View = App
     this.text = text
     textSize = sizeSp
     setTextColor(PersonalizationTheme.color(context, color))
+}
+
+/** Keeps the touches inside: the list of exhibits would scroll instead of what is in the frame. */
+private class OwnScrollFrame(context: Context) : FrameLayout(context) {
+    override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) parent?.requestDisallowInterceptTouchEvent(true)
+        return super.onInterceptTouchEvent(event)
+    }
 }
 
 private object DemoCategories {

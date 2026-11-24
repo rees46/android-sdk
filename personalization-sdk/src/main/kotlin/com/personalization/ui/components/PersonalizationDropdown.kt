@@ -169,7 +169,6 @@ class PersonalizationDropdown @JvmOverloads constructor(
 
         val frame = Rect().also(anchor::getWindowVisibleDisplayFrame)
         val gap = kitDimen(R.dimen.personalization_spacing_sm)
-        val available = window.getMaxAvailableHeight(anchor, gap) - gap
         val maxWidth = (frame.width() - gap * 2).coerceAtLeast(anchor.width)
         measure(
             MeasureSpec.makeMeasureSpec(maxWidth, MeasureSpec.AT_MOST),
@@ -181,6 +180,12 @@ class PersonalizationDropdown @JvmOverloads constructor(
             MeasureSpec.makeMeasureSpec(window.width, MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
         )
+        // Куда открыть, решаем сами: PopupWindow, открывая вверх, оставил бы зазор внахлёст на якорь.
+        val location = IntArray(2).also(anchor::getLocationOnScreen)
+        val below = frame.bottom - (location[1] + anchor.height) - gap * 2
+        val above = location[1] - frame.top - gap * 2
+        val under = measuredHeight <= below || below >= above
+        val available = if (under) below else above
         window.height = if (available > 0) measuredHeight.coerceAtMost(available) else measuredHeight
 
         window.setOnDismissListener {
@@ -191,7 +196,7 @@ class PersonalizationDropdown @JvmOverloads constructor(
             onDismiss?.invoke()
         }
         popup = window
-        window.showAsDropDown(anchor, 0, gap, Gravity.START)
+        window.showAsDropDown(anchor, 0, if (under) gap else -(anchor.height + window.height + gap), Gravity.START)
         scrollToSelected()
     }
 
