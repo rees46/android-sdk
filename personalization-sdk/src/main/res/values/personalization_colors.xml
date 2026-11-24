@@ -2,7 +2,7 @@
 <!--
   Цвета дизайн-системы, светлая тема.
   Figma Mobile SDK UI Kit (SSwS49L1fG1psWA7xbakV6), коллекция переменных Color,
-  режимы Light и Dark. Сверено 2026-09-23.
+  режимы Light и Dark. Сверено 2026-11-24.
 
   Формат #AARRGGBB. Значения ниже уже с прозрачностью,
   отдельного альфа-канала выставлять не нужно.
@@ -11,11 +11,42 @@
 
     <!-- brand -->
     <color name="personalization_brand_primary">#FF007DF2</color>
+    <color name="personalization_brand_primary_heavy">#FF004BC0</color>
+    <!-- Brand/Primary с прозрачностью 65%. -->
+    <color name="personalization_brand_primary_subtle">#A6007DF2</color>
+    <color name="personalization_brand_secondary">#FF737373</color>
+    <color name="personalization_brand_secondary_heavy">#FF262626</color>
+    <!-- Brand/Secondary с прозрачностью 65%. -->
+    <color name="personalization_brand_secondary_subtle">#A6737373</color>
+    <color name="personalization_brand_white">#FFFFFFFF</color>
+    <color name="personalization_brand_black">#FF000000</color>
+    <color name="personalization_brand_background">#FFF2F2F2</color>
 
     <!-- neutral: полупрозрачная ступень, одинаково заметна на любом фоне — заглушки картинок -->
     <color name="personalization_neutral_50">#0D000000</color>
     <!-- подложка таймера сторис -->
     <color name="personalization_neutral_100">#1A000000</color>
+    <!-- старшие ступени той же шкалы -->
+    <color name="personalization_neutral_200">#33000000</color>
+    <color name="personalization_neutral_300">#4D000000</color>
+    <color name="personalization_neutral_400">#66000000</color>
+    <color name="personalization_neutral_500">#80000000</color>
+    <color name="personalization_neutral_600">#99000000</color>
+    <color name="personalization_neutral_700">#B2000000</color>
+    <color name="personalization_neutral_800">#CC000000</color>
+    <color name="personalization_neutral_900">#E5000000</color>
+
+    <!-- neutral solid: та же шкала без прозрачности, для поверхностей -->
+    <color name="personalization_neutral_50_solid">#FFF2F2F2</color>
+    <color name="personalization_neutral_100_solid">#FFE5E5E5</color>
+    <color name="personalization_neutral_200_solid">#FFCCCCCC</color>
+    <color name="personalization_neutral_300_solid">#FFB2B2B2</color>
+    <color name="personalization_neutral_400_solid">#FF8C8C8C</color>
+    <color name="personalization_neutral_500_solid">#FF737373</color>
+    <color name="personalization_neutral_600_solid">#FF4D4D4D</color>
+    <color name="personalization_neutral_700_solid">#FF333333</color>
+    <color name="personalization_neutral_800_solid">#FF262626</color>
+    <color name="personalization_neutral_900_solid">#FF0D0D0D</color>
 
     <!-- semantic -->
     <color name="personalization_semantic_warning">#FFF37A17</color>
@@ -23,6 +54,18 @@
     <color name="personalization_semantic_info">#FF0087E8</color>
     <!-- кольцо просмотренной сторис -->
     <color name="personalization_semantic_neutral_subtle">#FFCCCCCC</color>
+    <!-- Heavy и Subtle — тёмная и светлая пара к основному; в тёмной теме меняются местами -->
+    <color name="personalization_semantic_info_heavy">#FF0068B2</color>
+    <color name="personalization_semantic_info_subtle">#FF32B9FF</color>
+    <color name="personalization_semantic_warning_heavy">#FFAF4A09</color>
+    <color name="personalization_semantic_warning_subtle">#FFFFAE5C</color>
+    <color name="personalization_semantic_success">#FF16AE13</color>
+    <color name="personalization_semantic_success_heavy">#FF0A770A</color>
+    <color name="personalization_semantic_success_subtle">#FF71FF6A</color>
+    <color name="personalization_semantic_danger_heavy">#FF9A0000</color>
+    <color name="personalization_semantic_danger_subtle">#FFFF8C8C</color>
+    <color name="personalization_semantic_neutral">#FF737373</color>
+    <color name="personalization_semantic_neutral_heavy">#FF262626</color>
 
     <!-- background -->
     <color name="personalization_background_generic">#FFF2F2F2</color>
@@ -31,9 +74,11 @@
          в тёмной: Card #1A1A1A, Float #262626, Modal #333333. -->
     <color name="personalization_background_float">#FFFFFFFF</color>
     <color name="personalization_background_modal">#FFFFFFFF</color>
-    <color name="personalization_background_input">#FFF2F2F2</color>
+    <color name="personalization_background_input">#FFFFFFFF</color>
     <color name="personalization_background_transparent">#00FFFFFF</color>
     <color name="personalization_background_input_disabled">#0D000000</color>
+    <!-- карточка опроса поверх слайда: белая 50% -->
+    <color name="personalization_background_survey">#80FFFFFF</color>
 
     <!-- button -->
     <color name="personalization_button_primary">#FF007DF2</color>
