@@ -13,7 +13,7 @@ import androidx.core.graphics.PathParser
 import com.personalization.R
 
 /**
- * Сердце «в избранном» на карточке товара, 24x24.
+ * Сердце «в избранном»: 24x24 на карточке товара и 32x32 на странице товара.
  *
  * Источник: Figma Mobile SDK UI Kit, секция Badge, фрейм Badge/Favorites (669:18405).
  * Пустое — заливка Background/Generic с рамкой 2 Line/Generic внутрь контура, отмеченное —
@@ -26,6 +26,15 @@ class PersonalizationHeartBadge @JvmOverloads constructor(
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
+
+    enum class Size(internal val sideDp: Int) { MD(24), LG(32) }
+
+    var size: Size = Size.MD
+        set(value) {
+            field = value
+            requestLayout()
+            invalidate()
+        }
 
     var isChecked: Boolean = false
         set(value) {
@@ -71,14 +80,14 @@ class PersonalizationHeartBadge @JvmOverloads constructor(
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val side = kitDp(SIDE_DP)
+        val side = kitDp(size.sideDp)
         setMeasuredDimension(resolveSize(side, widthMeasureSpec), resolveSize(side, heightMeasureSpec))
     }
 
     override fun onDraw(canvas: Canvas) {
         val side = minOf(width, height).toFloat()
         if (side <= 0f) return
-        val scale = side / SIDE_DP
+        val scale = side / GLYPH_DP
         matrix.setScale(scale, scale)
         matrix.postTranslate((width - side) / 2f, (height - side) / 2f)
         glyph.transform(matrix, path)
@@ -90,7 +99,8 @@ class PersonalizationHeartBadge @JvmOverloads constructor(
         if (isChecked) return
 
         // Рамка внутрь контура: штрих вдвое толще, наружная половина отрезана контуром.
-        borderPaint.strokeWidth = BORDER_DP * 2 * scale
+        // Толщина в обоих размерах одна.
+        borderPaint.strokeWidth = BORDER_DP * 2 * resources.displayMetrics.density
         borderPaint.color = kitColor(R.color.personalization_line_generic)
         val save = canvas.save()
         canvas.clipPath(path)
@@ -99,7 +109,8 @@ class PersonalizationHeartBadge @JvmOverloads constructor(
     }
 
     private companion object {
-        const val SIDE_DP = 24
+        /** Сторона, в которой задан контур. */
+        const val GLYPH_DP = 24
         const val BORDER_DP = 2
 
         /** Контур иконки heart-fill — тот же, что в personalization_ic_heart_fill. */

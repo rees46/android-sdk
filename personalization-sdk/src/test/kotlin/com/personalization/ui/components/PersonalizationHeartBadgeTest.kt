@@ -4,6 +4,9 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.os.Looper
+import android.view.MotionEvent
+import android.widget.FrameLayout
 import androidx.test.core.app.ApplicationProvider
 import com.personalization.R
 import org.junit.Assert.assertEquals
@@ -12,6 +15,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -51,6 +55,32 @@ class PersonalizationHeartBadgeTest {
         draw(heart).let {
             assertEquals(listOf(context.token(R.color.personalization_semantic_danger)), it.fills)
             assertEquals(emptyList<Pair<Int, Float>>(), it.borders)
+        }
+    }
+
+    @Test
+    fun `two sizes with the same border and the same touch area`() {
+        val heart = PersonalizationHeartBadge(context).apply { size = PersonalizationHeartBadge.Size.LG }
+        heart.measured().assertSize(32, 32)
+        assertEquals(listOf(context.token(R.color.personalization_line_generic) to 4f), draw(heart).borders)
+        heart.size = PersonalizationHeartBadge.Size.MD
+        heart.measured().assertSize(24, 24)
+
+        PersonalizationHeartBadge.Size.values().forEach { size ->
+            var changed = 0
+            val badge = PersonalizationHeartBadge(context).apply { this.size = size; onChange = { changed++ } }
+            val frame = FrameLayout(context)
+            frame.addView(badge, FrameLayout.LayoutParams(-2, -2).apply { leftMargin = 50; topMargin = 50 })
+            frame.onScreen(200)
+            frame.measured(200, 200)
+            // 22 from the middle is in the 44 of the touch area, 24 is out of it.
+            val middle = 50f + badge.width / 2f
+            listOf(middle - 21f, middle + 21f, middle - 24f).forEach { y ->
+                frame.touch(MotionEvent.ACTION_DOWN, middle, y)
+                frame.touch(MotionEvent.ACTION_UP, middle, y)
+                shadowOf(Looper.getMainLooper()).idle()
+            }
+            assertEquals(size.name, 2, changed)
         }
     }
 
