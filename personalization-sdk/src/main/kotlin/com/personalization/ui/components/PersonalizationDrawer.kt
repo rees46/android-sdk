@@ -109,14 +109,21 @@ class PersonalizationDrawer @JvmOverloads constructor(
 
         titleRow.orientation = HORIZONTAL
         titleRow.setPadding(padding, 0, padding, gap)
-        iconButton(backButton, R.drawable.personalization_ic_angle_large_left, R.string.personalization_ui_back)
+        // В меню каталога цвета иконок свои: у самого Drawer/Title они были Text/Primary.
+        iconButton(
+            backButton, R.drawable.personalization_ic_angle_large_left,
+            R.color.personalization_text_secondary, R.string.personalization_ui_back
+        )
         backButton.setOnClickListener { back() }
         titleRow.addView(backButton, LayoutParams(kitDp(ICON_DP), kitDp(ICON_DP)).apply { marginEnd = gap })
         titleView.kitText(20, 24, emphasized = true)
         titleView.kitTextColor(R.color.personalization_text_primary)
         ViewCompat.setAccessibilityHeading(titleView, true)
         titleRow.addView(titleView, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        iconButton(closeButton, R.drawable.personalization_ic_cross_large, R.string.personalization_ui_close)
+        iconButton(
+            closeButton, R.drawable.personalization_ic_cross_large,
+            R.color.personalization_text_hint, R.string.personalization_ui_close
+        )
         closeButton.setOnClickListener { onClose?.invoke() }
         titleRow.addView(closeButton, LayoutParams(kitDp(ICON_DP), kitDp(ICON_DP)).apply { marginStart = gap })
         addView(titleRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -145,8 +152,8 @@ class PersonalizationDrawer @JvmOverloads constructor(
         applyScreen(null)
     }
 
-    private fun iconButton(view: AppCompatImageView, icon: Int, description: Int) {
-        view.kitIcon(icon, R.color.personalization_text_primary)
+    private fun iconButton(view: AppCompatImageView, icon: Int, tint: Int, description: Int) {
+        view.kitIcon(icon, tint)
         view.contentDescription = resources.getString(description)
         view.kitRole(Button::class.java)
         PersonalizationTouchTarget.install(view)

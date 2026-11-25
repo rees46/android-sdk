@@ -82,6 +82,21 @@ class PersonalizationDrawerTest {
     }
 
     @Test
+    fun `the back icon is secondary and the cross a hint, the title stays primary`() = checkTitleColours()
+
+    @Test
+    @Config(qualifiers = "night")
+    fun `the colours of the title row in the dark theme`() = checkTitleColours()
+
+    private fun checkTitleColours() {
+        val drawer = drawer()
+        row(drawer, "games").performClick()
+        assertEquals(context.token(R.color.personalization_text_secondary), button(drawer, "Back").tint)
+        assertEquals(context.token(R.color.personalization_text_hint), button(drawer, "Close").tint)
+        drawer.descendants<TextView>().first().assertText(20, 24, R.color.personalization_text_primary)
+    }
+
+    @Test
     fun `a top level row has an arrow when there is something inside`() {
         val drawer = drawer()
         val games = row(drawer, "games")
