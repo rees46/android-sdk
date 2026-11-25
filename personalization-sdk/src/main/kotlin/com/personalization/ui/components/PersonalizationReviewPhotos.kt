@@ -23,7 +23,7 @@ import com.personalization.ui.PersonalizationTheme
  * зазор 8; не влезают — прокручиваются вбок.
  *
  * С [onRemove] у плитки в углу корзина Semantic/Danger на плашке 18 Brand/Background: сама плитка
- * открывает фото, угол 32x32 удаляет. С [onAdd], пока фото меньше [maxPhotos], последняя плитка —
+ * открывает фото, угол 28x28 удаляет. С [onAdd], пока фото меньше [maxPhotos], последняя плитка —
  * пустая с плюсом.
  */
 class PersonalizationReviewPhotos @JvmOverloads constructor(
@@ -185,7 +185,9 @@ class PersonalizationReviewPhotos @JvmOverloads constructor(
         const val TILE_DP = 60
         const val PLUS_DP = 24
         const val PLATE_DP = 18
-        const val CORNER_DP = 32
+
+        /** Меньше половины плитки: нажатие в её середину открывает фото, а не удаляет. */
+        const val CORNER_DP = 28
         const val DEFAULT_MAX = 5
 
         fun View.border() = GradientDrawable().apply {

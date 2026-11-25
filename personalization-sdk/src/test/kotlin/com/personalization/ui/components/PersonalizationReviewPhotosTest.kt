@@ -124,26 +124,50 @@ class PersonalizationReviewPhotosTest {
     @Config(qualifiers = "night")
     fun `the remove corner in the dark theme`() = checkRemove()
 
+    private fun tap(view: View, x: Float, y: Float) {
+        view.touch(MotionEvent.ACTION_DOWN, x, y)
+        view.touch(MotionEvent.ACTION_UP, x, y)
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
     @Test
-    fun `the tile opens, its corner of 32 removes`() {
+    fun `the tile opens, its corner of 28 removes`() {
         val events = mutableListOf<String>()
         val view = photos(2) { onPhotoClick = { events += "open $it" }; onRemove = { events += "remove $it" } }
         view.onScreen(332)
         view.measured(332)
-        fun tap(x: Float, y: Float) {
-            view.touch(MotionEvent.ACTION_DOWN, x, y)
-            view.touch(MotionEvent.ACTION_UP, x, y)
-            shadowOf(Looper.getMainLooper()).idle()
-        }
-        tap(30f, 50f)
-        tap(58f, 2f)
-        tap(30f, 30f)
-        tap(26f, 10f)
-        tap(98f, 40f)
-        tap(100f, 5f)
-        assertEquals(listOf("open 0", "remove 0", "remove 0", "open 0", "open 1", "remove 1"), events)
+        (corner(tiles(view)[0]) as View).assertSize(28, 28)
+        tap(view, 30f, 50f)
+        tap(view, 58f, 2f)
+        // The edge of the corner, and the middle of the tile next to it.
+        tap(view, 33f, 27f)
+        tap(view, 30f, 30f)
+        tap(view, 30f, 10f)
+        tap(view, 50f, 30f)
+        tap(view, 98f, 30f)
+        tap(view, 101f, 5f)
+        assertEquals(
+            listOf("open 0", "remove 0", "remove 0", "open 0", "open 0", "open 0", "open 1", "remove 1"), events
+        )
         // The host gives the new list.
         assertEquals(2, view.photos.size)
+    }
+
+    @Test
+    fun `right to left the corner is at the top left`() {
+        context.supportRtl()
+        val events = mutableListOf<String>()
+        val view = photos(2) { onPhotoClick = { events += "open $it" }; onRemove = { events += "remove $it" } }
+        view.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        view.onScreen(332)
+        view.measured(332)
+        // The first tile is at the right: 272 to 332.
+        assertEquals(0, (corner(tiles(view)[0]) as View).left)
+        tap(view, 274f, 2f)
+        tap(view, 299f, 27f)
+        tap(view, 302f, 30f)
+        tap(view, 302f, 10f)
+        assertEquals(listOf("remove 0", "remove 0", "open 0", "open 0"), events)
     }
 
     @Test
