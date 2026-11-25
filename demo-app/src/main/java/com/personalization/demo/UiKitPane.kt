@@ -185,6 +185,7 @@ private fun ComponentsShowcase() {
                 ctx.button("Disabled", PersonalizationButton.Size.MD).apply { isEnabled = false }
             ))
         }
+        ButtonSizeExhibits()
         Exhibit("Button Group — MD and SM") { ctx ->
             ctx.row(ctx.buttonGroup(PersonalizationButtonGroup.Size.MD), ctx.buttonGroup(PersonalizationButtonGroup.Size.SM))
         }
@@ -210,6 +211,7 @@ private fun ComponentsShowcase() {
                 }
             )
         }
+        CategoryTitleExhibit()
         Exhibit("Link — text action next to a field or a label") { ctx ->
             ctx.row(
                 PersonalizationLink(ctx).apply { text = "Cancel" },
@@ -270,6 +272,11 @@ private fun ComponentsShowcase() {
         }
         Exhibit("Empty State") { ctx -> PersonalizationEmptyState(ctx).apply { text = "No results for your request." } }
         NavigationExhibits()
+        CartAndOrdersExhibits()
+        MessageExhibits()
+        ProfileExhibits()
+        ProductGalleryExhibits()
+        ReviewExhibits()
         Exhibit("Barcode — Code 128 on a white plate") { ctx -> ctx.barcode("2000012345678") }
         Exhibit("Icons — the full set, 24 dp") { ctx ->
             ctx.column(
@@ -295,6 +302,22 @@ private fun BlocksShowcase(shopId: String) {
                 ctx.productCard(PersonalizationProductCard.Type.LIST, DemoProducts.all[2])
             )
         }
+        Exhibit("Product Card — with a heart") { ctx ->
+            ctx.column(
+                ctx.hscroll(ctx.row(
+                    ctx.productCard(PersonalizationProductCard.Type.CAROUSEL, DemoProducts.all[0]).apply {
+                        onFavoriteChange = {}
+                        layoutParams = LinearLayout.LayoutParams(ctx.dp(220), ViewGroup.LayoutParams.WRAP_CONTENT)
+                    },
+                    ctx.productCard(PersonalizationProductCard.Type.GRID, DemoProducts.all[2]).apply {
+                        isFavorite = true
+                        onFavoriteChange = {}
+                        layoutParams = LinearLayout.LayoutParams(ctx.dp(161), ViewGroup.LayoutParams.WRAP_CONTENT)
+                    }
+                )),
+                ctx.productCard(PersonalizationProductCard.Type.LIST, DemoProducts.all[4]).apply { onFavoriteChange = {} }
+            )
+        }
         Exhibit("Product Card — image 4:3, 1:1, 3:4 (carousel and list)") { ctx ->
             val aspects = listOf(
                 PersonalizationProductImage.Aspect.LANDSCAPE,
@@ -313,8 +336,11 @@ private fun BlocksShowcase(shopId: String) {
                 }.toTypedArray()
             )
         }
-        Exhibit("Products Block — carousel") { ctx ->
-            ctx.productsBlock(PersonalizationProductsBlock.Layout.CAROUSEL, "Recommended for you", DemoProducts.all)
+        Exhibit("Products Block — carousel, with favorites") { ctx ->
+            ctx.productsBlock(PersonalizationProductsBlock.Layout.CAROUSEL, "Recommended for you", DemoProducts.all).apply {
+                favoriteIds = setOf("2")
+                onFavoriteChange = { _, _ -> }
+            }
         }
         Exhibit("Products Block — grid") { ctx ->
             ctx.productsBlock(PersonalizationProductsBlock.Layout.GRID, "Similar products", DemoProducts.all.take(4))
