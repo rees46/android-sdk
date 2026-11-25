@@ -1,5 +1,6 @@
 package com.personalization.ui.components
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.drawable.GradientDrawable
 import android.text.Editable
@@ -610,6 +611,18 @@ class PersonalizationInputField @JvmOverloads constructor(
         override fun getCompoundPaddingTop(): Int = super.getCompoundPaddingTop() + kitLeadingTop
 
         override fun getCompoundPaddingBottom(): Int = super.getCompoundPaddingBottom() + kitLeadingBottom
+
+        /** Текст, который не поместился, прокручивается в поле, а не вместе со страницей. */
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            val isMultiline = inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0
+            if (event.actionMasked == MotionEvent.ACTION_DOWN && isMultiline &&
+                (canScrollVertically(1) || canScrollVertically(-1))
+            ) {
+                parent?.requestDisallowInterceptTouchEvent(true)
+            }
+            return super.onTouchEvent(event)
+        }
     }
 
     private fun dpToPx(dp: Int): Int =

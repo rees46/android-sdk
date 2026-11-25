@@ -2,12 +2,15 @@ package com.personalization.ui.components
 
 import android.content.Context
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import com.personalization.R
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -168,6 +171,35 @@ class PersonalizationTextHeightTest {
             }
             field.multiline = false
             assertEquals("$size", line + padding * 2, height(field, 320))
+        }
+    }
+
+    /** Whether a touch of the text is kept from the page the field stands in. */
+    private fun keepsTouch(size: PersonalizationInputField.Size, lines: Int, multiline: Boolean = true): Boolean {
+        var kept = false
+        val page = object : FrameLayout(context) {
+            override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
+                kept = disallowIntercept
+            }
+        }
+        val field = PersonalizationInputField(context).apply {
+            this.size = size
+            type = PersonalizationInputField.Type.INPUT
+            this.multiline = multiline
+            text = (1..lines).joinToString("\n") { "Line $it" }
+        }
+        page.addView(field)
+        page.measured(320)
+        field.editText.dispatchTouchEvent(MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, 20f, 20f, 0))
+        return kept
+    }
+
+    @Test
+    fun `text that does not fit scrolls in the field and not with the page`() {
+        PersonalizationInputField.Size.values().forEach { size ->
+            listOf(1, 2, 3, 6).forEach { assertFalse("$size $it", keepsTouch(size, it)) }
+            listOf(7, 9).forEach { assertTrue("$size $it", keepsTouch(size, it)) }
+            assertFalse("$size", keepsTouch(size, 9, multiline = false))
         }
     }
 
