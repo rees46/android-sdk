@@ -18,10 +18,10 @@ class PersonalizationDotsTest {
 
     private fun colors(dots: PersonalizationDots): List<Int?> = (0 until dots.childCount).map { dots.getChildAt(it).fill() }
 
-    private fun check(view: PersonalizationDots.DotsView) {
+    private fun check(view: PersonalizationDots.DotsView, plain: Int) {
         val dots = PersonalizationDots(context).apply { dotsView = view; count = 3; selectedIndex = 1 }
         val brand = context.token(R.color.personalization_brand_primary)
-        val line = context.token(R.color.personalization_line_generic)
+        val line = context.token(plain)
         val light = context.token(R.color.personalization_text_light_hint)
         assertEquals(listOf(line, brand, line), colors(dots))
         dots.onDark = true
@@ -34,12 +34,17 @@ class PersonalizationDotsTest {
         assertEquals(listOf(line, line, brand, line), colors(dots))
     }
 
+    private fun checkViews() {
+        check(PersonalizationDots.DotsView.ROUND, R.color.personalization_line_generic)
+        check(PersonalizationDots.DotsView.BAR, R.color.personalization_semantic_neutral_subtle)
+    }
+
     @Test
-    fun `on dark in the light theme`() = PersonalizationDots.DotsView.values().forEach(::check)
+    fun `colours and on dark in the light theme`() = checkViews()
 
     @Test
     @Config(qualifiers = "night")
-    fun `on dark in the dark theme`() = PersonalizationDots.DotsView.values().forEach(::check)
+    fun `colours and on dark in the dark theme`() = checkViews()
 
     /** Place and size of every dot: left, top, width, height. */
     private fun places(dots: PersonalizationDots) = (0 until dots.childCount).map { dots.getChildAt(it) }
@@ -73,8 +78,10 @@ class PersonalizationDotsTest {
         dots.dotsView = PersonalizationDots.DotsView.BAR
         assertEquals(4 to 2, dots.count to dots.selectedIndex)
         assertEquals(context.token(R.color.personalization_brand_primary), colors(dots)[2])
+        assertEquals(context.token(R.color.personalization_semantic_neutral_subtle), colors(dots)[0])
         dots.measured().assertSize(4 * 24 + 3 * 4, 20)
         dots.dotsView = PersonalizationDots.DotsView.ROUND
+        assertEquals(context.token(R.color.personalization_line_generic), colors(dots)[0])
         assertEquals(GradientDrawable.OVAL, shape(dots).shape)
         dots.measured().assertSize(4 * 16 + 3 * 12, 32)
     }

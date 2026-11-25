@@ -22,10 +22,15 @@ class PersonalizationDots @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : LinearLayout(context, attrs, defStyleAttr) {
 
-    /** [ROUND] — кружки 16 через 12, [BAR] — полоски 24x4 через 4. */
-    enum class DotsView(internal val widthDp: Int, internal val heightDp: Int, internal val gapRes: Int) {
-        ROUND(16, 16, R.dimen.personalization_spacing_lg),
-        BAR(24, 4, R.dimen.personalization_spacing_sm)
+    /** [ROUND] — кружки 16 через 12, [BAR] — полоски 24x4 через 4; невыбранные — Line/Generic и Semantic/Neutral Subtle. */
+    enum class DotsView(
+        internal val widthDp: Int,
+        internal val heightDp: Int,
+        internal val gapRes: Int,
+        internal val colorRes: Int
+    ) {
+        ROUND(16, 16, R.dimen.personalization_spacing_lg, R.color.personalization_line_generic),
+        BAR(24, 4, R.dimen.personalization_spacing_sm, R.color.personalization_semantic_neutral_subtle)
     }
 
     var dotsView: DotsView = DotsView.ROUND
@@ -89,7 +94,7 @@ class PersonalizationDots @JvmOverloads constructor(
                         when {
                             index == selectedIndex -> R.color.personalization_brand_primary
                             onDark -> R.color.personalization_text_light_hint
-                            else -> R.color.personalization_line_generic
+                            else -> dotsView.colorRes
                         }
                     )
                 )
