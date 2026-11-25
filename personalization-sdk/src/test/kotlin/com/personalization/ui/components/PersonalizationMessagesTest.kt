@@ -3,6 +3,7 @@ package com.personalization.ui.components
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Outline
 import android.view.View
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
@@ -154,7 +155,11 @@ class PersonalizationMessagesTest {
         message.assertSize(300, 72)
         message.bubble.assertPadding(12, 12, 12, 12)
         assertEquals(8, message.bubble.left)
-        assertEquals(2f, message.bubble.elevation, 0f)
+        // The shadow is the message's: a child's one would be cut at the edge of the message and cover the tail.
+        assertEquals(2f, message.elevation, 0f)
+        assertEquals(0f, message.bubble.elevation, 0f)
+        val outline = Outline().also { message.outlineProvider.getOutline(message, it) }
+        assertTrue(!outline.isEmpty && outline.canClip().not())
         text(message, "Title").assertText(12, 16, R.color.personalization_text_primary)
         text(message, "Message").assertText(12, 16, R.color.personalization_text_secondary)
         text(message, "Now").assertText(12, 16, R.color.personalization_text_hint)

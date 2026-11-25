@@ -39,6 +39,7 @@ class PersonalizationMessage @JvmOverloads constructor(
     private val textView = PersonalizationTextView(context)
     private val timeView = PersonalizationTextView(context)
     internal val bubble = Bubble(context)
+    private val shadow = Path()
 
     /** Заголовок. `null` — без него. */
     var title: CharSequence? = null
@@ -75,8 +76,14 @@ class PersonalizationMessage @JvmOverloads constructor(
         bubble.addView(textView, wrap())
         bubble.addView(timeView, wrap().apply { gravity = Gravity.END })
         addView(bubble)
-        // Тень пузыря выходит за его край.
-        clipChildren = false
+        // Тень у самого компонента, а не у пузыря: у ребёнка её обрезал бы край компонента, и она
+        // ложилась бы поверх хвоста.
+        elevation = resources.getDimension(R.dimen.personalization_elevation_e1)
+        outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                if (!shadow.isEmpty) @Suppress("DEPRECATION") outline.setConvexPath(shadow)
+            }
+        }
         ViewCompat.setScreenReaderFocusable(this, true)
     }
 
@@ -110,6 +117,8 @@ class PersonalizationMessage @JvmOverloads constructor(
             paddingLeft + tail
         }
         bubble.layout(left, paddingTop, left + bubble.measuredWidth, paddingTop + bubble.measuredHeight)
+        bubble.shape.offset(left.toFloat(), paddingTop.toFloat(), shadow)
+        invalidateOutline()
     }
 
     /** Хвост рисует сам компонент, под пузырём: за границы пузыря тот рисовать не может. */
@@ -132,7 +141,7 @@ class PersonalizationMessage @JvmOverloads constructor(
 
     @SuppressLint("ViewConstructor")
     internal class Bubble(context: Context) : LinearLayout(context) {
-        private val shape = Path()
+        val shape = Path()
         private val rect = RectF()
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = kitColor(R.color.personalization_background_card) }
 
@@ -141,12 +150,6 @@ class PersonalizationMessage @JvmOverloads constructor(
             val padding = kitDimen(R.dimen.personalization_spacing_lg)
             setPadding(padding, padding, padding, padding)
             setWillNotDraw(false)
-            elevation = resources.getDimension(R.dimen.personalization_elevation_e1)
-            outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(view: View, outline: Outline) {
-                    if (!shape.isEmpty) @Suppress("DEPRECATION") outline.setConvexPath(shape)
-                }
-            }
         }
 
         override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
@@ -154,7 +157,6 @@ class PersonalizationMessage @JvmOverloads constructor(
             shape.reset()
             rect.set(0f, 0f, (r - l).toFloat(), (b - t).toFloat())
             shape.addRoundRect(rect, corners(), Path.Direction.CW)
-            invalidateOutline()
         }
 
         /** Угол у хвоста прямой. */
