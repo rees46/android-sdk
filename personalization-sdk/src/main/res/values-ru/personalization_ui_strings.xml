@@ -17,4 +17,5 @@
     <string name="personalization_ui_remove">Удалить</string>
     <string name="personalization_ui_edit">Изменить</string>
     <string name="personalization_ui_unread">Не прочитано: %1$d</string>
+    <string name="personalization_ui_photo">Фото %1$d из %2$d</string>
 </resources>
