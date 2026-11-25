@@ -7,6 +7,7 @@ import android.util.TypedValue
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.annotation.ColorRes
 import androidx.annotation.DimenRes
@@ -36,7 +37,7 @@ internal fun View.kitDisabledOpacity(): Float =
 /**
  * Кегль, интерлиньяж и начертание. Размеры заданы числами, а не стилем: у компонентов они
  * часто смешаны с соседних ступеней (18/24, 14/16, 20/24).
- * Трекинг — со ступени кегля: 0.05px у 12 и 14, -0.5px у 30, у остальных ноль.
+ * Трекинг — со ступени кегля: 0.05px у 12 и 14, -0.5px с 30, у остальных ноль.
  * Высота однострочного текста — забота вью, см. [PersonalizationTextView].
  */
 internal fun TextView.kitText(sizeSp: Int, lineHeightSp: Int, emphasized: Boolean = false) {
@@ -52,7 +53,7 @@ internal fun TextView.kitText(sizeSp: Int, lineHeightSp: Int, emphasized: Boolea
     setLetterSpacingCompat(
         when (sizeSp) {
             12, 14 -> 0.05f / sizeSp
-            30 -> -0.5f / sizeSp
+            30, 36, 48, 60 -> -0.5f / sizeSp
             else -> 0f
         }
     )
@@ -75,6 +76,22 @@ internal fun kitRounded(context: Context, @ColorRes color: Int, @DimenRes radius
         cornerRadius = PersonalizationTheme.radius(context, radius)
         setColor(PersonalizationTheme.color(context, color))
     }
+
+/** Зазор — только между видимыми детьми: спрятанная часть места не оставляет. */
+internal fun LinearLayout.kitGaps(gap: Int) {
+    var first = true
+    for (index in 0 until childCount) {
+        val child = getChildAt(index)
+        if (child.visibility == View.GONE) continue
+        val params = child.layoutParams as LinearLayout.LayoutParams
+        val top = if (first) 0 else gap
+        if (params.topMargin != top) {
+            params.topMargin = top
+            child.layoutParams = params
+        }
+        first = false
+    }
+}
 
 /** Картинка по адресу: загрузчиком хоста, а без него — Glide из SDK. Пока её нет, виден плейсхолдер. */
 internal fun ImageView.kitLoad(url: String?, loader: ((ImageView, String) -> Unit)?) {
