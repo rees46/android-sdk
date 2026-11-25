@@ -93,7 +93,7 @@ class PersonalizationCartBar @JvmOverloads constructor(
             orientation = LinearLayout.VERTICAL
             addView(captionView, wrap())
             addView(
-                PersonalizationWrapRow(getContext(), horizontalGap = gap, verticalGap = 0, pinEnd = false, alignBottom = true).apply {
+                PersonalizationWrapRow(getContext(), horizontalGap = gap, verticalGap = 0, pinEnd = false, alignBottom = true, mirrored = true).apply {
                     addView(totalView, wrap())
                     addView(oldTotalView, wrap())
                 },
@@ -102,7 +102,7 @@ class PersonalizationCartBar @JvmOverloads constructor(
         }
         addView(
             PersonalizationWrapRow(
-                getContext(), horizontalGap = kitDimen(R.dimen.personalization_spacing_gap_modal), verticalGap = gap, pinEnd = true
+                getContext(), horizontalGap = kitDimen(R.dimen.personalization_spacing_gap_modal), verticalGap = gap, pinEnd = true, mirrored = true
             ).apply {
                 addView(texts, wrap())
                 addView(button, wrap())

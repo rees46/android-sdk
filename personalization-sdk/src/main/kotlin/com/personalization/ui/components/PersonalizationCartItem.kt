@@ -193,7 +193,7 @@ class PersonalizationCartItem @JvmOverloads constructor(
             orientation = VERTICAL
             minimumHeight = side
             addView(
-                PersonalizationWrapRow(context, horizontalGap = gap, verticalGap = 0, pinEnd = false, alignBottom = true).apply {
+                PersonalizationWrapRow(context, horizontalGap = gap, verticalGap = 0, pinEnd = false, alignBottom = true, mirrored = true).apply {
                     addView(priceView, wrap())
                     addView(oldPriceView, wrap())
                 },
@@ -244,14 +244,14 @@ class PersonalizationCartItem @JvmOverloads constructor(
         actionButton.setOnClickListener { onAction?.invoke() }
         PersonalizationTouchTarget.install(actionButton)
         val end = PersonalizationWrapRow(
-            context, horizontalGap = kitDimen(R.dimen.personalization_spacing_xl), verticalGap = md, pinEnd = false
+            context, horizontalGap = kitDimen(R.dimen.personalization_spacing_xl), verticalGap = md, pinEnd = false, mirrored = true
         ).apply {
             addView(quantityField, wrap())
             addView(actionButton, wrap())
         }
         addView(
             PersonalizationWrapRow(
-                context, horizontalGap = kitDimen(R.dimen.personalization_spacing_lg), verticalGap = md, pinEnd = true
+                context, horizontalGap = kitDimen(R.dimen.personalization_spacing_lg), verticalGap = md, pinEnd = true, mirrored = true
             ).apply {
                 addView(start, wrap())
                 addView(end, wrap())

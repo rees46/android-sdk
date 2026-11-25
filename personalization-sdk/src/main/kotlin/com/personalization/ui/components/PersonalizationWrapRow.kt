@@ -16,7 +16,8 @@ import android.view.ViewGroup
  * без текста — по низу), второй стоит
  * через [horizontalGap] после первого, а с [pinEnd] — у правого края. После переноса второй
  * лежит под первым через [verticalGap] (с [wrapAbove] — над ним): у левого края, а с [pinEnd] —
- * у правого. Ребёнок шире ряда ужимается до него.
+ * у правого. Второй и без первого остаётся у своего края. Ребёнок шире ряда ужимается до него.
+ * С [mirrored] ряд справа налево зеркальный.
  */
 internal class PersonalizationWrapRow(
     context: Context,
@@ -24,7 +25,8 @@ internal class PersonalizationWrapRow(
     private val verticalGap: Int,
     private val pinEnd: Boolean,
     private val wrapAbove: Boolean = false,
-    private val alignBottom: Boolean = false
+    private val alignBottom: Boolean = false,
+    private val mirrored: Boolean = false
 ) : ViewGroup(context) {
 
     /** Перенесён ли второй ребёнок по последнему замеру. */
@@ -61,24 +63,29 @@ internal class PersonalizationWrapRow(
         val first = shown.getOrNull(0) ?: return
         val second = shown.getOrNull(1)
         if (second == null) {
-            first.layout(0, 0, first.measuredWidth, first.measuredHeight)
+            place(first, if (pinEnd && first !== getChildAt(0)) width - first.measuredWidth else 0, 0, width)
             return
         }
         if (isWrapped) {
             val firstTop = if (wrapAbove) second.measuredHeight + verticalGap else 0
-            first.layout(0, firstTop, first.measuredWidth, firstTop + first.measuredHeight)
+            place(first, 0, firstTop, width)
             val top = if (wrapAbove) 0 else first.measuredHeight + verticalGap
             val left = if (pinEnd) width - second.measuredWidth else 0
-            second.layout(left, top, left + second.measuredWidth, top + second.measuredHeight)
+            place(second, left, top, width)
             return
         }
         val lineHeight = lineHeight(first, second)
         val byBaseline = byBaseline(first, second)
         val firstTop = if (byBaseline) (second.baseline - first.baseline).coerceAtLeast(0) else inLine(lineHeight, first)
-        first.layout(0, firstTop, first.measuredWidth, firstTop + first.measuredHeight)
+        place(first, 0, firstTop, width)
         val left = if (pinEnd) width - second.measuredWidth else first.measuredWidth + horizontalGap
         val secondTop = if (byBaseline) (first.baseline - second.baseline).coerceAtLeast(0) else inLine(lineHeight, second)
-        second.layout(left, secondTop, left + second.measuredWidth, secondTop + second.measuredHeight)
+        place(second, left, secondTop, width)
+    }
+
+    private fun place(child: View, start: Int, top: Int, width: Int) {
+        val left = if (mirrored && layoutDirection == LAYOUT_DIRECTION_RTL) width - start - child.measuredWidth else start
+        child.layout(left, top, left + child.measuredWidth, top + child.measuredHeight)
     }
 
     private fun byBaseline(first: View, second: View): Boolean =
