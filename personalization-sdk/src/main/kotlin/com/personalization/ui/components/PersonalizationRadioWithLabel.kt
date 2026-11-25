@@ -7,7 +7,6 @@ import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.LinearLayout
 import android.widget.RadioButton
-import androidx.appcompat.widget.AppCompatTextView
 import com.personalization.R
 
 /**
@@ -29,7 +28,7 @@ class PersonalizationRadioWithLabel @JvmOverloads constructor(
     }
 
     private val radio = PersonalizationRadio(context)
-    private val label = AppCompatTextView(context)
+    private val label = PersonalizationTextView(context)
 
     var size: Size = Size.MD
         set(value) {

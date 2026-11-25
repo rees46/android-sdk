@@ -7,7 +7,6 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.widget.LinearLayout
 import androidx.appcompat.widget.AppCompatImageView
-import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.view.isVisible
 import androidx.core.widget.ImageViewCompat
 import androidx.core.widget.TextViewCompat
@@ -28,7 +27,7 @@ class PersonalizationTag @JvmOverloads constructor(
 
     enum class TagView { PRIMARY, SECONDARY }
 
-    private val label = AppCompatTextView(context)
+    private val label = PersonalizationTextView(context)
     private val removeIcon = AppCompatImageView(context)
 
     var text: CharSequence?

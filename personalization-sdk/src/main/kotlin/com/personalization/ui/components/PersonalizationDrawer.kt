@@ -13,7 +13,6 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.appcompat.widget.AppCompatImageView
-import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -57,7 +56,7 @@ class PersonalizationDrawer @JvmOverloads constructor(
     private val titleRow = LinearLayout(context)
     private val backButton = AppCompatImageView(context)
     private val closeButton = AppCompatImageView(context)
-    private val titleView = AppCompatTextView(context)
+    private val titleView = PersonalizationTextView(context)
     private val list = RecyclerView(context)
     private val scrollbar = Scrollbar(context)
     private val layoutManager = LinearLayoutManager(context)
@@ -222,7 +221,7 @@ class PersonalizationDrawer @JvmOverloads constructor(
 
     internal class RowView(context: Context) : LinearLayout(context) {
         private val leading = AppCompatImageView(context)
-        private val label = AppCompatTextView(context)
+        private val label = PersonalizationTextView(context)
         private val trailing = AppCompatImageView(context)
 
         init {
@@ -250,7 +249,8 @@ class PersonalizationDrawer @JvmOverloads constructor(
             trailing.isVisible = first && hasChildren
 
             val vertical = kitDp(if (first) 8 else 4)
-            label.kitText(16, 24, emphasized = first || hasChildren, top = vertical, bottom = vertical)
+            label.kitText(16, 24, emphasized = first || hasChildren)
+            label.setPadding(0, vertical, 0, vertical)
             label.kitTextColor(
                 when {
                     active -> R.color.personalization_text_brand

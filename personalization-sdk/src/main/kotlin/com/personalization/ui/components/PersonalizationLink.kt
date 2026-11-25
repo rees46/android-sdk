@@ -32,6 +32,10 @@ class PersonalizationLink @JvmOverloads constructor(
         setTextColor(PersonalizationTheme.color(context, R.color.personalization_text_link))
     }
 
+    override fun getCompoundPaddingTop(): Int = super.getCompoundPaddingTop() + kitLeadingTop
+
+    override fun getCompoundPaddingBottom(): Int = super.getCompoundPaddingBottom() + kitLeadingBottom
+
     override fun setPressed(pressed: Boolean) {
         super.setPressed(pressed)
         alpha = if (pressed) PRESSED_ALPHA else 1f

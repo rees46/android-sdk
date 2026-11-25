@@ -46,15 +46,17 @@ class PersonalizationFieldLabel @JvmOverloads constructor(
         }
 
     init {
+        setPadding(0, 0, 0, kitDimen(R.dimen.personalization_spacing_md))
         applyStyle()
     }
 
+    override fun getCompoundPaddingTop(): Int = super.getCompoundPaddingTop() + kitLeadingTop
+
+    override fun getCompoundPaddingBottom(): Int = super.getCompoundPaddingBottom() + kitLeadingBottom
+
     private fun applyStyle() {
         // Medium 500 — в ките это начертание Emphasized.
-        kitText(
-            size.textSizeSp, size.lineHeightSp, emphasized = true,
-            bottom = kitDimen(R.dimen.personalization_spacing_md)
-        )
+        kitText(size.textSizeSp, size.lineHeightSp, emphasized = true)
         kitTextColor(state.colorRes)
     }
 }

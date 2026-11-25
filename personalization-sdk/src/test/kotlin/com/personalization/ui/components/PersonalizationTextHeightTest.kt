@@ -1,0 +1,160 @@
+package com.personalization.ui.components
+
+import android.content.Context
+import android.view.View
+import android.widget.EditText
+import android.widget.TextView
+import androidx.test.core.app.ApplicationProvider
+import com.personalization.R
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Heights of texts with the real font metrics: the usual graphics of Robolectric makes them up.
+ * A line takes its whole line height, as in the design, whether it is the only one or the last one.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class PersonalizationTextHeightTest {
+
+    private val context: Context = ApplicationProvider.getApplicationContext()
+
+    private fun height(view: View, width: Int? = null): Int = view.measured(width).measuredHeight
+
+    private fun card(type: PersonalizationProductCard.Type, rating: Boolean) = PersonalizationProductCard(context).apply {
+        this.type = type
+        brand = "Brand"
+        name = "Product"
+        price = "Price"
+        oldPrice = "Old price"
+        discount = "-15%"
+        actionText = "Action"
+        setRating(if (rating) "0" else null, 0)
+    }
+
+    @Test
+    fun `product cards are as high as in the design`() {
+        assertEquals(390, height(card(PersonalizationProductCard.Type.CAROUSEL, rating = true), 220))
+        assertEquals(327, height(card(PersonalizationProductCard.Type.GRID, rating = true), 161))
+        assertEquals(120, height(card(PersonalizationProductCard.Type.LIST, rating = true), 391))
+        // Without the rating: its 24 and the gap above it.
+        assertEquals(390 - 32, height(card(PersonalizationProductCard.Type.CAROUSEL, rating = false), 220))
+        assertEquals(327 - 32, height(card(PersonalizationProductCard.Type.GRID, rating = false), 161))
+        assertEquals(120, height(card(PersonalizationProductCard.Type.LIST, rating = false), 391))
+    }
+
+    @Test
+    fun `one line and several`() {
+        val one = PersonalizationTextView(context).apply { kitText(16, 24); text = "Product" }
+        assertEquals(24, height(one, 300))
+        val two = PersonalizationTextView(context).apply { kitText(16, 24); text = "Product\nname" }
+        assertEquals(48, height(two, 300))
+        val three = PersonalizationTextView(context).apply { kitText(18, 28, emphasized = true); text = "a\nb\nc" }
+        assertEquals(84, height(three, 300))
+        val limited = PersonalizationTextView(context).apply { kitText(16, 24); text = "a\nb\nc\nd"; maxLines = 2 }
+        assertEquals(48, height(limited, 300))
+        // A place kept for the second line keeps the first one at the top.
+        val reserved = PersonalizationTextView(context).apply { kitText(16, 24); text = "Product"; minLines = 2 }
+        assertEquals(48, height(reserved, 300))
+        assertEquals(one.baseline, reserved.baseline)
+    }
+
+    @Test
+    fun `the text is in the middle of its line and the paddings stay the view's own`() {
+        val view = PersonalizationTextView(context).apply { kitText(20, 32); text = "Title"; setPadding(1, 2, 3, 4) }
+        assertEquals(38, height(view, 300))
+        view.assertPadding(1, 2, 3, 4)
+        val font = view.paint.getFontMetricsInt(null)
+        assertEquals(2 + (32 - font) / 2 - view.paint.fontMetricsInt.ascent, view.baseline)
+    }
+
+    @Test
+    fun `a line lower than the font is not cut`() {
+        val view = PersonalizationTextView(context).apply { kitText(20, 20); text = "Title" }
+        assertEquals(view.paint.getFontMetricsInt(null), height(view, 300))
+    }
+
+    @Test
+    fun `components with one line of text`() {
+        assertEquals(24, height(PersonalizationTag(context).apply { text = "Tag" }))
+        assertEquals(24, height(PersonalizationTag(context).apply { text = "Tag"; onRemove = {} }))
+        assertEquals(24, height(PersonalizationLink(context).apply { text = "Cancel" }))
+        assertEquals(36, height(PersonalizationTitle(context).apply { text = "Title" }, 300))
+        assertEquals(32, height(PersonalizationSectionTitle(context).apply { text = "Title" }, 300))
+        assertEquals(20, height(PersonalizationListLabel(context).apply { text = "Label" }))
+        assertEquals(32, height(PersonalizationCount(context).apply { set("Showing", 12, "of", 128) }))
+        assertEquals(24, height(PersonalizationRating(context).apply { set("4,7", 257) }))
+        assertEquals(24, height(PersonalizationAccordion(context).apply { text = "Brand"; count = 12 }))
+        assertEquals(32 + 92 * 2, height(PersonalizationEmptyState(context).apply { text = "Nothing" }, 300))
+        assertEquals(20, height(PersonalizationMessageDate(context).apply { text = "Today" }, 300))
+        assertEquals(20, height(PersonalizationCheckboxWithLabel(context).apply { text = "Label" }))
+        assertEquals(20, height(PersonalizationRadioWithLabel(context).apply { text = "Label" }))
+        assertEquals(24, height(PersonalizationRatingFull(context).apply { set(4.7f, "4,7", 257) }))
+        assertEquals(24, height(PersonalizationStatus(context).apply { text = "Label"; size = PersonalizationStatus.Size.LG }))
+        assertEquals(28, height(PersonalizationFieldLabel(context).apply { text = "Label" }))
+        assertEquals(24, height(PersonalizationFieldMessage(context).apply { text = "Message" }))
+        assertEquals(32, height(PersonalizationMenuItem(context).apply { text = "Label" }, 300))
+        assertEquals(40, height(PersonalizationPageTitle(context).apply { text = "Title" }, 300))
+        assertEquals(40, height(PersonalizationButtonGroup(context).apply { texts = listOf("A", "B") }))
+        assertEquals(48, height(PersonalizationHeader(context).apply { text = "Store" }, 402))
+    }
+
+    @Test
+    fun `components of several parts`() {
+        val details = PersonalizationPageTitle(context).apply {
+            variant = PersonalizationPageTitle.Variant.DETAILS
+            text = "Title"
+            description = "Description"
+        }
+        assertEquals(40, height(details, 402))
+        val state = PersonalizationState(context).apply {
+            icon = R.drawable.personalization_ic_check_circle
+            title = "Title"
+            message = "Message"
+            actionText = "Action"
+        }
+        assertEquals(16 + 160 + 24 + 40 + 64, height(state, 402))
+        val row = PersonalizationSuggestionRow(context).apply { title = "Boots"; subtitle = "\$140"; showImage = true }
+        assertEquals(40, height(row, 300))
+        assertEquals(20, height(PersonalizationSuggestionRow(context).apply { title = "Boots" }, 300))
+        val results = PersonalizationSearchResultsTitle(context).apply {
+            text = "Sneakers"
+            setResults("Found", 128, "products")
+            setFilters(listOf(PersonalizationSearchResultsTitle.Filter("Nike") {}))
+        }
+        assertEquals(40 + 8 + 40 + 8 + 24, height(results, 402))
+        val dropdown = PersonalizationDropdown(context).apply {
+            items = listOf("1", "2", "3", "4", "5").map { PersonalizationDropdown.Item(it, "Menuitem") }
+        }
+        assertEquals(176, height(dropdown, 173))
+    }
+
+    @Test
+    fun `the old price stands on the line of the price`() {
+        val card = card(PersonalizationProductCard.Type.GRID, rating = false).measured(161)
+        val (price, old) = listOf("Price", "Old price").map { text -> card.descendants<TextView>().single { it.text.toString() == text } }
+        assertEquals(price.top + price.baseline, old.top + old.baseline)
+        assertTrue(old.left > price.right)
+    }
+
+    @Test
+    fun `a field of every type is 56, 40 and 32`() {
+        PersonalizationInputField.Type.values().forEach { type ->
+            mapOf(
+                PersonalizationInputField.Size.LG to 56,
+                PersonalizationInputField.Size.MD to 40,
+                PersonalizationInputField.Size.SM to 32
+            ).forEach { (size, expected) ->
+                val field = PersonalizationInputField(context).apply { this.size = size; this.type = type; text = "1" }
+                assertEquals("$type $size", expected, height(field, 320))
+                assertTrue(field.descendants<EditText>().single().measuredHeight <= expected)
+            }
+        }
+    }
+}

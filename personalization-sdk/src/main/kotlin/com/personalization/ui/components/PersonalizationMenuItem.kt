@@ -7,7 +7,6 @@ import android.widget.Button
 import android.widget.LinearLayout
 import androidx.annotation.DrawableRes
 import androidx.appcompat.widget.AppCompatImageView
-import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.view.isVisible
 import com.personalization.R
 
@@ -27,7 +26,7 @@ class PersonalizationMenuItem @JvmOverloads constructor(
 ) : LinearLayout(context, attrs, defStyleAttr) {
 
     private val iconView = AppCompatImageView(context)
-    private val label = AppCompatTextView(context)
+    private val label = PersonalizationTextView(context)
     private val badgeView = PersonalizationBadge(context)
     private val arrow = AppCompatImageView(context)
 

@@ -31,8 +31,8 @@ class PersonalizationAccordion @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : LinearLayout(context, attrs, defStyleAttr) {
 
-    private val label = AppCompatTextView(context)
-    private val counter = AppCompatTextView(context)
+    private val label = PersonalizationTextView(context)
+    private val counter = PersonalizationTextView(context)
     private val chevron = AppCompatImageView(context)
 
     var text: CharSequence?

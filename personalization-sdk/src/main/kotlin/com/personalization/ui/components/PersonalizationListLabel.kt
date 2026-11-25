@@ -38,4 +38,8 @@ class PersonalizationListLabel @JvmOverloads constructor(
         setLetterSpacingCompat(0.05f / 14f)
         setTextColor(PersonalizationTheme.color(context, R.color.personalization_text_hint))
     }
+
+    override fun getCompoundPaddingTop(): Int = super.getCompoundPaddingTop() + kitLeadingTop
+
+    override fun getCompoundPaddingBottom(): Int = super.getCompoundPaddingBottom() + kitLeadingBottom
 }

@@ -12,7 +12,8 @@ import android.view.ViewGroup
  * Он же держит цену со старой ценой у карточек колонкой: длинные цены («799 990 ₽» и
  * «1 574 990 ₽») в колонку плитки рядом не помещаются.
  *
- * В строке дети выровнены по центру по вертикали (с [alignBottom] — по низу), второй стоит
+ * В строке дети выровнены по центру по вертикали (с [alignBottom] — по линии текста, а у детей
+ * без текста — по низу), второй стоит
  * через [horizontalGap] после первого, а с [pinEnd] — у правого края. После переноса второй
  * лежит под первым через [verticalGap] (с [wrapAbove] — над ним): у левого края, а с [pinEnd] —
  * у правого. Ребёнок шире ряда ужимается до него.
@@ -49,8 +50,7 @@ internal class PersonalizationWrapRow(
             second == null -> first.measuredWidth to first.measuredHeight
             isWrapped -> maxOf(first.measuredWidth, second.measuredWidth) to
                 first.measuredHeight + verticalGap + second.measuredHeight
-            else -> first.measuredWidth + horizontalGap + second.measuredWidth to
-                maxOf(first.measuredHeight, second.measuredHeight)
+            else -> first.measuredWidth + horizontalGap + second.measuredWidth to lineHeight(first, second)
         }
         setMeasuredDimension(resolveSize(width, widthMeasureSpec), resolveSize(height, heightMeasureSpec))
     }
@@ -72,16 +72,28 @@ internal class PersonalizationWrapRow(
             second.layout(left, top, left + second.measuredWidth, top + second.measuredHeight)
             return
         }
-        val lineHeight = maxOf(first.measuredHeight, second.measuredHeight)
-        val firstTop = inLine(lineHeight, first.measuredHeight)
+        val lineHeight = lineHeight(first, second)
+        val byBaseline = byBaseline(first, second)
+        val firstTop = if (byBaseline) (second.baseline - first.baseline).coerceAtLeast(0) else inLine(lineHeight, first)
         first.layout(0, firstTop, first.measuredWidth, firstTop + first.measuredHeight)
         val left = if (pinEnd) width - second.measuredWidth else first.measuredWidth + horizontalGap
-        val secondTop = inLine(lineHeight, second.measuredHeight)
+        val secondTop = if (byBaseline) (first.baseline - second.baseline).coerceAtLeast(0) else inLine(lineHeight, second)
         second.layout(left, secondTop, left + second.measuredWidth, secondTop + second.measuredHeight)
     }
 
-    private fun inLine(lineHeight: Int, height: Int): Int =
-        if (alignBottom) lineHeight - height else (lineHeight - height) / 2
+    private fun byBaseline(first: View, second: View): Boolean =
+        alignBottom && first.baseline >= 0 && second.baseline >= 0
+
+    private fun lineHeight(first: View, second: View): Int =
+        if (byBaseline(first, second)) {
+            maxOf(first.baseline, second.baseline) +
+                maxOf(first.measuredHeight - first.baseline, second.measuredHeight - second.baseline)
+        } else {
+            maxOf(first.measuredHeight, second.measuredHeight)
+        }
+
+    private fun inLine(lineHeight: Int, child: View): Int =
+        if (alignBottom) lineHeight - child.measuredHeight else (lineHeight - child.measuredHeight) / 2
 
     private fun shownChildren(): List<View> =
         (0 until childCount).map { getChildAt(it) }.filter { it.visibility != View.GONE }

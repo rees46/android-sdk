@@ -7,7 +7,6 @@ import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.CheckBox
 import android.widget.LinearLayout
-import androidx.appcompat.widget.AppCompatTextView
 import com.personalization.ui.PersonalizationTheme
 import com.personalization.R
 
@@ -30,7 +29,7 @@ class PersonalizationCheckboxWithLabel @JvmOverloads constructor(
     }
 
     private val checkbox = PersonalizationCheckbox(context)
-    private val label = AppCompatTextView(context)
+    private val label = PersonalizationTextView(context)
 
     var size: Size = Size.MD
         set(value) {

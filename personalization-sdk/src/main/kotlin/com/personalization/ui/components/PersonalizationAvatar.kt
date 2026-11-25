@@ -13,7 +13,6 @@ import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import android.widget.ImageView
 import androidx.appcompat.widget.AppCompatImageView
-import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.view.isInvisible
 import com.personalization.R
 import com.personalization.ui.PersonalizationTheme
@@ -44,7 +43,7 @@ class PersonalizationAvatar @JvmOverloads constructor(
         SM(40, R.dimen.personalization_radius_button_sm, 18, 28)
     }
 
-    private val initialsView = AppCompatTextView(context)
+    private val initialsView = PersonalizationTextView(context)
 
     /** Сюда хост загружает изображение. */
     val imageView: ImageView = AvatarImage(context)

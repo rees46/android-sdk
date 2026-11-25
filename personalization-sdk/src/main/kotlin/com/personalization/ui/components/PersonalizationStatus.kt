@@ -6,7 +6,6 @@ import android.util.AttributeSet
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
-import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.view.isVisible
 import com.personalization.R
 
@@ -38,7 +37,7 @@ class PersonalizationStatus @JvmOverloads constructor(
     }
 
     private val dot = View(context)
-    private val label = AppCompatTextView(context)
+    private val label = PersonalizationTextView(context)
 
     var size: Size = Size.MD
         set(value) {

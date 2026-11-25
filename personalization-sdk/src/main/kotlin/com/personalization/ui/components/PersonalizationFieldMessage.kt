@@ -30,11 +30,16 @@ class PersonalizationFieldMessage @JvmOverloads constructor(
         }
 
     init {
+        setPadding(0, kitDimen(R.dimen.personalization_spacing_sm), 0, 0)
         applyStyle()
     }
 
+    override fun getCompoundPaddingTop(): Int = super.getCompoundPaddingTop() + kitLeadingTop
+
+    override fun getCompoundPaddingBottom(): Int = super.getCompoundPaddingBottom() + kitLeadingBottom
+
     private fun applyStyle() {
-        kitText(size.textSizeSp, size.lineHeightSp, top = kitDimen(R.dimen.personalization_spacing_sm))
+        kitText(size.textSizeSp, size.lineHeightSp)
         kitTextColor(state.colorRes)
     }
 }

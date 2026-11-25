@@ -40,8 +40,8 @@ class PersonalizationSuggestionRow @JvmOverloads constructor(
     /** Хост грузит картинку сюда; показывается только когда [showImage] включён. */
     val imageView = AppCompatImageView(context)
 
-    private val titleView = AppCompatTextView(context)
-    private val subtitleView = AppCompatTextView(context)
+    private val titleView = PersonalizationTextView(context)
+    private val subtitleView = PersonalizationTextView(context)
     private val chevron = AppCompatImageView(context)
     private val column = LinearLayout(context)
 

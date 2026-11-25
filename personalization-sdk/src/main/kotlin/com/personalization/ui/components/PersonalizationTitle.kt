@@ -6,7 +6,6 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
-import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.widget.TextViewCompat
 import com.personalization.ui.PersonalizationTheme
 import com.personalization.R
@@ -27,7 +26,7 @@ class PersonalizationTitle @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : LinearLayout(context, attrs, defStyleAttr) {
 
-    private val label = AppCompatTextView(context)
+    private val label = PersonalizationTextView(context)
     private var leadingView: View? = null
     private var trailingView: View? = null
 

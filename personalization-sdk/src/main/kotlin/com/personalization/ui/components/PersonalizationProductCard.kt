@@ -9,7 +9,6 @@ import android.view.Gravity
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.Space
-import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.view.isVisible
 import androidx.core.widget.TextViewCompat
 import com.personalization.ui.PersonalizationTheme
@@ -69,12 +68,12 @@ class PersonalizationProductCard @JvmOverloads constructor(
 
     private val imageFrame = FrameLayout(context)
     private val imageBadge = PersonalizationBadge(context)
-    private val brandView = AppCompatTextView(context)
-    private val nameView = AppCompatTextView(context)
+    private val brandView = PersonalizationTextView(context)
+    private val nameView = PersonalizationTextView(context)
     private val rating = PersonalizationRating(context)
-    private val priceView = AppCompatTextView(context)
+    private val priceView = PersonalizationTextView(context)
     private val priceBadge = PersonalizationBadge(context)
-    private val oldPriceView = AppCompatTextView(context)
+    private val oldPriceView = PersonalizationTextView(context)
     private val button = PersonalizationButton(context)
 
     /** Колонка справа от картинки у List: она не ниже картинки. У других типов — `null`. */
@@ -337,7 +336,7 @@ class PersonalizationProductCard @JvmOverloads constructor(
         }
 
     /**
-     * Цена и старая цена рядом, по низу. В колонку не влезают (длинные цены в плитке) —
+     * Цена и старая цена рядом, по линии текста. В колонку не влезают (длинные цены в плитке) —
      * старая цена встаёт мелкой строкой над ценой: цена и кнопка остаются на линии соседей.
      */
     private fun priceRow(): PersonalizationWrapRow =

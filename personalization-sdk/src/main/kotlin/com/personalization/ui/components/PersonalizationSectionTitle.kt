@@ -4,7 +4,6 @@ import android.content.Context
 import android.util.AttributeSet
 import android.view.Gravity
 import android.widget.LinearLayout
-import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
 import com.personalization.R
@@ -22,7 +21,7 @@ class PersonalizationSectionTitle @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : LinearLayout(context, attrs, defStyleAttr) {
 
-    private val titleView = AppCompatTextView(context)
+    private val titleView = PersonalizationTextView(context)
     private val showAllButton = PersonalizationButton(context)
 
     var text: CharSequence?

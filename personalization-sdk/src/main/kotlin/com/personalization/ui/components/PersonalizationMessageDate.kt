@@ -23,4 +23,8 @@ class PersonalizationMessageDate @JvmOverloads constructor(
         kitText(14, 20)
         kitTextColor(R.color.personalization_text_hint)
     }
+
+    override fun getCompoundPaddingTop(): Int = super.getCompoundPaddingTop() + kitLeadingTop
+
+    override fun getCompoundPaddingBottom(): Int = super.getCompoundPaddingBottom() + kitLeadingBottom
 }

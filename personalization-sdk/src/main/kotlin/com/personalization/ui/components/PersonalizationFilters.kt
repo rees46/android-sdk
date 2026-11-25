@@ -174,7 +174,7 @@ class PersonalizationFilters @JvmOverloads constructor(
     }
 
     private fun heading(text: CharSequence): AppCompatTextView =
-        AppCompatTextView(context).apply {
+        PersonalizationTextView(context).apply {
             this.text = text
             includeFontPadding = false
             typeface = PersonalizationTheme.typeface(context, emphasized = true)
@@ -184,7 +184,7 @@ class PersonalizationFilters @JvmOverloads constructor(
         }
 
     private fun bodyLabel(text: CharSequence): AppCompatTextView =
-        AppCompatTextView(context).apply {
+        PersonalizationTextView(context).apply {
             this.text = text
             includeFontPadding = false
             typeface = PersonalizationTheme.typeface(context, emphasized = false)

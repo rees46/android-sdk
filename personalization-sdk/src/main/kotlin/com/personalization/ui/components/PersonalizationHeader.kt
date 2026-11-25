@@ -7,7 +7,6 @@ import android.view.Gravity
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.annotation.DrawableRes
-import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
 import com.personalization.R
@@ -31,7 +30,7 @@ class PersonalizationHeader @JvmOverloads constructor(
     private val accountButton = iconButton(R.drawable.personalization_ic_user_hexagon)
     private val cart = FrameLayout(context)
     private val actions = LinearLayout(context)
-    private val titleView = AppCompatTextView(context)
+    private val titleView = PersonalizationTextView(context)
     internal val cartBadge = PersonalizationBadge(context)
 
     /** Название магазина. */

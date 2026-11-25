@@ -6,7 +6,6 @@ import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
 import androidx.appcompat.widget.AppCompatImageView
-import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
 import com.personalization.R
@@ -28,7 +27,7 @@ class PersonalizationAlertBar @JvmOverloads constructor(
 ) : LinearLayout(StorySupport.darkContext(context), attrs, defStyleAttr) {
 
     private val icon = AppCompatImageView(getContext())
-    private val label = AppCompatTextView(getContext())
+    private val label = PersonalizationTextView(getContext())
     private val close = AppCompatImageView(getContext())
 
     var text: CharSequence?

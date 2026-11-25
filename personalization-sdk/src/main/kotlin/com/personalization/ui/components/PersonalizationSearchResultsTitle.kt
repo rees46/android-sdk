@@ -39,9 +39,9 @@ class PersonalizationSearchResultsTitle @JvmOverloads constructor(
     private val resultsRow = LinearLayout(context)
     private val filtersButton = PersonalizationButton(context)
     private val sortButton = PersonalizationButton(context)
-    private val foundPrefix = AppCompatTextView(context)
-    private val foundCount = AppCompatTextView(context)
-    private val foundSuffix = AppCompatTextView(context)
+    private val foundPrefix = PersonalizationTextView(context)
+    private val foundCount = PersonalizationTextView(context)
+    private val foundSuffix = PersonalizationTextView(context)
     private val found = LinearLayout(context)
 
     private val filtersRow = LinearLayout(context)

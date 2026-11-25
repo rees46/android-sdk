@@ -137,12 +137,14 @@ class PersonalizationButtonGroup @JvmOverloads constructor(
     }
 
     private fun textSegment(text: CharSequence): View =
-        AppCompatTextView(context).apply {
+        PersonalizationTextView(context).apply {
             this.text = text
             gravity = Gravity.CENTER
             maxLines = 1
+            kitText(size.textSizeSp, 24, emphasized = true)
+            val horizontal = kitDp(size.textPaddingHorizontalDp)
             val vertical = kitDp(size.paddingDp)
-            kitText(size.textSizeSp, 24, emphasized = true, kitDp(size.textPaddingHorizontalDp), vertical, vertical)
+            setPadding(horizontal, vertical, horizontal, vertical)
             // Группа, растянутая хостом, делит ширину между подписями; ужатая — по подписям.
             layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, 1f)
         }

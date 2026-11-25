@@ -6,7 +6,6 @@ import android.view.Gravity
 import android.widget.LinearLayout
 import androidx.annotation.DrawableRes
 import androidx.appcompat.widget.AppCompatImageView
-import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
 import com.personalization.R
@@ -34,8 +33,8 @@ class PersonalizationState @JvmOverloads constructor(
 
     private val content = LinearLayout(context)
     private val iconView = AppCompatImageView(context)
-    private val titleView = AppCompatTextView(context)
-    private val messageView = AppCompatTextView(context)
+    private val titleView = PersonalizationTextView(context)
+    private val messageView = PersonalizationTextView(context)
     private val button = PersonalizationButton(context)
 
     @DrawableRes

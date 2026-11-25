@@ -4,7 +4,6 @@ import android.content.Context
 import android.util.AttributeSet
 import android.view.Gravity
 import android.widget.LinearLayout
-import androidx.appcompat.widget.AppCompatTextView
 import com.personalization.R
 
 /**
@@ -22,8 +21,8 @@ class PersonalizationRatingFull @JvmOverloads constructor(
 ) : LinearLayout(context, attrs, defStyleAttr) {
 
     private val stars = PersonalizationReviewStars(context)
-    private val valueView = AppCompatTextView(context)
-    private val reviewsView = AppCompatTextView(context)
+    private val valueView = PersonalizationTextView(context)
+    private val reviewsView = PersonalizationTextView(context)
 
     init {
         orientation = HORIZONTAL

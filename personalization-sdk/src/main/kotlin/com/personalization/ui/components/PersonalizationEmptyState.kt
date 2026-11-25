@@ -37,6 +37,10 @@ class PersonalizationEmptyState @JvmOverloads constructor(
         setPadding(padH, dpToPx(92), padH, dpToPx(92))
     }
 
+    override fun getCompoundPaddingTop(): Int = super.getCompoundPaddingTop() + kitLeadingTop
+
+    override fun getCompoundPaddingBottom(): Int = super.getCompoundPaddingBottom() + kitLeadingBottom
+
     private fun dpToPx(dp: Int): Int =
         (dp * resources.displayMetrics.density).toInt()
 

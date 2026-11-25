@@ -80,6 +80,10 @@ class PersonalizationToast @JvmOverloads constructor(
         ViewCompat.setAccessibilityLiveRegion(this, ViewCompat.ACCESSIBILITY_LIVE_REGION_POLITE)
     }
 
+    override fun getCompoundPaddingTop(): Int = super.getCompoundPaddingTop() + kitLeadingTop
+
+    override fun getCompoundPaddingBottom(): Int = super.getCompoundPaddingBottom() + kitLeadingBottom
+
     /** Спрятать раньше срока: затухание и снятие с экрана. */
     fun hide() {
         removeCallbacks(hideRunnable)

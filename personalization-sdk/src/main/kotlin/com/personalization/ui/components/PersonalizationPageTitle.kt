@@ -31,8 +31,8 @@ class PersonalizationPageTitle @JvmOverloads constructor(
 
     private val backButton = iconButton(R.drawable.personalization_ic_angle_large_left)
     private val closeButton = iconButton(R.drawable.personalization_ic_cross_large)
-    private val titleView = AppCompatTextView(context)
-    private val descriptionView = AppCompatTextView(context)
+    private val titleView = PersonalizationTextView(context)
+    private val descriptionView = PersonalizationTextView(context)
     private val actions = LinearLayout(context)
 
     /** Аватар вида DETAILS: инициалы и картинку задаёт хост. */

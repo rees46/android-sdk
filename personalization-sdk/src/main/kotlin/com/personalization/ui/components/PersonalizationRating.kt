@@ -30,8 +30,8 @@ class PersonalizationRating @JvmOverloads constructor(
 ) : LinearLayout(context, attrs, defStyleAttr) {
 
     private val star = AppCompatImageView(context)
-    private val valueView = AppCompatTextView(context)
-    private val reviewsView = AppCompatTextView(context)
+    private val valueView = PersonalizationTextView(context)
+    private val reviewsView = PersonalizationTextView(context)
 
     init {
         orientation = HORIZONTAL

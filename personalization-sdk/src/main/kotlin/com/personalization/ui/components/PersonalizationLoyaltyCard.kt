@@ -60,8 +60,8 @@ class PersonalizationLoyaltyCard @JvmOverloads constructor(
     private val header = LinearLayout(context)
     private val logoView = AppCompatImageView(context)
     private val balanceBlock = LinearLayout(context)
-    private val balanceLabelView = AppCompatTextView(context)
-    private val balanceView = AppCompatTextView(context)
+    private val balanceLabelView = PersonalizationTextView(context)
+    private val balanceView = PersonalizationTextView(context)
 
     private val stripe = Stripe(context)
     private val info = LinearLayout(context)
@@ -270,8 +270,8 @@ class PersonalizationLoyaltyCard @JvmOverloads constructor(
         val gap = resources.getDimensionPixelSize(R.dimen.personalization_spacing_gap_modal)
         fields.forEachIndexed { index, field ->
             val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-            val label = AppCompatTextView(context).also { styleLabel(it, Gravity.START) }
-            val value = AppCompatTextView(context).also { styleValue(it, 28f, 32f, Gravity.START) }
+            val label = PersonalizationTextView(context).also { styleLabel(it, Gravity.START) }
+            val value = PersonalizationTextView(context).also { styleValue(it, 28f, 32f, Gravity.START) }
             label.text = field.label
             value.text = field.value
             column.addView(label, LinearLayout.LayoutParams(MATCH, WRAP))

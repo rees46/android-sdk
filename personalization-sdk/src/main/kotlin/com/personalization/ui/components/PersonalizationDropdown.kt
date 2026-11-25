@@ -13,7 +13,6 @@ import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.ScrollView
 import androidx.appcompat.widget.AppCompatImageView
-import androidx.appcompat.widget.AppCompatTextView
 import com.personalization.R
 
 /**
@@ -116,7 +115,7 @@ class PersonalizationDropdown @JvmOverloads constructor(
         }
 
         addView(
-            AppCompatTextView(context).apply {
+            PersonalizationTextView(context).apply {
                 text = item.title
                 kitText(16, 24)
                 kitTextColor(
