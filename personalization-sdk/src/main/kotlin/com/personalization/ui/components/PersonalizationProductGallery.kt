@@ -19,8 +19,8 @@ import com.personalization.R
  *
  * Источник: Figma Mobile SDK UI Kit, фрейм Product/Details (817:19561). Квадратные картинки во всю
  * ширину с радиусом Button LG, бейдж SM в 12 от левого и нижнего края, сердце LG в 12 от верхнего и
- * правого — они стоят на месте, пока картинки листаются; через 4 под картинкой [PersonalizationDots].
- * Одна картинка не листается и точек не имеет, без картинок — плейсхолдер.
+ * правого — они стоят на месте, пока картинки листаются; через 4 под картинкой [PersonalizationDots]
+ * полосками. Одна картинка не листается и полосок не имеет, без картинок — плейсхолдер.
  */
 class PersonalizationProductGallery @JvmOverloads constructor(
     context: Context,
@@ -142,6 +142,7 @@ class PersonalizationProductGallery @JvmOverloads constructor(
         })
         addView(frame, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
+        dots.dotsView = PersonalizationDots.DotsView.BAR
         dots.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         addView(dots, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
             topMargin = kitDimen(R.dimen.personalization_spacing_sm)

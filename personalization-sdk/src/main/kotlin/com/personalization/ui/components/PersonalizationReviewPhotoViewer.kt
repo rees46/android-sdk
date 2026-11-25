@@ -32,8 +32,8 @@ import com.personalization.ui.widgets.findLifecycleOwner
  * Источник: Figma Mobile SDK UI Kit, фрейм Card/Review/Preview uploaded photo (730:11980). Фон
  * Brand/Black в обеих темах, значки статус-бара светлые. Фото листаются и вписаны по ширине в место
  * между верхним отступом безопасной зоны и нижним блоком; «назад» — в 16 от левого края и в 16 под
- * безопасной зоной. Нижний блок 144 над полем 64 (или безопасной зоной, если она больше): точки и
- * через 32 кнопка удаления — только с [onRemove]. Одно фото — без точек.
+ * безопасной зоной. Нижний блок 144 над полем 64 (или безопасной зоной, если она больше): полоски и
+ * через 32 кнопка удаления — только с [onRemove]. Одно фото — без полосок.
  *
  * Удалённое фото из списка убирает хост: он ставит новый [photos], пустой список закрывает просмотр.
  * Показ — [show]; системное «назад» закрывает.
@@ -125,6 +125,7 @@ class PersonalizationReviewPhotoViewer(
         bottom.orientation = LinearLayout.VERTICAL
         bottom.gravity = Gravity.CENTER
         dots.onDark = true
+        dots.dotsView = PersonalizationDots.DotsView.BAR
         dots.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         bottom.addView(dots, LinearLayout.LayoutParams(wrap, wrap))
         removeButton.size = PersonalizationButton.Size.MD

@@ -50,8 +50,11 @@ class PersonalizationProductGalleryTest {
         heart.assertSize(32, 32)
         val area = heart.parent as View
         assertEquals(12 to 358, area.top + heart.top to area.left + heart.right)
+        // Bars under the image: 4 + 20.
         assertEquals(374, gallery.dots.top)
         assertEquals(5, gallery.dots.count)
+        assertEquals(PersonalizationDots.DotsView.BAR, gallery.dots.dotsView)
+        gallery.assertSize(370, 394)
         gallery.badgeView = PersonalizationBadge.BadgeView.SUCCESS
         assertEquals(context.token(R.color.personalization_semantic_success), badge.fill())
     }

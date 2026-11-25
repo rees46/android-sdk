@@ -68,6 +68,7 @@ class PersonalizationReviewPhotoViewerTest {
         assertEquals(0xFFFFFFFF.toInt(), icon(remove).tint)
         assertEquals(R.drawable.personalization_ic_trash_can_alt, shadowOf(icon(remove).drawable).createdFromResId)
         assertTrue(viewer.dots.onDark)
+        assertEquals(PersonalizationDots.DotsView.BAR, viewer.dots.dotsView)
         assertEquals(0x80FFFFFF.toInt(), viewer.dots.getChildAt(1).fill())
         assertFalse(WindowCompat.getInsetsController(viewer.window!!, viewer.window!!.decorView).isAppearanceLightStatusBars)
     }
@@ -99,6 +100,9 @@ class PersonalizationReviewPhotoViewerTest {
         assertEquals(402, viewer.pager.width)
         val remove = button(viewer, "Remove")
         assertEquals(32, remove.top - viewer.dots.bottom)
+        // Bars from 700 to 704, the delete button from 744 to 784 — as on the design's screen.
+        assertEquals(700 to 4, viewer.bottom.top + viewer.dots.top + viewer.dots.getChildAt(0).top to viewer.dots.getChildAt(0).height)
+        assertEquals(744 to 784, viewer.bottom.top + remove.top to viewer.bottom.top + remove.bottom)
         assertEquals(201, remove.left + remove.width / 2)
         // A larger inset wins over the space.
         insets(viewer, top = 0, bottom = 100)
