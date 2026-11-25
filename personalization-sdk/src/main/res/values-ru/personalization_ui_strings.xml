@@ -19,4 +19,16 @@
     <string name="personalization_ui_unread">Не прочитано: %1$d</string>
     <string name="personalization_ui_photo">Фото %1$d из %2$d</string>
     <string name="personalization_ui_add_photo">Добавить фото</string>
+    <plurals name="personalization_ui_stars">
+        <item quantity="one">%d звезда</item>
+        <item quantity="few">%d звезды</item>
+        <item quantity="many">%d звёзд</item>
+        <item quantity="other">%d звезды</item>
+    </plurals>
+    <plurals name="personalization_ui_reviews">
+        <item quantity="one">%d отзыв</item>
+        <item quantity="few">%d отзыва</item>
+        <item quantity="many">%d отзывов</item>
+        <item quantity="other">%d отзыва</item>
+    </plurals>
 </resources>

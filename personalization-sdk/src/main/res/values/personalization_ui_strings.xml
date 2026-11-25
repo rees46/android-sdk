@@ -20,4 +20,12 @@
     <string name="personalization_ui_unread">Unread: %1$d</string>
     <string name="personalization_ui_photo">Photo %1$d of %2$d</string>
     <string name="personalization_ui_add_photo">Add photo</string>
+    <plurals name="personalization_ui_stars">
+        <item quantity="one">%d star</item>
+        <item quantity="other">%d stars</item>
+    </plurals>
+    <plurals name="personalization_ui_reviews">
+        <item quantity="one">%d review</item>
+        <item quantity="other">%d reviews</item>
+    </plurals>
 </resources>
