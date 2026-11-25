@@ -15,4 +15,6 @@
     <string name="personalization_ui_rating">Оценка: %1$d из %2$d</string>
     <string name="personalization_ui_subcategories">Подкатегории</string>
     <string name="personalization_ui_remove">Удалить</string>
+    <string name="personalization_ui_edit">Изменить</string>
+    <string name="personalization_ui_unread">Не прочитано: %1$d</string>
 </resources>
