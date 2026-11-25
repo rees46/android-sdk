@@ -177,6 +177,18 @@ class PersonalizationCategoryScreenTest {
     }
 
     @Test
+    fun `the arrow to subcategories is the host's`() {
+        fun arrows() = descendants<PersonalizationButton>(screen.title).filter { it.contentDescription == "Subcategories" }
+        assertTrue(arrows().isEmpty())
+        var opened = 0
+        screen.onSubcategories = { opened++ }
+        arrows().single().performClick()
+        assertEquals(1, opened)
+        screen.onSubcategories = null
+        assertTrue(arrows().isEmpty())
+    }
+
+    @Test
     fun `a heart gives the SDK product to the host and tracks nothing`() {
         screen.categoryId = "tehnika-dlja-kuhni"
         idle()

@@ -119,6 +119,44 @@ class PersonalizationTitlesTest {
     }
 
     @Test
+    fun `the arrow to subcategories stands between the title and the trailing view, only with a callback`() {
+        val title = PersonalizationTitle(context).apply { text = "Sneakers" }
+        assertEquals(0, buttons(title).size)
+        val trailing = View(context)
+        title.setTrailing(trailing)
+        title.setLeading(View(context))
+        var opened = 0
+        title.onSubcategories = { opened++ }
+        val arrow = buttons(title).single()
+        arrow.measured().assertSize(40, 40)
+        assertEquals(context.token(R.color.personalization_text_hint), iconColour(arrow))
+        assertEquals(R.drawable.personalization_ic_angle_large_down, arrow.iconStart)
+        assertEquals("Subcategories", arrow.contentDescription)
+        assertEquals(title.indexOfChild(trailing) - 1, title.indexOfChild(arrow))
+        assertEquals(2, title.indexOfChild(arrow))
+        arrow.performClick()
+        assertEquals(1, opened)
+
+        // Another callback keeps the arrow, none takes it away.
+        title.onSubcategories = { opened += 10 }
+        assertEquals(arrow, buttons(title).single())
+        arrow.performClick()
+        assertEquals(11, opened)
+        title.onSubcategories = null
+        assertEquals(0, buttons(title).size)
+    }
+
+    @Test
+    fun `the arrow in the title of results, next to the view switch`() {
+        val title = PersonalizationSearchResultsTitle(context).apply { text = "Sneakers"; onSubcategories = {} }
+        val arrow = title.descendants<PersonalizationButton>().single { it.contentDescription == "Subcategories" }
+        val row = arrow.parent as android.view.ViewGroup
+        assertTrue(row.getChildAt(row.indexOfChild(arrow) + 1) is PersonalizationButtonGroup)
+        title.onSubcategories = null
+        assertEquals(null, arrow.parent)
+    }
+
+    @Test
     fun `a section title with and without show all`() {
         val title = PersonalizationSectionTitle(context).apply { text = "Title" }
         assertEquals(listOf("Title"), title.shownTexts())

@@ -14,4 +14,5 @@
     <string name="personalization_ui_hide_password">Hide password</string>
     <string name="personalization_ui_favorite">Favorite</string>
     <string name="personalization_ui_rating">Rating: %1$d of %2$d</string>
+    <string name="personalization_ui_subcategories">Subcategories</string>
 </resources>

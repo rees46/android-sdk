@@ -64,6 +64,13 @@ class PersonalizationSearchResultsTitle @JvmOverloads constructor(
     var onFilters: (() -> Unit)? = null
     var onSort: (() -> Unit)? = null
 
+    /** Нажатие на стрелку к подкатегориям рядом с заголовком. `null` — без стрелки. */
+    var onSubcategories: (() -> Unit)?
+        get() = titleRow.onSubcategories
+        set(value) {
+            titleRow.onSubcategories = value
+        }
+
     /** Кнопки фильтров и сортировки; в макете они есть всегда, но виджет может их убрать. */
     var showFiltersButton: Boolean = true
         set(value) {
