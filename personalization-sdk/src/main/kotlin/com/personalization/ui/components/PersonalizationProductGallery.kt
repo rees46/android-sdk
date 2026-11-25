@@ -33,6 +33,7 @@ class PersonalizationProductGallery @JvmOverloads constructor(
     private val placeholder = PersonalizationProductImage(context)
     private val badge = PersonalizationBadge(context)
     private val heart = PersonalizationHeartBadge(context)
+    private val heartArea = FrameLayout(context)
     internal val dots = PersonalizationDots(context)
     private val pages = PagesAdapter()
 
@@ -95,7 +96,7 @@ class PersonalizationProductGallery @JvmOverloads constructor(
         set(value) {
             field = value
             heart.onChange = value
-            heart.isVisible = value != null
+            heartArea.isVisible = value != null
         }
 
     /** Подпись картинки для экранного чтеца: её место и сколько всего. */
@@ -130,11 +131,14 @@ class PersonalizationProductGallery @JvmOverloads constructor(
             marginEnd = inset
             bottomMargin = inset
         })
+        // Область сердца 44 — своей рамкой: касание мимо него забрали бы листаемые картинки.
         heart.size = PersonalizationHeartBadge.Size.LG
-        heart.isVisible = false
-        frame.addView(heart, wrap(Gravity.TOP or Gravity.END).apply {
-            topMargin = inset
-            marginEnd = inset
+        val touch = kitDp(HEART_TOUCH_DP)
+        heartArea.isVisible = false
+        heartArea.addView(heart, wrap(Gravity.CENTER))
+        frame.addView(heartArea, FrameLayout.LayoutParams(touch, touch, Gravity.TOP or Gravity.END).apply {
+            topMargin = inset - kitDp((HEART_TOUCH_DP - HEART_DP) / 2)
+            marginEnd = topMargin
         })
         addView(frame, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
@@ -195,6 +199,11 @@ class PersonalizationProductGallery @JvmOverloads constructor(
 
         override fun getAccessibilityClassName(): CharSequence =
             if (isClickable) Button::class.java.name else ImageView::class.java.name
+    }
+
+    private companion object {
+        const val HEART_DP = 32
+        const val HEART_TOUCH_DP = 44
     }
 
     /** Высота равна ширине. */

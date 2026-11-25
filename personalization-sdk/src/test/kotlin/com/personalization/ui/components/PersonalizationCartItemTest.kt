@@ -272,5 +272,8 @@ class PersonalizationCartItemTest {
         assertEquals("Favorite", heart.contentDescription)
         assertEquals("Remove", remove.contentDescription)
         assertTrue(checkbox(item).node().isChecked)
+        // The mark is of the item, not of its controls.
+        assertTrue(item.isSelected)
+        assertTrue(item.all().drop(1).none { it.isSelected })
     }
 }

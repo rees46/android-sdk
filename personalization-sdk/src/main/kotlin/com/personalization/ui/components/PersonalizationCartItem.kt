@@ -298,6 +298,9 @@ class PersonalizationCartItem @JvmOverloads constructor(
         }
     }
 
+    /** Отмечен товар, а не его кнопки: чтецу они «выбранными» не называются. */
+    override fun dispatchSetSelected(selected: Boolean) = Unit
+
     override fun onRtlPropertiesChanged(layoutDirection: Int) {
         super.onRtlPropertiesChanged(layoutDirection)
         applyPlate()

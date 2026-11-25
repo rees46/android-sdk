@@ -2,6 +2,7 @@ package com.personalization.ui.components
 
 import android.content.Context
 import android.os.Looper
+import android.view.MotionEvent
 import android.view.View
 import android.widget.ImageView
 import androidx.test.core.app.ApplicationProvider
@@ -29,7 +30,7 @@ class PersonalizationProductGalleryTest {
             configure()
         }
 
-    private fun frame(view: View) = view.descendants<PersonalizationHeartBadge>().single().parent as View
+    private fun frame(view: View) = (heart(view).parent as View).parent as View
     private fun heart(view: View) = view.descendants<PersonalizationHeartBadge>().single()
     private fun badge(view: View) = view.descendants<PersonalizationBadge>().single()
     private fun pages(view: View) = view.descendants<PersonalizationProductGallery.Page>()
@@ -47,7 +48,8 @@ class PersonalizationProductGalleryTest {
         assertEquals(12 to 358, badge.left to badge.bottom)
         val heart = heart(gallery)
         heart.assertSize(32, 32)
-        assertEquals(12 to 358, heart.top to heart.right)
+        val area = heart.parent as View
+        assertEquals(12 to 358, area.top + heart.top to area.left + heart.right)
         assertEquals(374, gallery.dots.top)
         assertEquals(5, gallery.dots.count)
         gallery.badgeView = PersonalizationBadge.BadgeView.SUCCESS
@@ -58,14 +60,14 @@ class PersonalizationProductGalleryTest {
     fun `badge and heart are optional and do not move with the images`() {
         val gallery = gallery().measured(370)
         assertEquals(View.GONE, badge(gallery).visibility)
-        assertEquals(View.GONE, heart(gallery).visibility)
+        assertFalse(heart(gallery).isVisibleUpTo(gallery))
         gallery.badgeText = "New"
         gallery.onFavoriteChange = {}
         assertTrue(badge(gallery).isVisibleUpTo(gallery) && heart(gallery).isVisibleUpTo(gallery))
         assertTrue(generateSequence(heart(gallery).parent as View) { it.parent as? View }.none { it === gallery.pager })
         gallery.badgeText = null
         gallery.onFavoriteChange = null
-        assertEquals(listOf(View.GONE, View.GONE), listOf(badge(gallery).visibility, heart(gallery).visibility))
+        assertFalse(badge(gallery).isVisibleUpTo(gallery) || heart(gallery).isVisibleUpTo(gallery))
     }
 
     @Test
@@ -77,6 +79,24 @@ class PersonalizationProductGalleryTest {
         gallery.isFavorite = false
         assertFalse(heart(gallery).isChecked)
         assertEquals(listOf(true), events)
+    }
+
+    @Test
+    fun `the touch area of the heart is 44, over the pages`() {
+        val events = mutableListOf<String>()
+        val gallery = gallery { onFavoriteChange = { events += "heart" }; onImageClick = { events += "image $it" } }.onScreen(370)
+        idle()
+        fun tap(x: Float, y: Float) {
+            gallery.touch(MotionEvent.ACTION_DOWN, x, y)
+            gallery.touch(MotionEvent.ACTION_UP, x, y)
+            idle()
+        }
+        // The middle of the heart is 342, 28.
+        tap(342f, 28f)
+        tap(342f, 8f)
+        tap(322f, 48f)
+        tap(318f, 28f)
+        assertEquals(listOf("heart", "heart", "heart", "image 0"), events)
     }
 
     @Test
