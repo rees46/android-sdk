@@ -174,6 +174,22 @@ abstract class PersonalizationListingScreen internal constructor(
     var onProductAction: ((Product) -> Unit)? = null
     var onError: ((code: Int, message: String?) -> Unit)? = null
 
+    /** Id товаров в избранном; сердца есть только с [onFavoriteChange]. Нажатие меняет набор само. */
+    var favoriteIds: Set<String>
+        get() = catalog.favoriteIds
+        set(value) {
+            catalog.favoriteIds = value
+        }
+
+    /** Нажатие на сердце карточки: товар и новое состояние. `null` — карточки без сердец. */
+    var onFavoriteChange: ((Product, Boolean) -> Unit)? = null
+        set(value) {
+            field = value
+            catalog.onFavoriteChange = if (value == null) null else { card, favorite ->
+                loaded.firstOrNull { it.id == card.id }?.let { onFavoriteChange?.invoke(it, favorite) }
+            }
+        }
+
     /** Загруженные товары в порядке выдачи. */
     val products: List<Product>
         get() = loaded

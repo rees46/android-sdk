@@ -184,6 +184,20 @@ class PersonalizationRecommenderBlock @JvmOverloads constructor(
     /** Кнопка карточки ([actionText]); источник `dynamic` к этому моменту уже запомнен. */
     var onProductAction: ((PersonalizationProduct) -> Unit)? = null
 
+    /** Id товаров в избранном; сердца есть только с [onFavoriteChange]. Нажатие меняет набор само. */
+    var favoriteIds: Set<String>
+        get() = productsBlock.favoriteIds
+        set(value) {
+            productsBlock.favoriteIds = value
+        }
+
+    /** Нажатие на сердце карточки: товар и новое состояние. `null` — карточки без сердец. */
+    var onFavoriteChange: ((PersonalizationProduct, Boolean) -> Unit)?
+        get() = productsBlock.onFavoriteChange
+        set(value) {
+            productsBlock.onFavoriteChange = value
+        }
+
     /** Ответ пришёл: сколько товаров показано; 0 — блок скрыт. */
     var onLoaded: ((count: Int) -> Unit)? = null
 

@@ -63,6 +63,20 @@ class PersonalizationProductsGrid @JvmOverloads constructor(
             productsAdapter.onClick = value
         }
 
+    /** Id товаров в избранном; сердца есть только с [onFavoriteChange]. Нажатие меняет набор само. */
+    var favoriteIds: Set<String>
+        get() = productsAdapter.favoriteIds
+        set(value) {
+            productsAdapter.favoriteIds = value
+        }
+
+    /** Нажатие на сердце карточки: товар и новое состояние. `null` — карточки без сердец. */
+    var onFavoriteChange: ((PersonalizationProduct, Boolean) -> Unit)?
+        get() = productsAdapter.onFavoriteChange
+        set(value) {
+            productsAdapter.onFavoriteChange = value
+        }
+
     /** Пропорция картинок карточек, см. [PersonalizationProductCard.imageAspect]. */
     var imageAspect: PersonalizationProductImage.Aspect
         get() = productsAdapter.imageAspect
@@ -93,6 +107,8 @@ class PersonalizationProductsGrid @JvmOverloads constructor(
             it.onClick = previous.onClick
             it.imageAspect = previous.imageAspect
             it.showRating = previous.showRating
+            it.favoriteIds = previous.favoriteIds
+            it.onFavoriteChange = previous.onFavoriteChange
         }
         adapter = productsAdapter
 

@@ -3,6 +3,7 @@ package com.personalization.ui.widgets
 import android.widget.ImageView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
@@ -28,7 +29,8 @@ class PersonalizationRecommenderBlockController {
 /**
  * Compose-обёртка над [PersonalizationRecommenderBlock] — те же параметры, что у вьюхи.
  * Источник — ровно один: [code] (рекомендации) или [collectionId] (коллекция).
- * Пока блок грузится, пуст или не загрузился, он нулевой высоты.
+ * Пока блок грузится, пуст или не загрузился, он нулевой высоты. Нажатие на сердце меняет
+ * избранное в самом блоке; [favoriteIds] ставится, когда хост передал другой набор.
  *
  * Compose у SDK опциональный (`compileOnly`), как у [PersonalizationStoriesWidget]: хост
  * подключает его сам.
@@ -62,13 +64,18 @@ fun PersonalizationRecommenderBlockWidget(
     onProductClick: ((PersonalizationProduct) -> Unit)? = null,
     onProductAction: ((PersonalizationProduct) -> Unit)? = null,
     onLoaded: ((count: Int) -> Unit)? = null,
-    onError: ((code: Int, message: String?) -> Unit)? = null
+    onError: ((code: Int, message: String?) -> Unit)? = null,
+    favoriteIds: Set<String> = emptySet(),
+    onFavoriteChange: ((PersonalizationProduct, Boolean) -> Unit)? = null
 ) {
     val currentOnLoaded = rememberUpdatedState(onLoaded)
     val currentOnError = rememberUpdatedState(onError)
     // Магазин и SDK задают, откуда грузить, — их смена пересоздаёт вьюху. Источник и его
     // параметры вьюха меняет сама, с новой загрузкой.
     key(shopId, sdk) {
+        // Набор ставится, только когда его сменил хост: нажатие на сердце меняет его во вьюхе, и
+        // перерисовка с прежним набором вернула бы сердце назад.
+        val appliedFavorites = remember { mutableListOf<Set<String>>() }
         AndroidView(
             modifier = modifier,
             factory = { context ->
@@ -104,6 +111,12 @@ fun PersonalizationRecommenderBlockWidget(
                 view.imageLoader = imageLoader
                 view.onProductClick = onProductClick
                 view.onProductAction = onProductAction
+                if (appliedFavorites.lastOrNull() != favoriteIds) {
+                    view.favoriteIds = favoriteIds
+                    appliedFavorites.clear()
+                    appliedFavorites.add(favoriteIds)
+                }
+                view.onFavoriteChange = onFavoriteChange
                 controller?.view = view
             },
             onRelease = { view -> if (controller?.view === view) controller.view = null }

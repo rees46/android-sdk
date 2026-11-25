@@ -53,6 +53,20 @@ class PersonalizationProductsCarousel @JvmOverloads constructor(
             productsAdapter.onClick = value
         }
 
+    /** Id товаров в избранном; сердца есть только с [onFavoriteChange]. Нажатие меняет набор само. */
+    var favoriteIds: Set<String>
+        get() = productsAdapter.favoriteIds
+        set(value) {
+            productsAdapter.favoriteIds = value
+        }
+
+    /** Нажатие на сердце карточки: товар и новое состояние. `null` — карточки без сердец. */
+    var onFavoriteChange: ((PersonalizationProduct, Boolean) -> Unit)?
+        get() = productsAdapter.onFavoriteChange
+        set(value) {
+            productsAdapter.onFavoriteChange = value
+        }
+
     /** Пропорция картинок карточек, см. [PersonalizationProductCard.imageAspect]. */
     var imageAspect: PersonalizationProductImage.Aspect
         get() = productsAdapter.imageAspect
@@ -145,6 +159,29 @@ internal class PersonalizationProductsAdapter(
             notifyDataSetChanged()
         }
 
+    /**
+     * Избранное списка: его задаёт хост, а нажатие на сердце меняет сразу. Карточка читает набор
+     * при каждой привязке, поэтому переиспользованные и догруженные карточки показывают то же.
+     */
+    var favoriteIds: Set<String> = emptySet()
+        set(value) {
+            val next = value.toSet()
+            val changed = (field - next) + (next - field)
+            field = next
+            if (changed.isEmpty()) return
+            items.forEachIndexed { index, product ->
+                if (product.id in changed) notifyItemChanged(index, PAYLOAD_FAVORITE)
+            }
+        }
+
+    /** Сердца есть, только пока хост их слушает. */
+    var onFavoriteChange: ((PersonalizationProduct, Boolean) -> Unit)? = null
+        set(value) {
+            val toggled = (field == null) != (value == null)
+            field = value
+            if (toggled) notifyItemRangeChanged(0, itemCount, PAYLOAD_FAVORITE)
+        }
+
     /** Рисовать ли рейтинг товара; выключенный прячет ряд, даже если оценка есть. */
     var showRating: Boolean = true
         set(value) {
@@ -215,9 +252,10 @@ internal class PersonalizationProductsAdapter(
     override fun onBindViewHolder(holder: Holder, position: Int, payloads: MutableList<Any>) {
         when {
             payloads.isEmpty() -> onBindViewHolder(holder, position)
-            payloads.all { it == PAYLOAD_RATING || it == PAYLOAD_HEIGHT } -> {
+            payloads.all { it == PAYLOAD_RATING || it == PAYLOAD_HEIGHT || it == PAYLOAD_FAVORITE } -> {
                 if (PAYLOAD_RATING in payloads) bindRating(holder.card, items[position])
-                holder.card.requestLayout()
+                if (PAYLOAD_FAVORITE in payloads) bindFavorite(holder.card, items[position])
+                if (payloads.any { it != PAYLOAD_FAVORITE }) holder.card.requestLayout()
             }
             else -> onBindViewHolder(holder, position)
         }
@@ -227,6 +265,7 @@ internal class PersonalizationProductsAdapter(
         val product = items[position]
         holder.card.apply {
             bindTexts(this, product)
+            bindFavorite(this, product)
             onAction = { this@PersonalizationProductsAdapter.onAction?.invoke(product) }
             onClick = this@PersonalizationProductsAdapter.onClick?.let { click -> { click(product) } }
             image.imageView.setImageDrawable(null)
@@ -250,8 +289,17 @@ internal class PersonalizationProductsAdapter(
         card.setRating(if (showRating) product.ratingValue else null, product.reviews)
     }
 
+    private fun bindFavorite(card: PersonalizationProductCard, product: PersonalizationProduct) {
+        card.isFavorite = product.id in favoriteIds
+        card.onFavoriteChange = if (onFavoriteChange == null) null else { favorite ->
+            favoriteIds = if (favorite) favoriteIds + product.id else favoriteIds - product.id
+            onFavoriteChange?.invoke(product, favorite)
+        }
+    }
+
     private companion object {
         const val PAYLOAD_RATING = "rating"
         const val PAYLOAD_HEIGHT = "height"
+        const val PAYLOAD_FAVORITE = "favorite"
     }
 }

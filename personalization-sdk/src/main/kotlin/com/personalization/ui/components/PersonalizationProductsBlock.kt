@@ -106,6 +106,27 @@ class PersonalizationProductsBlock @JvmOverloads constructor(
             grid.onProductClick = value
         }
 
+    /** Id товаров в избранном; сердца есть только с [onFavoriteChange]. Нажатие меняет набор само. */
+    var favoriteIds: Set<String> = emptySet()
+        set(value) {
+            field = value.toSet()
+            carousel.favoriteIds = field
+            grid.favoriteIds = field
+        }
+
+    /** Нажатие на сердце карточки: товар и новое состояние. `null` — карточки без сердец. */
+    var onFavoriteChange: ((PersonalizationProduct, Boolean) -> Unit)? = null
+        set(value) {
+            field = value
+            // Набор общий: лента и плитка меняются местами сменой раскладки.
+            val listener: ((PersonalizationProduct, Boolean) -> Unit)? = if (value == null) null else { product, favorite ->
+                favoriteIds = if (favorite) favoriteIds + product.id else favoriteIds - product.id
+                onFavoriteChange?.invoke(product, favorite)
+            }
+            carousel.onFavoriteChange = listener
+            grid.onFavoriteChange = listener
+        }
+
     /** Пропорция картинок карточек, см. [PersonalizationProductCard.imageAspect]. */
     var imageAspect: PersonalizationProductImage.Aspect = PersonalizationProductImage.Aspect.SQUARE
         set(value) {

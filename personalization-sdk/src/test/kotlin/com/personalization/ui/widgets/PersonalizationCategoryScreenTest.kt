@@ -18,6 +18,7 @@ import com.personalization.ui.components.PersonalizationButton
 import com.personalization.ui.components.PersonalizationCheckboxWithLabel
 import com.personalization.ui.components.PersonalizationEmptyState
 import com.personalization.ui.components.PersonalizationFilters
+import com.personalization.ui.components.PersonalizationHeartBadge
 import com.personalization.ui.components.PersonalizationTag
 import io.mockk.every
 import io.mockk.mockk
@@ -173,6 +174,36 @@ class PersonalizationCategoryScreenTest {
 
         assertEquals(listOf("p0"), tapped)
         verify(exactly = 0) { tracking.setSource(any()) }
+    }
+
+    @Test
+    fun `a heart gives the SDK product to the host and tracks nothing`() {
+        screen.categoryId = "tehnika-dlja-kuhni"
+        idle()
+        answers.last()(response(total = 40, page = 0))
+        assertNull(screen.catalog.onFavoriteChange)
+
+        val favorites = mutableListOf<Pair<Product, Boolean>>()
+        screen.favoriteIds = setOf("p1")
+        screen.onFavoriteChange = { product, favorite -> favorites += product to favorite }
+        assertEquals(setOf("p1"), screen.catalog.favoriteIds)
+        layOut(screen)
+        val hearts = descendants<PersonalizationHeartBadge>(screen)
+        assertEquals(listOf(false, true), hearts.take(2).map { it.isChecked })
+        hearts[0].performClick()
+        hearts[1].performClick()
+
+        assertEquals(listOf("p0" to true, "p1" to false), favorites.map { it.first.id to it.second })
+        assertEquals(setOf("p0"), screen.favoriteIds)
+        verify(exactly = 0) { tracking.setSource(any()) }
+
+        // The next page reads the same set.
+        screen.favoriteIds = setOf("p25")
+        screen.loadMore()
+        answers.last()(response(total = 40, page = 1))
+        assertEquals(setOf("p25"), screen.favoriteIds)
+        screen.onFavoriteChange = null
+        assertNull(screen.catalog.onFavoriteChange)
     }
 
     @Test

@@ -27,8 +27,11 @@ import com.personalization.R
  * мастер-компонент Product там же даёт 14/20 — расхождение в макете, взяты страницы.
  *
  * Собрана из готовых блоков: [PersonalizationProductImage], [PersonalizationRating],
- * [PersonalizationBadge] (скидка, вид danger), [PersonalizationButton].
+ * [PersonalizationBadge] (скидка, вид danger), [PersonalizationButton], [PersonalizationHeartBadge].
  * Изображение хост грузит сам в `image.imageView`.
+ *
+ * Сердце «в избранном» есть только с [onFavoriteChange]: в правом верхнем углу картинки, отступ 4.
+ * Скидка у колонок стоит там же и с сердцем уходит в левый нижний угол картинки, как в макете.
  */
 class PersonalizationProductCard @JvmOverloads constructor(
     context: Context,
@@ -68,6 +71,7 @@ class PersonalizationProductCard @JvmOverloads constructor(
 
     private val imageFrame = FrameLayout(context)
     private val imageBadge = PersonalizationBadge(context)
+    private val heart = PersonalizationHeartBadge(context)
     private val brandView = PersonalizationTextView(context)
     private val nameView = PersonalizationTextView(context)
     private val rating = PersonalizationRating(context)
@@ -152,6 +156,22 @@ class PersonalizationProductCard @JvmOverloads constructor(
 
     var onAction: (() -> Unit)? = null
 
+    /** В избранном ли товар; видно только с [onFavoriteChange]. */
+    var isFavorite: Boolean
+        get() = heart.isChecked
+        set(value) {
+            heart.isChecked = value
+        }
+
+    /** Нажатие на сердце: новое состояние, уже показанное. `null` — карточка без сердца. */
+    var onFavoriteChange: ((Boolean) -> Unit)? = null
+        set(value) {
+            field = value
+            heart.onChange = value
+            heart.isVisible = value != null
+            placeImageBadge()
+        }
+
     /**
      * Высота самой высокой карточки списка при данной ширине: у колонок (карусель, плитка)
      * карточка тянется до неё, а цена с кнопкой уходят к низу — соседи по ряду ровные, даже когда
@@ -216,6 +236,13 @@ class PersonalizationProductCard @JvmOverloads constructor(
 
         imageFrame.addView(image, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
         imageFrame.addView(imageBadge, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END))
+        val heartInset = resources.getDimensionPixelSize(R.dimen.personalization_spacing_sm)
+        heart.isVisible = false
+        imageFrame.addView(
+            heart,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END)
+                .apply { topMargin = heartInset; marginEnd = heartInset }
+        )
 
         rebuild()
     }
@@ -253,14 +280,30 @@ class PersonalizationProductCard @JvmOverloads constructor(
         priceBadge.isVisible = has && type == Type.LIST
     }
 
+    /** Скидка на картинке: в правом верхнем углу, а с сердцем, которое стоит там, — в левом нижнем, отступ 4. */
+    private fun placeImageBadge() {
+        val heartShown = onFavoriteChange != null
+        val inset = resources.getDimensionPixelSize(
+            if (heartShown || type == Type.GRID) R.dimen.personalization_spacing_sm else R.dimen.personalization_spacing_md
+        )
+        val params = imageBadge.layoutParams as FrameLayout.LayoutParams
+        params.gravity = if (heartShown) Gravity.BOTTOM or Gravity.START else Gravity.TOP or Gravity.END
+        params.setMargins(0, 0, 0, 0)
+        if (heartShown) {
+            params.bottomMargin = inset
+            params.marginStart = inset
+        } else {
+            params.topMargin = inset
+            params.marginEnd = inset
+        }
+        imageBadge.layoutParams = params
+    }
+
     /** Carousel и Grid: картинка, название, рейтинг, цена, кнопка — колонкой с шагом 8. */
     private fun buildColumn() {
         orientation = VERTICAL
         val gap = resources.getDimensionPixelSize(R.dimen.personalization_spacing_md)
-        val badgeInset = resources.getDimensionPixelSize(
-            if (type == Type.GRID) R.dimen.personalization_spacing_sm else R.dimen.personalization_spacing_md
-        )
-        (imageBadge.layoutParams as FrameLayout.LayoutParams).setMargins(0, badgeInset, badgeInset, 0)
+        placeImageBadge()
 
         val imageWidth = if (type == Type.CAROUSEL) dpToPx(CAROUSEL_WIDTH_DP) else LayoutParams.MATCH_PARENT
         addView(imageFrame, LayoutParams(imageWidth, LayoutParams.WRAP_CONTENT))
