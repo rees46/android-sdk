@@ -3,7 +3,6 @@ package com.personalization.ui.components
 import android.content.Context
 import android.graphics.drawable.GradientDrawable
 import android.util.AttributeSet
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -33,6 +32,7 @@ class PersonalizationMessageGroup @JvmOverloads constructor(
     private val detailsView = PersonalizationTextView(context)
     private val timeView = PersonalizationTextView(context)
     private val badge = PersonalizationBadge(context)
+    private val side = LinearLayout(context)
 
     /** Подложка аватара — то же, что `avatar.avatarView`. */
     var avatarView: PersonalizationAvatar.AvatarView
@@ -103,8 +103,6 @@ class PersonalizationMessageGroup @JvmOverloads constructor(
         detailsView.isVisible = false
         addView(LinearLayout(context).apply {
             orientation = VERTICAL
-            // Время и бейдж друг под другом при крупном шрифте выше одной строки заголовка.
-            minimumHeight = sp(TIME_LINE_SP) + sp(BADGE_LINE_SP) + kitDimen(R.dimen.personalization_spacing_sm)
             addView(titleView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             addView(detailsView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = gap })
@@ -114,18 +112,29 @@ class PersonalizationMessageGroup @JvmOverloads constructor(
         badge.size = PersonalizationBadge.Size.SM
         badge.badgeView = PersonalizationBadge.BadgeView.INFO
         badge.isVisible = false
-        addView(LinearLayout(context).apply {
-            orientation = VERTICAL
-            gravity = Gravity.END
-            addView(timeView, wrap())
-            addView(View(context), LayoutParams(0, 0, 1f))
-            addView(badge, wrap())
-        }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT).apply { marginStart = gap })
+        side.orientation = VERTICAL
+        side.gravity = Gravity.END
+        side.addView(timeView, wrap())
+        side.addView(View(context), LayoutParams(0, 0, 1f))
+        side.addView(badge, wrap().apply { topMargin = kitDimen(R.dimen.personalization_spacing_sm) })
+        addView(side, wrap().apply { marginStart = gap })
 
         listOf(avatar, titleView, detailsView, timeView, badge).forEach {
             it.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
         describe()
+    }
+
+    /** Время сверху, бейдж снизу карточки; при крупном шрифте они задают её высоту сами. */
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        val height = measuredHeight - paddingTop - paddingBottom
+        if (side.measuredHeight < height) {
+            side.measure(
+                MeasureSpec.makeMeasureSpec(side.measuredWidth, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY)
+            )
+        }
     }
 
     override fun getAccessibilityClassName(): CharSequence =
@@ -137,14 +146,9 @@ class PersonalizationMessageGroup @JvmOverloads constructor(
         contentDescription = listOfNotNull(title, details, time, unread).filter { it.isNotEmpty() }.joinToString(", ")
     }
 
-    private fun sp(value: Int): Int =
-        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, value.toFloat(), resources.displayMetrics).toInt()
-
     private fun wrap() = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
 
     private companion object {
         const val MAX_COUNT = 99
-        const val TIME_LINE_SP = 16
-        const val BADGE_LINE_SP = 16
     }
 }

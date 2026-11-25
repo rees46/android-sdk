@@ -1,6 +1,7 @@
 package com.personalization.ui.components
 
 import android.content.Context
+import android.content.res.Configuration
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -172,6 +173,25 @@ class PersonalizationTextHeightTest {
             field.multiline = false
             assertEquals("$size", line + padding * 2, height(field, 320))
         }
+    }
+
+    @Test
+    fun `the time and the badge of a message group are whole with any font`() {
+        listOf(1f, 1.3f, 1.5f, 2f).forEach { scale ->
+            val large = context.createConfigurationContext(
+                Configuration(context.resources.configuration).apply { fontScale = scale }
+            )
+            val group = PersonalizationMessageGroup(large).apply { title = "Title"; time = "Now"; unreadCount = 5 }.measured(360)
+            val badge = group.descendants<PersonalizationBadge>().single()
+            val whole = PersonalizationBadge(large).apply { size = PersonalizationBadge.Size.SM; text = "5" }.measured().height
+            val side = badge.parent as View
+            val time = group.descendants<TextView>().single { it.text.toString() == "Now" }
+            assertEquals("$scale", whole, badge.height)
+            assertEquals("$scale", side.height, badge.bottom)
+            assertEquals("$scale", group.height - 12, side.bottom)
+            assertTrue("$scale", badge.top >= time.bottom + 4)
+        }
+        assertEquals(64, PersonalizationMessageGroup(context).apply { title = "Title"; time = "Now"; unreadCount = 5 }.measured(360).height)
     }
 
     /** Whether a touch of the text is kept from the page the field stands in. */
