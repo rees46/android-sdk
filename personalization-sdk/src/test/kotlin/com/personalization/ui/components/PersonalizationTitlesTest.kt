@@ -3,6 +3,7 @@ package com.personalization.ui.components
 import android.content.Context
 import android.view.Gravity
 import android.view.View
+import android.widget.ImageView
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import com.personalization.R
@@ -42,6 +43,50 @@ class PersonalizationTitlesTest {
         title.showBack = false
         title.showClose = false
         assertEquals(0, buttons(title).size)
+    }
+
+    private fun iconColour(button: PersonalizationButton): Int? =
+        button.descendants<ImageView>().first { it.visibility == View.VISIBLE }.tint
+
+    @Test
+    fun `the back icon is primary and the close icon a hint, in both variants`() = checkIconColours()
+
+    @Test
+    @Config(qualifiers = "night")
+    fun `the icons of a page title in the dark theme`() = checkIconColours()
+
+    private fun checkIconColours() {
+        val title = PersonalizationPageTitle(context).apply { text = "Title"; showClose = true }
+        PersonalizationPageTitle.Variant.values().forEach { variant ->
+            title.variant = variant
+            val (back, close) = buttons(title)
+            assertEquals(context.token(R.color.personalization_text_primary), iconColour(back))
+            assertEquals(context.token(R.color.personalization_text_hint), iconColour(close))
+        }
+    }
+
+    @Test
+    fun `an own icon colour of a button leaves its label and its disabled look alone`() {
+        val button = PersonalizationButton(context).apply {
+            buttonView = PersonalizationButton.ButtonView.GHOST
+            text = "Label"
+            iconStart = R.drawable.personalization_ic_cross_large
+            iconColorRes = R.color.personalization_text_brand
+        }
+        val label = button.descendants<TextView>().single()
+        val icon = button.descendants<ImageView>().first()
+        assertEquals(context.token(R.color.personalization_text_brand), icon.tint)
+        assertEquals(context.token(R.color.personalization_text_primary), label.textColors.defaultColor)
+        val disabled = intArrayOf(-android.R.attr.state_enabled)
+        assertEquals(
+            context.token(R.color.personalization_text_hint),
+            icon.imageTintList!!.getColorForState(disabled, 0)
+        )
+        // Changing the look keeps it, and it can be taken back.
+        button.size = PersonalizationButton.Size.SM
+        assertEquals(context.token(R.color.personalization_text_brand), icon.tint)
+        button.iconColorRes = null
+        assertEquals(context.token(R.color.personalization_text_primary), icon.tint)
     }
 
     @Test

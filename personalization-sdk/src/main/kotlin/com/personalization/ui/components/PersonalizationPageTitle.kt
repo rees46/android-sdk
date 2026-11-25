@@ -16,8 +16,8 @@ import com.personalization.R
  * Заголовок экрана: «назад», название, действия хоста и крестик.
  *
  * Источник: Figma Mobile SDK UI Kit, фреймы _Title/Page (679:21903) и _Title/Page/Details
- * (688:7858). Высота 40, зазор 4, название 20/32 Emphasized. У вида DETAILS вместо него аватар
- * SM, название 20/20 и описание 14/16 Text/Hint.
+ * (688:7858). Высота 40, зазор 4, название 20/32 Emphasized. «Назад» — Text/Primary, крестик —
+ * Text/Hint. У вида DETAILS вместо названия аватар SM, название 20/20 и описание 14/16 Text/Hint.
  *
  * Заголовок блока — [PersonalizationTitle] (24/36), раздела — [PersonalizationSectionTitle].
  */
@@ -105,6 +105,7 @@ class PersonalizationPageTitle @JvmOverloads constructor(
         actions.isVisible = false
         addView(actions, wrap().apply { marginStart = gap })
 
+        closeButton.iconColorRes = R.color.personalization_text_hint
         closeButton.contentDescription = resources.getString(R.string.personalization_ui_close)
         closeButton.setOnClickListener { onClose?.invoke() }
         closeButton.isVisible = false

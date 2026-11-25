@@ -10,6 +10,7 @@ import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
 import androidx.annotation.ColorInt
+import androidx.annotation.ColorRes
 import androidx.annotation.DrawableRes
 import androidx.appcompat.widget.AppCompatImageView
 import androidx.appcompat.widget.AppCompatTextView
@@ -154,6 +155,14 @@ class PersonalizationButton @JvmOverloads constructor(
             applyColors()
         }
 
+    /** Цвет иконок вместо цвета подписи; у неактивной кнопки он общий. `null` — как у подписи. */
+    @ColorRes
+    internal var iconColorRes: Int? = null
+        set(value) {
+            field = value
+            applyColors()
+        }
+
     /** Иконка перед текстом. Без текста кнопка становится кнопкой-иконкой. */
     @DrawableRes
     var iconStart: Int? = null
@@ -264,17 +273,20 @@ class PersonalizationButton @JvmOverloads constructor(
         } else {
             R.color.personalization_text_hint
         }
-        val foreground = ColorStateList(
+        label.setTextColor(foreground(foregroundDefault, foregroundDisabled))
+        val icons = foreground(iconColorRes ?: foregroundDefault, foregroundDisabled)
+        ImageViewCompat.setImageTintList(iconStartView, icons)
+        ImageViewCompat.setImageTintList(iconEndView, icons)
+    }
+
+    private fun foreground(default: Int, disabled: Int): ColorStateList =
+        ColorStateList(
             arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
             intArrayOf(
-                PersonalizationTheme.color(context, foregroundDisabled),
-                PersonalizationTheme.color(context, foregroundDefault)
+                PersonalizationTheme.color(context, disabled),
+                PersonalizationTheme.color(context, default)
             )
         )
-        label.setTextColor(foreground)
-        ImageViewCompat.setImageTintList(iconStartView, foreground)
-        ImageViewCompat.setImageTintList(iconEndView, foreground)
-    }
 
     private fun applyMetrics() {
         val iconSize = dpToPx(size.iconSizeDp)
