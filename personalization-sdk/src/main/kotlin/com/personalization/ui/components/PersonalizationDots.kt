@@ -35,6 +35,13 @@ class PersonalizationDots @JvmOverloads constructor(
             applySelection()
         }
 
+    /** Точки поверх тёмного (просмотр фото): остальные точки Text/Light/Hint, выбранная та же. */
+    var onDark: Boolean = false
+        set(value) {
+            field = value
+            applySelection()
+        }
+
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER
@@ -63,8 +70,11 @@ class PersonalizationDots @JvmOverloads constructor(
                 shape = GradientDrawable.OVAL
                 setColor(
                     PersonalizationTheme.color(context,
-                        if (index == selectedIndex) R.color.personalization_brand_primary
-                        else R.color.personalization_line_generic
+                        when {
+                            index == selectedIndex -> R.color.personalization_brand_primary
+                            onDark -> R.color.personalization_text_light_hint
+                            else -> R.color.personalization_line_generic
+                        }
                     )
                 )
             }
