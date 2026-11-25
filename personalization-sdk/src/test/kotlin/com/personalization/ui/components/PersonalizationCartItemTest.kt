@@ -232,6 +232,15 @@ class PersonalizationCartItemTest {
     }
 
     @Test
+    fun `when the quantity and the button do not fit together either, both are at the end`() {
+        val item = full { actionText = "Buy this product with one click" }.measured(250)
+        val action = buttons(item)[2]
+        assertTrue(at(item, action).second >= at(item, field(item)).second + 32)
+        assertEquals(250, at(item, action).first + action.width)
+        assertEquals(250, at(item, field(item)).first + field(item).width)
+    }
+
+    @Test
     @Config(qualifiers = "w320dp")
     fun `a long name and a large font`() {
         val item = full { name = "A very long name of a product ".repeat(12) }.measured(391)

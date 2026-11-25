@@ -244,7 +244,12 @@ class PersonalizationCartItem @JvmOverloads constructor(
         actionButton.setOnClickListener { onAction?.invoke() }
         PersonalizationTouchTarget.install(actionButton)
         val end = PersonalizationWrapRow(
-            context, horizontalGap = kitDimen(R.dimen.personalization_spacing_xl), verticalGap = md, pinEnd = false, mirrored = true
+            context,
+            horizontalGap = kitDimen(R.dimen.personalization_spacing_xl),
+            verticalGap = md,
+            pinEnd = false,
+            mirrored = true,
+            wrapped = PersonalizationWrapRow.Wrapped.END
         ).apply {
             addView(quantityField, wrap())
             addView(actionButton, wrap())
