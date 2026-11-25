@@ -321,14 +321,7 @@ internal fun NavigationExhibits() {
             }
         )
     }
-    Exhibit("Modal Bar — the cart total") { ctx ->
-        // On the screen's own background: the bar is white in the light theme.
-        FrameLayout(ctx).apply {
-            setBackgroundColor(PersonalizationTheme.color(ctx, SdkR.color.personalization_background_generic))
-            setPadding(0, ctx.dp(24), 0, 0)
-            addView(ctx.cartBar())
-        }
-    }
+    Exhibit("Modal Bar — dark in both themes, content of the host") { ctx -> ctx.modalBar() }
     Exhibit("Alert Bar — dark in both themes") { ctx ->
         PersonalizationAlertBar(ctx).apply {
             text = "Keep at least one channel, otherwise we cannot tell you about the delivery"
@@ -428,13 +421,11 @@ private fun Context.menuItem(label: String, icon: Int?, badge: String? = null) =
     setOnClickListener {}
 }
 
-private fun Context.cartBar() = PersonalizationModalBar(this).apply {
-    val total = column(
-        caption("5 items for", SdkR.color.personalization_text_secondary, 16f),
-        caption("8 450 ₽", SdkR.color.personalization_text_primary, 20f)
-    )
-    addView(total, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-    addView(button("Check out", PersonalizationButton.Size.MD))
+private fun Context.modalBar() = PersonalizationModalBar(this).apply {
+    // The bar is dark in both themes: its content is made with its context.
+    val text = context.caption("Any content of the host", SdkR.color.personalization_text_primary, 16f)
+    addView(text, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    addView(context.button("Action", PersonalizationButton.Size.MD))
 }
 
 private fun Context.caption(text: String, color: Int, sizeSp: Float): View = AppCompatTextView(this).apply {

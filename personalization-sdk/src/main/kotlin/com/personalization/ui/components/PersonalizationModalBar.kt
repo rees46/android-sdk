@@ -8,17 +8,22 @@ import android.widget.LinearLayout
 import com.personalization.R
 
 /**
- * Нижняя плашка экрана: корзина с суммой и кнопкой, подсказка.
+ * Нижняя плашка экрана.
  *
  * Источник: Figma Mobile SDK UI Kit, фрейм Modal/Template/Shopping cart (665:13604). Подложка
  * Background/Modal со скруглением Modal сверху, содержимое по нему обрезано; поля 16 по вертикали
- * и 20 по бокам, зазор 20 между содержимым. Содержимое — любые view хоста в ряд, отступы от системных панелей — его же.
+ * и 20 по бокам, зазор 20 между содержимым. Содержимое — любые view хоста в ряд, отступы от
+ * системных панелей — его же.
+ *
+ * В макете плашка тёмная в обеих темах: цвета берутся из тёмного набора токенов, какая бы тема
+ * ни была у экрана. Чтобы тёмным было и содержимое, хост создаёт его с контекстом самой плашки
+ * (`bar.context`).
  */
 class PersonalizationModalBar @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
-) : LinearLayout(context, attrs, defStyleAttr) {
+) : LinearLayout(StorySupport.darkContext(context), attrs, defStyleAttr) {
 
     init {
         orientation = HORIZONTAL

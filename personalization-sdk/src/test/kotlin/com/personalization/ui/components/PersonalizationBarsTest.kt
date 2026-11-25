@@ -42,13 +42,21 @@ class PersonalizationBarsTest {
         .let { floatArrayOf(it, it, it, it, 0f, 0f, 0f, 0f) }
 
     @Test
-    fun `the modal bar — surface, paddings and a gap between whatever is in it`() {
+    fun `the modal bar — surface, paddings and a gap between whatever is in it`() = checkModal()
+
+    @Test
+    @Config(qualifiers = "night")
+    fun `the modal bar in the dark theme`() = checkModal()
+
+    private fun checkModal() {
         val bar = PersonalizationModalBar(context)
         bar.addView(View(context), 50, 40)
         bar.addView(View(context), 60, 40)
         bar.measured()
         bar.assertPadding(20, 16, 20, 16)
-        assertEquals(context.token(R.color.personalization_background_modal), bar.fill())
+        // Dark in both themes, and so is what the host makes with the bar's context.
+        assertEquals(0xFF333333.toInt(), bar.fill())
+        assertEquals(0xFFFFFFFF.toInt(), bar.context.token(R.color.personalization_text_primary))
         assertArrayEquals(top, corners(bar), 0.01f)
         assertClips(bar)
         bar.assertSize(20 + 50 + 20 + 60 + 20, 72)
