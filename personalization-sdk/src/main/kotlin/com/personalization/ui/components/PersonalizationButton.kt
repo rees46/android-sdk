@@ -155,6 +155,13 @@ class PersonalizationButton @JvmOverloads constructor(
             applyColors()
         }
 
+    /** Заливка Semantic/Danger со светлой подписью и иконкой — удаление в просмотре фото. */
+    internal var danger: Boolean = false
+        set(value) {
+            field = value
+            applyColors()
+        }
+
     /** Цвет иконок вместо цвета подписи; у неактивной кнопки он общий. `null` — как у подписи. */
     @ColorRes
     internal var iconColorRes: Int? = null
@@ -238,7 +245,7 @@ class PersonalizationButton @JvmOverloads constructor(
     }
 
     private fun applyColors() {
-        val backgroundDefault = when (buttonView) {
+        val backgroundDefault = if (danger) R.color.personalization_semantic_danger else when (buttonView) {
             // Кнопка привязана к Brand/Primary, а не к Button/Primary — так в макете.
             ButtonView.PRIMARY -> R.color.personalization_brand_primary
             ButtonView.SECONDARY ->
@@ -246,7 +253,7 @@ class PersonalizationButton @JvmOverloads constructor(
                 else R.color.personalization_button_secondary
             ButtonView.GHOST -> R.color.personalization_background_transparent
         }
-        val backgroundPressed = when (buttonView) {
+        val backgroundPressed = if (danger) R.color.personalization_semantic_danger_subtle else when (buttonView) {
             ButtonView.PRIMARY -> R.color.personalization_button_primary_focus
             // Ghost в нажатии красится тем же, что и Secondary.
             ButtonView.SECONDARY, ButtonView.GHOST -> R.color.personalization_button_secondary_focus
@@ -267,16 +274,11 @@ class PersonalizationButton @JvmOverloads constructor(
             addState(intArrayOf(), fill(backgroundDefault, radius))
         }
 
-        val foregroundDefault = if (buttonView == ButtonView.PRIMARY || onDark) {
-            R.color.personalization_text_light_primary
-        } else {
-            R.color.personalization_text_primary
-        }
-        val foregroundDisabled = if (buttonView == ButtonView.PRIMARY || onDark) {
-            R.color.personalization_text_light_hint
-        } else {
-            R.color.personalization_text_hint
-        }
+        val light = buttonView == ButtonView.PRIMARY || onDark || danger
+        val foregroundDefault =
+            if (light) R.color.personalization_text_light_primary else R.color.personalization_text_primary
+        val foregroundDisabled =
+            if (light) R.color.personalization_text_light_hint else R.color.personalization_text_hint
         label.setTextColor(foreground(foregroundDefault, foregroundDisabled))
         val icons = foreground(iconColorRes ?: foregroundDefault, foregroundDisabled)
         ImageViewCompat.setImageTintList(iconStartView, icons)
