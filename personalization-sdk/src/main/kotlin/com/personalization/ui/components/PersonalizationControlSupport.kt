@@ -75,6 +75,17 @@ internal fun kitRounded(context: Context, @ColorRes color: Int, @DimenRes radius
         setColor(PersonalizationTheme.color(context, color))
     }
 
+/** Обрезать содержимое скруглением: у картинок и карточек кита углы общие с содержимым. */
+internal fun View.kitClip(@DimenRes radius: Int) {
+    val px = PersonalizationTheme.radius(context, radius)
+    outlineProvider = object : ViewOutlineProvider() {
+        override fun getOutline(view: View, outline: Outline) {
+            outline.setRoundRect(0, 0, view.width, view.height, px)
+        }
+    }
+    clipToOutline = true
+}
+
 /** Нижняя плашка: Background/Modal, скруглены только верхние углы радиусом Modal, и содержимое по ним обрезано. */
 internal fun View.kitBottomBar() {
     val radius = PersonalizationTheme.radius(context, R.dimen.personalization_radius_modal)

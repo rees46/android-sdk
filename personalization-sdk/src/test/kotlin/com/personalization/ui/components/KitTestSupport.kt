@@ -2,6 +2,7 @@ package com.personalization.ui.components
 
 import android.app.Activity
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.graphics.drawable.GradientDrawable
 import android.os.Looper
 import android.os.SystemClock
@@ -23,6 +24,11 @@ import org.robolectric.Shadows.shadowOf
 internal fun Context.token(id: Int): Int = ContextCompat.getColor(this, id)
 
 internal fun Context.px(dp: Int): Int = (dp * resources.displayMetrics.density).toInt()
+
+/** Right-to-left layout needs the flag of the app, which a library has none of its own. */
+internal fun Context.supportRtl() {
+    applicationInfo.flags = applicationInfo.flags or ApplicationInfo.FLAG_SUPPORTS_RTL
+}
 
 /** Lays the view out; a null side wraps the content. */
 internal fun <T : View> T.measured(widthDp: Int? = null, heightDp: Int? = null): T {
