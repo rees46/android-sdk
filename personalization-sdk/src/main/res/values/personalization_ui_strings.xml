@@ -19,4 +19,5 @@
     <string name="personalization_ui_edit">Edit</string>
     <string name="personalization_ui_unread">Unread: %1$d</string>
     <string name="personalization_ui_photo">Photo %1$d of %2$d</string>
+    <string name="personalization_ui_add_photo">Add photo</string>
 </resources>
