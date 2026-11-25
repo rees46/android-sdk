@@ -306,7 +306,9 @@ internal fun CategoryTitleExhibit() {
 private fun Context.onScreen(view: View, padding: Int = 16): View = FrameLayout(this).apply {
     setBackgroundColor(PersonalizationTheme.color(context, SdkR.color.personalization_background_generic))
     setPadding(dp(padding), dp(padding), dp(padding), dp(padding))
+    // The shadow of the last card goes into the padding.
     clipToPadding = false
+    clipChildren = false
     addView(
         view,
         view.layoutParams ?: FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
