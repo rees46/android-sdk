@@ -1,9 +1,11 @@
 package com.personalization.ui.components
 
 import android.content.Context
+import android.graphics.Outline
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.annotation.ColorRes
@@ -83,13 +85,21 @@ internal fun kitRounded(context: Context, @ColorRes color: Int, @DimenRes radius
         setColor(PersonalizationTheme.color(context, color))
     }
 
-/** Подложка нижней плашки: Background/Modal, скруглены только верхние углы радиусом Modal. */
-internal fun kitBottomBar(context: Context): GradientDrawable =
-    GradientDrawable().apply {
-        val radius = PersonalizationTheme.radius(context, R.dimen.personalization_radius_modal)
+/** Нижняя плашка: Background/Modal, скруглены только верхние углы радиусом Modal, и содержимое по ним обрезано. */
+internal fun View.kitBottomBar() {
+    val radius = PersonalizationTheme.radius(context, R.dimen.personalization_radius_modal)
+    background = GradientDrawable().apply {
         cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
-        setColor(PersonalizationTheme.color(context, R.color.personalization_background_modal))
+        setColor(kitColor(R.color.personalization_background_modal))
     }
+    // Обрезать умеет только контур с одним радиусом: нижние его углы уходят за край плашки.
+    outlineProvider = object : ViewOutlineProvider() {
+        override fun getOutline(view: View, outline: Outline) {
+            outline.setRoundRect(0, 0, view.width, view.height + radius.toInt(), radius)
+        }
+    }
+    clipToOutline = true
+}
 
 /** Роль для экранного чтеца у вью, которую незачем наследовать ради неё. */
 internal fun View.kitRole(role: Class<out View>, describe: (AccessibilityNodeInfoCompat) -> Unit = {}) {

@@ -15,8 +15,8 @@ import com.personalization.R
  * Предупреждение у нижнего края экрана.
  *
  * Источник: Figma Mobile SDK UI Kit, фрейм Modal/Template/Subscription alert (730:17478). Иконка 48
- * Semantic/Warning Heavy, текст 16/24 Text/Secondary, крестик 32; поля и скругление, как у
- * [PersonalizationModalBar], зазор 8.
+ * Semantic/Warning Heavy, текст 16/24 Text/Secondary, крестик 32 Text/Secondary; иконка и крестик
+ * с непрозрачностью 65%, текст без неё. Поля и скругление, как у [PersonalizationModalBar], зазор 8.
  *
  * В макете плашка тёмная в обеих темах: цвета берутся из тёмного набора токенов, какая бы тема
  * ни была у экрана.
@@ -51,10 +51,11 @@ class PersonalizationAlertBar @JvmOverloads constructor(
         val horizontal = kitDimen(R.dimen.personalization_spacing_padding_modal)
         val vertical = kitDimen(R.dimen.personalization_spacing_xl)
         setPadding(horizontal, vertical, horizontal, vertical)
-        background = kitBottomBar(getContext())
+        kitBottomBar()
         val gap = kitDimen(R.dimen.personalization_spacing_md)
 
         icon.kitIcon(R.drawable.personalization_ic_exclamation_circle, R.color.personalization_semantic_warning_heavy)
+        icon.alpha = ICON_OPACITY
         icon.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         addView(icon, LayoutParams(kitDp(ICON_DP), kitDp(ICON_DP)))
 
@@ -64,6 +65,7 @@ class PersonalizationAlertBar @JvmOverloads constructor(
         addView(label, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = gap })
 
         close.kitIcon(R.drawable.personalization_ic_cross, R.color.personalization_text_secondary)
+        close.alpha = ICON_OPACITY
         close.contentDescription = resources.getString(R.string.personalization_ui_close)
         close.kitRole(Button::class.java)
         close.setOnClickListener { onClose?.invoke() }
@@ -74,5 +76,8 @@ class PersonalizationAlertBar @JvmOverloads constructor(
     private companion object {
         const val ICON_DP = 48
         const val CLOSE_DP = 32
+
+        /** Непрозрачность слоя в макете, не токен. */
+        const val ICON_OPACITY = 0.65f
     }
 }
