@@ -21,7 +21,8 @@ import com.personalization.ui.PersonalizationTheme
  * Аватар: картинка или инициалы.
  *
  * Источник: Figma Mobile SDK UI Kit, фрейм Avatar (688:8058). 80, 60 или 40 с радиусом 12, 10
- * или 8; инициалы 30/40, 24/36 или 18/28 Emphasized Text/Secondary на Semantic/Neutral Subtle.
+ * или 8; инициалы 30/40, 24/36 или 18/28 Emphasized Text/Secondary на Semantic/Neutral Subtle
+ * или другом Semantic/… Subtle ([avatarView]).
  *
  * Картинку компонент не грузит: её кладёт хост в [imageView] своим загрузчиком. Она заполняет
  * аватар с обрезкой; пока её нет или загрузка не удалась, видны инициалы.
@@ -43,12 +44,27 @@ class PersonalizationAvatar @JvmOverloads constructor(
         SM(40, R.dimen.personalization_radius_button_sm, 18, 28)
     }
 
+    /** Подложка под инициалами. */
+    enum class AvatarView(internal val colorRes: Int) {
+        NEUTRAL(R.color.personalization_semantic_neutral_subtle),
+        INFO(R.color.personalization_semantic_info_subtle),
+        SUCCESS(R.color.personalization_semantic_success_subtle),
+        WARNING(R.color.personalization_semantic_warning_subtle),
+        DANGER(R.color.personalization_semantic_danger_subtle)
+    }
+
     private val initialsView = PersonalizationTextView(context)
 
     /** Сюда хост загружает изображение. */
     val imageView: ImageView = AvatarImage(context)
 
     var size: Size = Size.MD
+        set(value) {
+            field = value
+            applySize()
+        }
+
+    var avatarView: AvatarView = AvatarView.NEUTRAL
         set(value) {
             field = value
             applySize()
@@ -81,7 +97,7 @@ class PersonalizationAvatar @JvmOverloads constructor(
     }
 
     private fun applySize() {
-        background = kitRounded(context, R.color.personalization_semantic_neutral_subtle, size.radiusRes)
+        background = kitRounded(context, avatarView.colorRes, size.radiusRes)
         initialsView.kitText(size.textSizeSp, size.lineHeightSp, emphasized = true)
         invalidateOutline()
         requestLayout()

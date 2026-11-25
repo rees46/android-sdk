@@ -39,6 +39,37 @@ class PersonalizationAvatarTest {
         check(Size.SM, 40, R.dimen.personalization_radius_button_sm, 18, 28)
     }
 
+    private fun checkViews(vararg expected: Pair<PersonalizationAvatar.AvatarView, Long>) {
+        assertEquals(PersonalizationAvatar.AvatarView.values().toSet(), expected.map { it.first }.toSet())
+        expected.forEach { (view, color) ->
+            val avatar = avatar().apply { avatarView = view }
+            assertEquals(view.name, "%08X".format(color), "%08X".format(avatar.fill()))
+            assertEquals(context.token(R.color.personalization_text_secondary), avatar.descendants<TextView>().single().currentTextColor)
+            avatar.size = Size.LG
+            assertEquals(view.name, "%08X".format(color), "%08X".format(avatar.fill()))
+        }
+        assertEquals(PersonalizationAvatar.AvatarView.NEUTRAL, avatar().avatarView)
+    }
+
+    @Test
+    fun `backgrounds in the light theme`() = checkViews(
+        PersonalizationAvatar.AvatarView.NEUTRAL to 0xFFCCCCCC,
+        PersonalizationAvatar.AvatarView.INFO to 0xFF32B9FF,
+        PersonalizationAvatar.AvatarView.SUCCESS to 0xFF71FF6A,
+        PersonalizationAvatar.AvatarView.WARNING to 0xFFFFAE5C,
+        PersonalizationAvatar.AvatarView.DANGER to 0xFFFF8C8C
+    )
+
+    @Test
+    @Config(qualifiers = "night")
+    fun `backgrounds in the dark theme`() = checkViews(
+        PersonalizationAvatar.AvatarView.NEUTRAL to 0xFF333333,
+        PersonalizationAvatar.AvatarView.INFO to 0xFF0068B2,
+        PersonalizationAvatar.AvatarView.SUCCESS to 0xFF0A770A,
+        PersonalizationAvatar.AvatarView.WARNING to 0xFFAF4A09,
+        PersonalizationAvatar.AvatarView.DANGER to 0xFF9A0000
+    )
+
     @Test
     fun `the image covers the avatar, the initials come back without it`() {
         val avatar = avatar().measured()
