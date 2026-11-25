@@ -1,6 +1,7 @@
 package com.personalization.ui.components
 
 import android.content.Context
+import android.view.Gravity
 import android.view.View
 import android.widget.EditText
 import android.widget.TextView
@@ -141,6 +142,33 @@ class PersonalizationTextHeightTest {
         val (price, old) = listOf("Price", "Old price").map { text -> card.descendants<TextView>().single { it.text.toString() == text } }
         assertEquals(price.top + price.baseline, old.top + old.baseline)
         assertTrue(old.left > price.right)
+    }
+
+    @Test
+    fun `a field of many lines grows from two and a half lines to six`() {
+        mapOf(
+            PersonalizationInputField.Size.LG to (32 to 12),
+            PersonalizationInputField.Size.MD to (24 to 8),
+            PersonalizationInputField.Size.SM to (24 to 4)
+        ).forEach { (size, metrics) ->
+            val (line, padding) = metrics
+            val field = PersonalizationInputField(context).apply {
+                this.size = size
+                type = PersonalizationInputField.Type.INPUT
+                multiline = true
+            }
+            assertEquals("$size", line * 5 / 2 + padding * 2, height(field, 320))
+            assertEquals(Gravity.TOP, field.editText.gravity and Gravity.VERTICAL_GRAVITY_MASK)
+            assertEquals(padding, field.editText.top)
+            // A tap under the text is in the field too.
+            assertEquals(line * 5 / 2, field.editText.height)
+            listOf(1 to 2.5f, 2 to 2.5f, 3 to 3f, 6 to 6f, 9 to 6f).forEach { (lines, expected) ->
+                field.text = (1..lines).joinToString("\n") { "Line $it" }
+                assertEquals("$size $lines", (line * expected).toInt() + padding * 2, height(field, 320))
+            }
+            field.multiline = false
+            assertEquals("$size", line + padding * 2, height(field, 320))
+        }
     }
 
     @Test

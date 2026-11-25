@@ -106,7 +106,7 @@ class PersonalizationInputField @JvmOverloads constructor(
     private val endIcon = AppCompatImageView(context)
 
     /** Само поле ввода: наружу отдано, чтобы можно было задать inputType и слушателей. */
-    val editText = AppCompatEditText(context)
+    val editText: AppCompatEditText = LineEditText(context)
 
     // Слот OnFocusChangeListener у editText один, а поле публичное — заняв его,
     // мы бы молча ломали подсветку фокуса любому, кто поставит свой слушатель.
@@ -139,6 +139,16 @@ class PersonalizationInputField @JvmOverloads constructor(
         }
 
     var type: Type = Type.SEARCH
+        set(value) {
+            field = value
+            applyAll()
+        }
+
+    /**
+     * Несколько строк — только у типа Input: поле не ниже двух с половиной строк, текст сверху,
+     * растёт до шести строк и дальше прокручивается внутри; Enter переносит строку.
+     */
+    var multiline: Boolean = false
         set(value) {
             field = value
             applyAll()
@@ -216,6 +226,9 @@ class PersonalizationInputField @JvmOverloads constructor(
 
     /** Тип, под который настроены клавиатура и вид текста; у остальных их задаёт хост. */
     private var keyboardType: Type? = null
+
+    /** Настроено ли поле на несколько строк. */
+    private var linesApplied = false
 
     init {
         orientation = VERTICAL
@@ -417,6 +430,7 @@ class PersonalizationInputField @JvmOverloads constructor(
         isClickable = !editable
         startIcon.isClickable = type == Type.NUMBER
         applyKeyboard()
+        applyLines()
 
         val vertical = resources.getDimensionPixelSize(size.paddingVerticalRes)
         val start = when (type) {
@@ -430,7 +444,39 @@ class PersonalizationInputField @JvmOverloads constructor(
         }
         box.setPaddingRelative(start, vertical, end, vertical)
         // Без иконки поле было бы высотой со шрифт: в макете оно одинаковое у всех типов.
-        box.minimumHeight = resources.getDimensionPixelSize(size.lineHeightRes) + vertical * 2
+        val lineHeight = resources.getDimensionPixelSize(size.lineHeightRes)
+        val lines = if (isMultiline) (lineHeight * MULTILINE_MIN).toInt() else lineHeight
+        box.minimumHeight = lines + vertical * 2
+        // Нажатие ниже последней строки — тоже в поле. Предел — высотой, а не числом строк: у
+        // прокручиваемого текста Android считает их иначе.
+        editText.minHeight = if (isMultiline) lines else 0
+        if (isMultiline) editText.maxHeight = lineHeight * MULTILINE_MAX
+    }
+
+    private val isMultiline: Boolean
+        get() = multiline && type == Type.INPUT
+
+    /** Одна строка или несколько; клавиатура хоста (почта, имя) при этом остаётся. */
+    private fun applyLines() {
+        if (linesApplied == isMultiline) return
+        linesApplied = isMultiline
+        val flag = InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        if (isMultiline) {
+            val text = editText.inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT
+            editText.isSingleLine = false
+            editText.setRawInputType((if (text) editText.inputType else InputType.TYPE_CLASS_TEXT) or flag)
+            editText.gravity = Gravity.TOP or Gravity.START
+            editText.isVerticalScrollBarEnabled = true
+            box.gravity = Gravity.TOP
+        } else {
+            // Снимает и перенос строки, и прежний предел строк.
+            editText.isSingleLine = true
+            editText.setRawInputType(editText.inputType and flag.inv())
+            editText.gravity = if (type == Type.NUMBER) Gravity.CENTER else Gravity.CENTER_VERTICAL or Gravity.START
+            editText.isVerticalScrollBarEnabled = false
+            box.gravity = Gravity.CENTER_VERTICAL
+            applyPassword()
+        }
     }
 
     /**
@@ -559,9 +605,21 @@ class PersonalizationInputField @JvmOverloads constructor(
             if (type == Type.SELECT) IMPORTANT_FOR_ACCESSIBILITY_NO else IMPORTANT_FOR_ACCESSIBILITY_YES
     }
 
+    /** Строка поля — ровно интерлиньяж, как у остального текста кита. */
+    private class LineEditText(context: Context) : AppCompatEditText(context) {
+        override fun getCompoundPaddingTop(): Int = super.getCompoundPaddingTop() + kitLeadingTop
+
+        override fun getCompoundPaddingBottom(): Int = super.getCompoundPaddingBottom() + kitLeadingBottom
+    }
+
     private fun dpToPx(dp: Int): Int =
         (dp * resources.displayMetrics.density).toInt()
 
     private fun pxToSp(px: Float): Float =
         px / resources.displayMetrics.scaledDensity
+
+    private companion object {
+        const val MULTILINE_MIN = 2.5f
+        const val MULTILINE_MAX = 6
+    }
 }

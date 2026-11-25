@@ -323,6 +323,66 @@ class PersonalizationInputFieldTest {
         assertEquals("secret", field.text.toString())
     }
 
+    // --- many lines
+
+    @Test
+    fun `return adds a line, and one line takes the field back`() {
+        val field = field(Type.INPUT).apply { multiline = true }
+        assertTrue(field.editText.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0)
+        assertEquals(6 * field.editText.lineHeight, field.editText.maxHeight)
+        assertEquals(Gravity.TOP, field.box.gravity and Gravity.VERTICAL_GRAVITY_MASK)
+        field.text = "First\nSecond"
+        assertEquals("First\nSecond", field.text.toString())
+
+        field.multiline = false
+        assertFalse(field.editText.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0)
+        assertEquals(1, field.editText.maxLines)
+        assertEquals(Gravity.CENTER_VERTICAL, field.box.gravity and Gravity.VERTICAL_GRAVITY_MASK)
+        assertEquals("First\nSecond", field.text.toString())
+    }
+
+    @Test
+    fun `only a text field has many lines`() {
+        Type.values().filter { it != Type.INPUT }.forEach { type ->
+            val field = field(type).apply { multiline = true }
+            assertEquals(type.name, 1, field.editText.maxLines)
+            assertFalse(type.name, field.editText.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0)
+            field.type = Type.INPUT
+            assertEquals(type.name, 6 * field.editText.lineHeight, field.editText.maxHeight)
+            field.type = type
+            assertEquals(type.name, 1, field.editText.maxLines)
+        }
+        val number = field(Type.NUMBER).apply { multiline = true }
+        assertEquals(Gravity.CENTER, number.editText.gravity)
+        val password = field(Type.INPUT).apply { multiline = true; type = Type.PASSWORD }
+        assertTrue(password.editText.transformationMethod is PasswordTransformationMethod)
+    }
+
+    @Test
+    fun `many lines keep the label, the message, the danger and the disabled looks`() {
+        val field = field().apply { multiline = true; label = "Pros"; message = "Too long"; danger = true }
+        val label = field.descendants<PersonalizationFieldLabel>().single()
+        val message = field.descendants<PersonalizationFieldMessage>().single()
+        val danger = token(R.color.personalization_semantic_danger)
+        assertEquals(listOf(danger, danger, danger), listOf(border(field), label.currentTextColor, message.currentTextColor))
+        field.isEnabled = false
+        assertEquals(token(R.color.personalization_text_hint), label.currentTextColor)
+        assertEquals(
+            token(R.color.personalization_background_input_disabled),
+            (field.box.background as GradientDrawable).color!!.defaultColor
+        )
+    }
+
+    @Test
+    fun `many lines keep the keyboard of the host`() {
+        val field = field(Type.INPUT)
+        field.editText.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        field.multiline = true
+        assertTrue(field.editText.inputType and InputType.TYPE_TEXT_FLAG_CAP_SENTENCES != 0)
+        field.multiline = false
+        assertEquals(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, field.editText.inputType)
+    }
+
     @Test
     fun `the keyboard a host set on a text field stays`() {
         val field = field(Type.INPUT)
