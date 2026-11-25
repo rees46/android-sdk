@@ -75,6 +75,27 @@ class PersonalizationWrapRowTest {
     }
 
     @Test
+    fun `the edges of wrapped children can be set`() {
+        fun lefts(wrapped: PersonalizationWrapRow.Wrapped): List<Int> {
+            val first = Fixed(100, 20)
+            val second = Fixed(80, 20)
+            val row = PersonalizationWrapRow(
+                context, horizontalGap = 8, verticalGap = 4, pinEnd = true, wrapped = wrapped
+            ).apply { addView(first); addView(second) }
+            layOut(row, width = 180)
+            assertTrue(row.isWrapped)
+            val result = listOf(first.left, second.left)
+            // On one line it changes nothing.
+            layOut(row, width = 300)
+            assertEquals(listOf(0, 220), listOf(first.left, second.left))
+            return result
+        }
+        assertEquals(listOf(0, 0), lefts(PersonalizationWrapRow.Wrapped.START))
+        assertEquals(listOf(0, 100), lefts(PersonalizationWrapRow.Wrapped.SPLIT))
+        assertEquals(listOf(80, 100), lefts(PersonalizationWrapRow.Wrapped.END))
+    }
+
+    @Test
     fun `a hidden second child leaves the first alone on its line`() {
         val first = Fixed(100, 40)
         val second = Fixed(80, 20).apply { visibility = View.GONE }

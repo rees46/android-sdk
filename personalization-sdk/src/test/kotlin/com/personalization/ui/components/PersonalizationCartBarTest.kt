@@ -107,11 +107,11 @@ class PersonalizationCartBarTest {
     }
 
     @Test
-    fun `what does not fit — the button goes under the text`() {
+    fun `what does not fit — the button goes under the text, to its start`() {
         val bar = bar { actionText = "Proceed to the order" }.measured(320)
         val button = button(bar)
         assertTrue(at(bar, button).second >= at(bar, text(bar, "8 450 ₽")).second + 32)
-        assertEquals(300, at(bar, button).first + button.width)
+        assertEquals(20, at(bar, button).first)
         assertEquals(bar.height - 16, at(bar, button).second + button.height)
 
         val large = context.createConfigurationContext(
@@ -129,5 +129,15 @@ class PersonalizationCartBarTest {
             assertTrue("${it.text}", left >= 20 && left + it.width <= 361 && top + it.height <= big.height)
         }
         assertTrue(at(big, button(big)).second > at(big, text(big, "8 450 ₽")).second)
+        assertEquals(20, at(big, button(big)).first)
+    }
+
+    @Test
+    fun `right to left the button under the text is at the right`() {
+        context.supportRtl()
+        val bar = bar { actionText = "Proceed to the order"; layoutDirection = View.LAYOUT_DIRECTION_RTL }.measured(320)
+        val button = button(bar)
+        assertTrue(at(bar, button).second >= at(bar, text(bar, "8 450 ₽")).second + 32)
+        assertEquals(300, at(bar, button).first + button.width)
     }
 }

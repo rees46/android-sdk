@@ -16,7 +16,7 @@ import android.view.ViewGroup
  * без текста — по низу), второй стоит
  * через [horizontalGap] после первого, а с [pinEnd] — у правого края. После переноса второй
  * лежит под первым через [verticalGap] (с [wrapAbove] — над ним): у левого края, а с [pinEnd] —
- * у правого. Второй и без первого остаётся у своего края. Ребёнок шире ряда ужимается до него.
+ * у правого; [wrapped] задаёт края сам. Второй и без первого остаётся у своего края. Ребёнок шире ряда ужимается до него.
  * С [mirrored] ряд справа налево зеркальный.
  */
 internal class PersonalizationWrapRow(
@@ -26,8 +26,12 @@ internal class PersonalizationWrapRow(
     private val pinEnd: Boolean,
     private val wrapAbove: Boolean = false,
     private val alignBottom: Boolean = false,
-    private val mirrored: Boolean = false
+    private val mirrored: Boolean = false,
+    private val wrapped: Wrapped = if (pinEnd) Wrapped.SPLIT else Wrapped.START
 ) : ViewGroup(context) {
+
+    /** Где дети после переноса: оба у начала, первый у начала и второй у конца, оба у конца. */
+    enum class Wrapped { START, SPLIT, END }
 
     /** Перенесён ли второй ребёнок по последнему замеру. */
     var isWrapped: Boolean = false
@@ -68,9 +72,9 @@ internal class PersonalizationWrapRow(
         }
         if (isWrapped) {
             val firstTop = if (wrapAbove) second.measuredHeight + verticalGap else 0
-            place(first, 0, firstTop, width)
+            place(first, if (wrapped == Wrapped.END) width - first.measuredWidth else 0, firstTop, width)
             val top = if (wrapAbove) 0 else first.measuredHeight + verticalGap
-            val left = if (pinEnd) width - second.measuredWidth else 0
+            val left = if (wrapped == Wrapped.START) 0 else width - second.measuredWidth
             place(second, left, top, width)
             return
         }

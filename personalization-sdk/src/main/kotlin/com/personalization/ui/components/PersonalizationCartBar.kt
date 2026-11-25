@@ -13,7 +13,7 @@ import com.personalization.R
  * Источник: Figma Mobile SDK UI Kit, фрейм Modal/Template/Shopping cart (665:13604) — та же плашка,
  * что [PersonalizationModalBar]: тёмная в обеих темах. Подпись 16/24 Text/Secondary, под ней сумма
  * 20/32 Emphasized и через 8 по линии текста прежняя сумма 16/24 Emphasized Text/Hint (не зачёркнута);
- * справа основная кнопка MD. Не влезает (экран 320, крупный шрифт) — кнопка под текстом.
+ * справа основная кнопка MD. Не влезает (экран 320, крупный шрифт) — кнопка под текстом, у его начала.
  */
 class PersonalizationCartBar @JvmOverloads constructor(
     context: Context,
@@ -102,7 +102,12 @@ class PersonalizationCartBar @JvmOverloads constructor(
         }
         addView(
             PersonalizationWrapRow(
-                getContext(), horizontalGap = kitDimen(R.dimen.personalization_spacing_gap_modal), verticalGap = gap, pinEnd = true, mirrored = true
+                getContext(),
+                horizontalGap = kitDimen(R.dimen.personalization_spacing_gap_modal),
+                verticalGap = gap,
+                pinEnd = true,
+                mirrored = true,
+                wrapped = PersonalizationWrapRow.Wrapped.START
             ).apply {
                 addView(texts, wrap())
                 addView(button, wrap())
