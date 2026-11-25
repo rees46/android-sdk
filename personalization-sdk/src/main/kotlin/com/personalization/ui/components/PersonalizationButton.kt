@@ -45,7 +45,7 @@ class PersonalizationButton @JvmOverloads constructor(
         val paddingWideRes: Int,
         /** Горизонтальный отступ со стороны с иконкой. */
         val paddingNarrowRes: Int,
-        /** Горизонтальный отступ кнопки-иконки: у LG он 12 при вертикальном 8, у остальных равен вертикальному. */
+        /** Отступ кнопки-иконки со всех сторон; кнопка при этом не меньше [MIN_ICON_ONLY_DP] (SM). */
         val paddingIconOnlyRes: Int,
         val iconSizeDp: Int
     ) {
@@ -59,7 +59,7 @@ class PersonalizationButton @JvmOverloads constructor(
             R.dimen.personalization_spacing_md,
             R.dimen.personalization_spacing_xl3,
             R.dimen.personalization_spacing_xl,
-            R.dimen.personalization_spacing_lg,
+            R.dimen.personalization_spacing_md,
             32
         ),
         MD(
@@ -307,9 +307,13 @@ class PersonalizationButton @JvmOverloads constructor(
         val narrow = resources.getDimensionPixelSize(size.paddingNarrowRes)
 
         if (!label.isVisible) {
-            // Кнопка-иконка: по вертикали как у текстовой, по горизонтали своё — 12/8/4.
-            val horizontal = resources.getDimensionPixelSize(size.paddingIconOnlyRes)
-            setPadding(horizontal, vertical, horizontal, vertical)
+            // Кнопка-иконка квадратная: 48, 40 и 32. У SM иконка 20 с отступом 4 меньше 32 —
+            // недостающее добавлено отступу поровну.
+            val padding = resources.getDimensionPixelSize(size.paddingIconOnlyRes)
+            val extra = (dpToPx(MIN_ICON_ONLY_DP) - iconSize - padding * 2).coerceAtLeast(0)
+            val start = padding + extra / 2
+            val end = padding + extra - extra / 2
+            setPadding(start, start, end, end)
             return
         }
         setPadding(
@@ -333,4 +337,8 @@ class PersonalizationButton @JvmOverloads constructor(
 
     private fun pxToSp(px: Float): Float =
         px / resources.displayMetrics.scaledDensity
+
+    private companion object {
+        const val MIN_ICON_ONLY_DP = 32
+    }
 }
