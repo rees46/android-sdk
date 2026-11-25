@@ -222,7 +222,11 @@ class PersonalizationButton @JvmOverloads constructor(
             TypedValue.COMPLEX_UNIT_PX,
             resources.getDimension(size.fontSizeRes)
         )
-        TextViewCompat.setLineHeight(label, resources.getDimensionPixelSize(size.lineHeightRes))
+        val lineHeight = resources.getDimensionPixelSize(size.lineHeightRes)
+        TextViewCompat.setLineHeight(label, lineHeight)
+        // Интерлиньяж последней строки Android не добавляет: кнопка с одной подписью
+        // выходила ниже макета (MD около 35 вместо 40).
+        label.minHeight = lineHeight
         // В макете трекинг задан в px, у Android он в em.
         label.setLetterSpacingCompat(
             if (size.letterSpacingPx == 0f) {
