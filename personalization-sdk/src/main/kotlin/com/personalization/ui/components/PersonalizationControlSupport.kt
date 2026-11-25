@@ -19,6 +19,7 @@ import androidx.core.widget.ImageViewCompat
 import androidx.core.widget.TextViewCompat
 import com.personalization.R
 import com.personalization.ui.PersonalizationTheme
+import com.personalization.ui.widgets.SearchImages
 
 /** Общее для компонентов: размеры, текст, заливки — чтобы не повторять это в каждом файле. */
 
@@ -74,6 +75,11 @@ internal fun kitRounded(context: Context, @ColorRes color: Int, @DimenRes radius
         cornerRadius = PersonalizationTheme.radius(context, radius)
         setColor(PersonalizationTheme.color(context, color))
     }
+
+/** Картинка по адресу: загрузчиком хоста, а без него — Glide из SDK. Пока её нет, виден плейсхолдер. */
+internal fun ImageView.kitLoad(url: String?, loader: ((ImageView, String) -> Unit)?) {
+    if (loader != null && !url.isNullOrEmpty()) loader(this, url) else SearchImages.load(this, url)
+}
 
 /** Обрезать содержимое скруглением: у картинок и карточек кита углы общие с содержимым. */
 internal fun View.kitClip(@DimenRes radius: Int) {
