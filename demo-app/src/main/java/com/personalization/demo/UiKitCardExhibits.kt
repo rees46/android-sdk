@@ -172,7 +172,7 @@ internal fun ProfileExhibits() {
 @Composable
 internal fun ProductGalleryExhibits() {
     Group("Product gallery")
-    Exhibit("Product Gallery — badge, heart, dots") { ctx ->
+    Exhibit("Product Gallery — badge, heart, bars") { ctx ->
         PersonalizationProductGallery(ctx).apply {
             images = listOf("headphones", "sneakers", "jacket", "backpack", "watch").map { "file:///android_asset/uikit/$it.jpg" }
             badgeText = "Sale 2+1"
@@ -205,10 +205,9 @@ internal fun ProductGalleryExhibits() {
         }.toTypedArray())
     }
     Exhibit("Dots — on a dark background") { ctx ->
-        FrameLayout(ctx).apply {
-            setBackgroundColor(Color.BLACK)
-            addView(PersonalizationDots(ctx).apply { count = 5; selectedIndex = 1; onDark = true })
-        }
+        ctx.column(*PersonalizationDots.DotsView.values().map { view ->
+            PersonalizationDots(ctx).apply { dotsView = view; count = 5; selectedIndex = 1; onDark = true }
+        }.toTypedArray()).apply { setBackgroundColor(Color.BLACK) }
     }
 }
 

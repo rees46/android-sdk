@@ -255,9 +255,10 @@ private fun ComponentsShowcase() {
             )
         }
         ControlExhibits()
-        Exhibit("Dots, Count") { ctx ->
+        Exhibit("Dots — round and bars, Count") { ctx ->
             ctx.column(
                 PersonalizationDots(ctx).apply { count = 5; selectedIndex = 1 },
+                PersonalizationDots(ctx).apply { dotsView = PersonalizationDots.DotsView.BAR; count = 5; selectedIndex = 1 },
                 PersonalizationCount(ctx).apply { set("Showing", 12, "of", 128) }
             )
         }
