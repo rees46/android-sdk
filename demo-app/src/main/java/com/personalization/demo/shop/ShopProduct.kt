@@ -98,8 +98,10 @@ internal class ShopProduct(
         page.addView(hero(), matchWidth())
         val edge = context.spacing(SdkR.dimen.personalization_spacing_padding_x)
         val blockGap = context.spacing(SdkR.dimen.personalization_spacing_xl3)
+        // The blocks have padding 16 of their own: no side margins, and 16 less of the gap above.
+        val blockPadding = context.spacing(SdkR.dimen.personalization_spacing_xl)
         for (code in listOf(SIMILAR_BLOCK_CODE, ALSO_BOUGHT_BLOCK_CODE, SHOP_BLOCK_CODE)) {
-            page.addView(productBlock(code), matchWidth(top = blockGap, sides = edge))
+            page.addView(productBlock(code), matchWidth(top = blockGap - blockPadding))
         }
         // The panel is under the page, not over it: the page ends 24 above it.
         page.setPadding(0, 0, 0, blockGap)

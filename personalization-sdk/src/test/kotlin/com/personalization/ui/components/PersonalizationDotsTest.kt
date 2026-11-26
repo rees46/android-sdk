@@ -95,7 +95,7 @@ class PersonalizationDotsTest {
         val dots = block.descendants<PersonalizationDots>().single()
         assertEquals(PersonalizationDots.DotsView.BAR, dots.dotsView)
         block.measured(402)
-        dots.assertSize(402, 20)
+        dots.assertSize(402 - 32, 20)
         assertEquals(16, dots.top - block.getChildAt(1).bottom)
     }
 }

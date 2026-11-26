@@ -15,8 +15,9 @@ import com.personalization.R
  * Источник: Figma Mobile SDK UI Kit, секция Card — Recommender/Carousel (90:655),
  * Recommender/Grid (126:1944), Recommender/List (126:2551).
  * У карусели заголовок с кнопкой «Show all» и полоски точек под лентой; у плитки и списка только
- * заголовок. Шаг блока 16 у всех трёх, между карточками тоже 16. Поля 16 вокруг блока — у хоста:
- * своих полей у блока нет.
+ * заголовок. Шаг блока 16 у всех трёх, между карточками тоже 16. Поля 16 со всех сторон — у самого
+ * блока, как в макете; лента карусели идёт от края до края блока с отступом 16 внутри, так что
+ * карточки уезжают под край. Хост, который сам даёт блоку поля, получит их дважды.
  *
  * Собран из [PersonalizationTitle], [PersonalizationButton],
  * [PersonalizationProductsCarousel] / [PersonalizationProductsGrid], [PersonalizationDots].
@@ -143,24 +144,34 @@ class PersonalizationProductsBlock @JvmOverloads constructor(
         showAllButton.iconEnd = R.drawable.personalization_ic_angle_large_right
         showAllButton.setOnClickListener { onShowAll?.invoke() }
         carousel.onFirstVisibleChanged = { dots.selectedIndex = it }
+        val edge = gap()
+        setPadding(0, edge, 0, edge)
+        carousel.setPaddingRelative(edge, 0, edge, 0)
         rebuild()
     }
 
     private fun rebuild() {
         removeAllViews()
         val gap = gap()
-        addView(title, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(title, sides())
 
         val list = when (layout) {
             Layout.CAROUSEL -> carousel
             Layout.GRID -> grid.also { it.view = PersonalizationProductsGrid.View.GRID }
             Layout.LIST -> grid.also { it.view = PersonalizationProductsGrid.View.LIST }
         }
-        addView(list, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        // Лента — во всю ширину блока, поле 16 у неё внутри; плитка и список — в полях блока.
+        addView(list, if (layout == Layout.CAROUSEL) LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT) else sides())
 
         dots.isVisible = showDots && layout == Layout.CAROUSEL
-        addView(dots, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = gap })
+        addView(dots, sides().apply { topMargin = gap })
         applyTitleRow()
+    }
+
+    private fun sides(): LayoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+        val edge = gap()
+        marginStart = edge
+        marginEnd = edge
     }
 
     /**

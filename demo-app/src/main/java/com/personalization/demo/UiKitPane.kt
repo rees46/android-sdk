@@ -37,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.widget.ImageViewCompat
@@ -337,17 +338,17 @@ private fun BlocksShowcase(shopId: String) {
                 }.toTypedArray()
             )
         }
-        Exhibit("Products Block — carousel, with favorites and dots") { ctx ->
+        Exhibit("Products Block — carousel, with favorites and dots", edgeToEdge = true) { ctx ->
             ctx.productsBlock(PersonalizationProductsBlock.Layout.CAROUSEL, "Recommended for you", DemoProducts.all).apply {
                 showDots = true
                 favoriteIds = setOf("2")
                 onFavoriteChange = { _, _ -> }
             }
         }
-        Exhibit("Products Block — grid") { ctx ->
+        Exhibit("Products Block — grid", edgeToEdge = true) { ctx ->
             ctx.productsBlock(PersonalizationProductsBlock.Layout.GRID, "Similar products", DemoProducts.all.take(4))
         }
-        Exhibit("Products Block — list") { ctx ->
+        Exhibit("Products Block — list", edgeToEdge = true) { ctx ->
             ctx.productsBlock(PersonalizationProductsBlock.Layout.LIST, "Recently viewed", DemoProducts.all.take(3))
         }
         LiveRecommenderExhibit(
@@ -574,23 +575,37 @@ internal fun Showcase(content: @Composable () -> Unit) {
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            .padding(GALLERY_PADDING),
         verticalArrangement = Arrangement.spacedBy(24.dp),
         content = { content() }
     )
 }
 
+/**
+ * One exhibit: a caption and the view. [edgeToEdge] takes the view out of the gallery's side
+ * padding — for the products blocks, which have padding 16 of their own.
+ */
 @Composable
-internal fun Exhibit(title: String, build: (Context) -> View) {
+internal fun Exhibit(title: String, edgeToEdge: Boolean = false, build: (Context) -> View) {
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = title,
             style = MaterialTheme.typography.caption,
             color = MaterialTheme.colors.onBackground.copy(alpha = 0.6f)
         )
-        AndroidView(factory = build, modifier = Modifier.fillMaxWidth())
+        AndroidView(factory = build, modifier = Modifier.fillMaxWidth().let { if (edgeToEdge) it.edgeToEdge() else it })
     }
 }
+
+/** Widens the content by the gallery's side padding on both sides. */
+internal fun Modifier.edgeToEdge(): Modifier = layout { measurable, constraints ->
+    val extra = GALLERY_PADDING.roundToPx() * 2
+    val width = constraints.maxWidth + extra
+    val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+    layout(constraints.maxWidth, placeable.height) { placeable.place(-extra / 2, 0) }
+}
+
+private val GALLERY_PADDING = 16.dp
 
 // --- View factories -----------------------------------------------------------------------------
 

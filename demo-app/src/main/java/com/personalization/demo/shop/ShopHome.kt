@@ -65,8 +65,10 @@ internal class ShopHome(private val shop: DemoShop) : ShopScreen {
         searchField.isVisible = false
         page.addView(searchField, block(edge))
         sections.addView(stories(), block(0, top = context.spacing(SdkR.dimen.personalization_spacing_lg)))
-        sections.addView(recommenderBlock(), block(edge, top = sectionGap))
-        sections.addView(categoriesSection(), block(edge, top = sectionGap))
+        // The block has padding 16 of its own: no side margins, and 16 less of the gaps around it.
+        val blockPadding = context.spacing(SdkR.dimen.personalization_spacing_xl)
+        sections.addView(recommenderBlock(), block(0, top = sectionGap - blockPadding))
+        sections.addView(categoriesSection(), block(edge, top = sectionGap - blockPadding))
         page.addView(sections, block(0))
         (view as ScrollView).addView(page, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 

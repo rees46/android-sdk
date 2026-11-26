@@ -50,6 +50,27 @@ class PersonalizationProductsBlockTest {
     }
 
     @Test
+    fun `padding 16 inside the block, the carousel runs edge to edge with an inset of 16`() {
+        PersonalizationProductsBlock.Layout.values().forEach { layout ->
+            val block = block(layout).apply { showDots = true }.measured(402)
+            block.assertPadding(0, 16, 0, 16)
+            val title = block.getChildAt(0)
+            val list = block.getChildAt(1)
+            assertEquals(layout.name, context.px(16) to context.px(402 - 16), title.left to title.right)
+            if (layout == PersonalizationProductsBlock.Layout.CAROUSEL) {
+                assertEquals(0 to context.px(402), list.left to list.right)
+                list.assertPadding(16, 0, 16, 0)
+                assertEquals(false, (list as android.view.ViewGroup).clipToPadding)
+                val dots = block.getChildAt(2)
+                assertEquals(context.px(16) to context.px(402 - 16), dots.left to dots.right)
+                assertEquals(context.px(16), dots.top - list.bottom)
+            } else {
+                assertEquals(layout.name, context.px(16) to context.px(402 - 16), list.left to list.right)
+            }
+        }
+    }
+
+    @Test
     fun `dots only under the carousel and only when asked`() {
         val block = block(PersonalizationProductsBlock.Layout.CAROUSEL)
         val dots = block.descendants<PersonalizationDots>().single()
