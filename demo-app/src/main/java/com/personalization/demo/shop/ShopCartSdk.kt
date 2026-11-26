@@ -37,14 +37,14 @@ internal class SdkShopEvents(private val sdk: SDK) : ShopEvents {
             TrackingItem(id = id, quantity = quantity, price = price),
             // The source of the tap that started the add, not whichever block was tapped since.
             source = source?.let { TrackingSource(TrackingSourceType.DYNAMIC, it.blockCode) },
-            listener = logged("addToCart($id)")
+            listener = logged("addToCart($id x$quantity @$price" + (source?.let { ", source ${it.blockCode}" } ?: "") + ")")
         )
     }
 
     override fun syncCart(lines: List<CartLine>) {
         sdk.tracking.syncCart(
             lines.map { TrackingItem(id = it.id, quantity = it.quantity, price = it.product.price) },
-            logged("syncCart(${lines.size})")
+            logged("syncCart(${linesLog(lines)})")
         )
     }
 
@@ -59,7 +59,7 @@ internal class SdkShopEvents(private val sdk: SDK) : ShopEvents {
                 orderPrice = sum,
                 items = lines.map { PurchaseItemRequest(id = it.id, amount = it.quantity, price = it.product.price) }
             ),
-            listener = logged("purchase($orderId)")
+            listener = logged("purchase($orderId, ${linesLog(lines)}, sum $sum)")
         )
     }
 

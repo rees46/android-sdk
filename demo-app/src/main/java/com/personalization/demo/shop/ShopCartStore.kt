@@ -445,6 +445,10 @@ internal class QuantityDraft(private val commit: (id: String, quantity: Int) -> 
 internal fun roundSum(value: Double): Double =
     if (value.isFinite()) BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).toDouble() else value
 
+/** The lines of a cart event as the demo's log shows them, `[id x quantity @ price, …]`: a run reads what went out. */
+internal fun linesLog(lines: List<CartLine>): String =
+    lines.joinToString(", ", "[", "]") { "${it.id} x${it.quantity} @${it.product.price}" }
+
 /** The non-breaking space of the shop's numbers: a sum never breaks across lines. */
 internal const val NBSP = '\u00A0'
 

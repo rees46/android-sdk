@@ -228,4 +228,13 @@ class CartReviewTest {
         oldPrice = oldPrice,
         oldPriceFormatted = oldPriceFormatted
     )
+
+    // --- The demo's log of the events
+
+    @Test
+    fun `the event log names every line with its quantity and price`() {
+        val lines = listOf(CartLine(product("284730", 69990.0), quantity = 3), CartLine(product("b", 0.5)))
+        assertEquals("[284730 x3 @69990.0, b x1 @0.5]", linesLog(lines))
+        assertEquals("[]", linesLog(emptyList()))
+    }
 }
