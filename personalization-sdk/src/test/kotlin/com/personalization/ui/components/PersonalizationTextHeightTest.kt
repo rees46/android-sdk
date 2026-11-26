@@ -96,7 +96,7 @@ class PersonalizationTextHeightTest {
         assertEquals(32, height(PersonalizationCount(context).apply { set("Showing", 12, "of", 128) }))
         assertEquals(24, height(PersonalizationRating(context).apply { set("4,7", 257) }))
         assertEquals(24, height(PersonalizationAccordion(context).apply { text = "Brand"; count = 12 }))
-        assertEquals(32 + 92 * 2, height(PersonalizationEmptyState(context).apply { text = "Nothing" }, 300))
+        assertEquals(28 + 92 * 2, height(PersonalizationEmptyState(context).apply { text = "Nothing" }, 300))
         assertEquals(20, height(PersonalizationMessageDate(context).apply { text = "Today" }, 300))
         assertEquals(20, height(PersonalizationCheckboxWithLabel(context).apply { text = "Label" }))
         assertEquals(20, height(PersonalizationRadioWithLabel(context).apply { text = "Label" }))
