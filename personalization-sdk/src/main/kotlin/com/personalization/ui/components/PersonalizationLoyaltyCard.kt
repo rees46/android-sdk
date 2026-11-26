@@ -176,7 +176,10 @@ class PersonalizationLoyaltyCard @JvmOverloads constructor(
         styleValue(balanceView, 24f, 24f, Gravity.END)
         balanceBlock.addView(balanceLabelView, LinearLayout.LayoutParams(MATCH, WRAP))
         balanceBlock.addView(balanceView, LinearLayout.LayoutParams(MATCH, WRAP))
-        header.addView(balanceBlock, LinearLayout.LayoutParams(0, WRAP, 1f))
+        // Между логотипом и балансом Gap Modal (20), как между полями.
+        header.addView(balanceBlock, LinearLayout.LayoutParams(0, WRAP, 1f).apply {
+            marginStart = resources.getDimensionPixelSize(R.dimen.personalization_spacing_gap_modal)
+        })
         column.addView(header, LinearLayout.LayoutParams(MATCH, WRAP))
 
         column.addView(stripe, LinearLayout.LayoutParams(MATCH, WRAP))
@@ -332,10 +335,10 @@ class PersonalizationLoyaltyCard @JvmOverloads constructor(
         codeSection.isVisible = barcode.hasBars
     }
 
-    /** Подпись: 11/14, Semibold, трекинг +4 %, капсом. */
+    /** Подпись: 11/14, Regular, трекинг +4 %, капсом. */
     private fun styleLabel(view: AppCompatTextView, gravity: Int) {
         view.includeFontPadding = false
-        view.typeface = PersonalizationTheme.typeface(context, emphasized = true)
+        view.typeface = PersonalizationTheme.typeface(context, emphasized = false)
         view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
         TextViewCompat.setLineHeight(view, spToPx(14f))
         view.setLetterSpacingCompat(0.04f)
