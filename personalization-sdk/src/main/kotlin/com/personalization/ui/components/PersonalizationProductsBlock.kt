@@ -14,8 +14,8 @@ import com.personalization.R
  *
  * Источник: Figma Mobile SDK UI Kit, секция Card — Recommender/Carousel (90:655),
  * Recommender/Grid (126:1944), Recommender/List (126:2551).
- * У карусели заголовок с кнопкой «Show all» и полоски точек под лентой, шаг блока 16, между
- * карточками 16; у плитки и списка только заголовок, шаг 12. Поля 16 вокруг блока — у хоста:
+ * У карусели заголовок с кнопкой «Show all» и полоски точек под лентой; у плитки и списка только
+ * заголовок. Шаг блока 16 у всех трёх, между карточками тоже 16. Поля 16 вокруг блока — у хоста:
  * своих полей у блока нет.
  *
  * Собран из [PersonalizationTitle], [PersonalizationButton],
@@ -180,7 +180,5 @@ class PersonalizationProductsBlock @JvmOverloads constructor(
     internal val hasTitleRow: Boolean
         get() = title.isVisible
 
-    private fun gap(): Int = resources.getDimensionPixelSize(
-        if (layout == Layout.CAROUSEL) R.dimen.personalization_spacing_xl else R.dimen.personalization_spacing_lg
-    )
+    private fun gap(): Int = resources.getDimensionPixelSize(R.dimen.personalization_spacing_xl)
 }
