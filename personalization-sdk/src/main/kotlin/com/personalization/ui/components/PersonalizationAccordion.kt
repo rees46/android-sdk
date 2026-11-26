@@ -78,10 +78,11 @@ class PersonalizationAccordion @JvmOverloads constructor(
                 marginStart = resources.getDimensionPixelSize(R.dimen.personalization_spacing_sm)
             }
         )
+        // Шеврон бледнее подписи: Text/Hint, как в макете.
         ImageViewCompat.setImageTintList(
             chevron,
             ColorStateList.valueOf(
-                PersonalizationTheme.color(context, R.color.personalization_text_primary)
+                PersonalizationTheme.color(context, R.color.personalization_text_hint)
             )
         )
         expanded = false
