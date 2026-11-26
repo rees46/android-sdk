@@ -77,9 +77,14 @@ internal class DemoShop(
     /** "Continue shopping": back to Home. */
     fun home() = navigator.home()
 
-    /** The simplified purchase of the cart lines [ids]; Order placed takes the cart's place. */
+    /**
+     * The simplified purchase of the cart lines [ids]: Order placed takes the cart's place first, then the
+     * bought lines leave the cart — the empty cart never flashes.
+     */
     fun buy(ids: List<String>) {
-        if (cart.purchase(ids) != null) navigator.replace(ShopRoute.OrderPlaced)
+        if (cart.lines.none { it.id in ids }) return
+        navigator.replace(ShopRoute.OrderPlaced)
+        cart.purchase(ids)
     }
 
     /** System back; `false` — the shop is at Home with nothing open. */

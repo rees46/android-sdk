@@ -79,6 +79,11 @@ internal class ShopHome(private val shop: DemoShop) : ShopScreen {
 
     override fun onBack(): Boolean = search.onBack()
 
+    /** The Header's cart over the search mode: the search closes (keyboard down) before the cart opens. */
+    override fun onCovered() {
+        search.onBack()
+    }
+
     /**
      * The search field across the width, unfocused, and the round button of a popup of the shop shown by
      * hand ([showPopup]) at its end, 8 apart, centred on the field's line.

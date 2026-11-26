@@ -8,8 +8,9 @@ import com.personalization.ui.components.PersonalizationHeader
 
 /**
  * The kit's Header of the shop screens: the shop's title, the cart with the number of units in it (no
- * badge for an empty cart), no menu and no account yet. The cart opens the cart screen; on the cart
- * screen itself ([onCartScreen]) it does nothing. The number follows the cart while the Header is on
+ * badge for an empty cart), no menu and no account yet. The cart opens the cart screen (the screen under
+ * it leaves a passing mode first — Home its search, see [ShopScreen.onCovered]); on the cart screen itself
+ * ([onCartScreen]) it does nothing. The number follows the cart while the Header is on
  * screen. It takes the status bar's height above itself, so its surface runs under the bar.
  */
 internal fun DemoShop.header(onCartScreen: Boolean = false): PersonalizationHeader = PersonalizationHeader(context).apply {
@@ -53,4 +54,6 @@ internal class HeaderedScreen(shop: DemoShop, private val screen: ShopScreen, on
     }
 
     override fun onBack(): Boolean = screen.onBack()
+
+    override fun onCovered() = screen.onCovered()
 }

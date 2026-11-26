@@ -65,6 +65,9 @@ internal interface ShopScreen {
 
     /** System back inside the screen — closing an open panel. `false` — the screen itself goes. */
     fun onBack(): Boolean = false
+
+    /** Another screen opens over this one: a passing mode (Home's search) ends, so coming back finds the page. */
+    fun onCovered() = Unit
 }
 
 /**
@@ -89,7 +92,10 @@ internal class ShopNavigator(
     }
 
     private fun add(route: ShopRoute, restored: Boolean) {
-        stack.lastOrNull()?.screen?.view?.visibility = View.GONE
+        stack.lastOrNull()?.screen?.let { below ->
+            below.onCovered()
+            below.view.visibility = View.GONE
+        }
         val screen = build(route, restored)
         stack += Entry(route, screen)
         container.addView(
