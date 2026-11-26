@@ -12,6 +12,8 @@ internal object DemoScreens {
     const val CATEGORY = "category"
     const val PRODUCT = "product"
     const val SEARCH = "search"
+    const val CART = "cart"
+    const val ORDER_PLACED = "order_placed"
 
     // The other tabs of the full demo; its first tab, the API one, is its home.
     const val UI_KIT = "ui_kit"

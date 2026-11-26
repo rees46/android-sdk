@@ -9,7 +9,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import androidx.core.view.isVisible
-import androidx.core.view.updateLayoutParams
 import com.bumptech.glide.Glide
 import com.personalization.R as SdkR
 import com.personalization.api.responses.product.Product
@@ -20,11 +19,10 @@ import com.personalization.ui.components.PersonalizationProductImage
 import com.personalization.ui.widgets.PersonalizationRecommenderBlock
 
 /**
- * A product page, no app bar and no search: `getProductInfo(id)`, opening it tracks the product view.
+ * A product page under the Header, no search: `getProductInfo(id)`, opening it tracks the product view.
  *
- * - Hero on the card surface, its bottom corners of the kit's modal radius, running up under the status
- *   bar: the photo (`image_url`, otherwise `picture`) fitted in a square with 32 at the sides, then brand,
- *   name and the price with the old one and the discount (by the card rules, see [toCard]). A round back
+ * - Hero on the card surface, its bottom corners of the kit's modal radius: the photo (`image_url`,
+ *   otherwise `picture`) fitted in a square with 32 at the sides, then brand, name and the price with the old one and the discount (by the card rules, see [toCard]). A round back
  *   button sits over its top-left corner and stays there while the page scrolls.
  * - Under it the recommender blocks for this product — similar, bought with it and popular — each titled
  *   by the server and hidden while it has no products, 24 apart.
@@ -88,8 +86,6 @@ internal class ShopProduct(
 
     override val view: View = FrameLayout(context)
 
-    override val topSurface: Int = SdkR.color.personalization_background_card
-
     init {
         val root = view as FrameLayout
         root.setBackgroundColor(context.pageBackground())
@@ -126,9 +122,9 @@ internal class ShopProduct(
         val photoSides = context.spacing(SdkR.dimen.personalization_spacing_xl4)
         val small = context.spacing(SdkR.dimen.personalization_spacing_md)
         val panelVertical = context.spacing(SdkR.dimen.personalization_spacing_lg)
-        root.onSystemBars { top, bottom ->
-            photo.setPadding(photoSides, top + small, photoSides, small)
-            back.updateLayoutParams<FrameLayout.LayoutParams> { topMargin = top }
+        // The Header above takes the status bar; the panel keeps clear of the navigation bar.
+        photo.setPadding(photoSides, small, photoSides, small)
+        root.onSystemBars { _, bottom ->
             panelRow.setPadding(edge, panelVertical, edge, panelVertical + bottom)
         }
 
@@ -220,7 +216,7 @@ internal class ShopProduct(
         panelOldPrice.isVisible = oldPrice.isVisible
         discount.text = card.discount
         discount.isVisible = !card.discount.isNullOrEmpty()
-        addToCart.setOnClickListener { shop.addToCart(addToCart, card.id, product.price) }
+        addToCart.setOnClickListener { shop.addToCart(addToCart, product.toCartProduct()) }
         scroll.isVisible = true
         panel.isVisible = true
     }
@@ -232,7 +228,7 @@ internal class ShopProduct(
         code = blockCode
         actionText = ADD_TO_CART_TEXT
         onProductClick = { product -> shop.open(ShopRoute.Product(product.id)) }
-        onProductAction = { product -> shop.addToCart(this, product.id) }
+        onProductAction = { product -> shop.addToCart(this, product.toCartProduct()) }
     }
 
     private fun matchWidth(top: Int = 0, sides: Int = 0): LinearLayout.LayoutParams =
