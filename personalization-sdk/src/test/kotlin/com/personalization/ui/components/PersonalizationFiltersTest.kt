@@ -57,16 +57,17 @@ class PersonalizationFiltersTest {
             .assertText(20, 32, R.color.personalization_text_primary)
         filters.descendants<android.widget.TextView>().first { it.text == "Size" }
             .assertText(18, 28, R.color.personalization_text_primary)
-        // The fields of a range are 80 wide, 12 after their words.
+        // The fields of a range share the width, 12 after their words.
         val fields = filters.descendants<PersonalizationInputField>()
         assertEquals(2, fields.size)
-        fields.forEach { assertEquals(context.px(80), it.width) }
+        assertEquals(fields[0].width, fields[1].width)
+        assertTrue(fields[0].width > context.px(80))
         val from = filters.descendants<android.widget.TextView>().first { it.text == "From" }
         assertEquals(context.px(12), fields[0].left - from.right)
     }
 
     @Test
-    fun `the close icon is a hint, the fields of a range are 80 wide`() = checkLook()
+    fun `the close icon is a hint, the fields of a range share the width`() = checkLook()
 
     @Test
     @Config(qualifiers = "night")

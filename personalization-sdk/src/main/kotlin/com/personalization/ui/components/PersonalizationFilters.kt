@@ -20,7 +20,7 @@ import com.personalization.ui.PersonalizationTheme
  * Источник: Figma Mobile SDK UI Kit, страница SearchResultsScreen — Search Results/Filters
  * (203:8083) и /Filters Dark Theme (241:10831). Заголовок — [PersonalizationTitle] c
  * ghost-кнопкой `cross-large` Text/Hint (Title/Filters, 204:8340). Секции двух видов: диапазон
- * «From — to» из двух [PersonalizationInputField] MD шириной 80 и список
+ * «From — to» из двух [PersonalizationInputField] MD, поровну по ширине, и список
  * [PersonalizationCheckboxWithLabel] с [PersonalizationAccordion] «показать ещё».
  * Внизу [PersonalizationButton] MD: secondary «Reset» и primary «Apply» поровну.
  * Шаг между секциями 16, внутри секции 12, заголовок секции — LG/Emphasized 18/28.
@@ -210,11 +210,11 @@ class PersonalizationFilters @JvmOverloads constructor(
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(bodyLabel(section.fromLabel), LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
-            // Поля по 80, как в макете, а не на всю ширину.
-            val field = kitDp(RANGE_FIELD_DP)
-            addView(fromField, LayoutParams(field, LayoutParams.WRAP_CONTENT).apply { marginStart = gap })
+            // Поля делят ширину поровну: в светлом макете они по 80, в тёмном растянуты, а 80
+            // обрезает длинные цены и крупный шрифт.
+            addView(fromField, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = gap })
             addView(bodyLabel(section.toLabel), LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = gap })
-            addView(toField, LayoutParams(field, LayoutParams.WRAP_CONTENT).apply { marginStart = gap })
+            addView(toField, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = gap })
         }
     }
 
@@ -293,6 +293,5 @@ class PersonalizationFilters @JvmOverloads constructor(
 
     private companion object {
         const val DEFAULT_COLLAPSED = 5
-        const val RANGE_FIELD_DP = 80
     }
 }
