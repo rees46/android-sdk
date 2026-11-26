@@ -255,10 +255,10 @@ private fun ComponentsShowcase() {
             )
         }
         ControlExhibits()
-        Exhibit("Dots — round and bars, Count") { ctx ->
+        Exhibit("Dots — bars (default) and round, Count") { ctx ->
             ctx.column(
                 PersonalizationDots(ctx).apply { count = 5; selectedIndex = 1 },
-                PersonalizationDots(ctx).apply { dotsView = PersonalizationDots.DotsView.BAR; count = 5; selectedIndex = 1 },
+                PersonalizationDots(ctx).apply { dotsView = PersonalizationDots.DotsView.ROUND; count = 5; selectedIndex = 1 },
                 PersonalizationCount(ctx).apply { set("Showing", 12, "of", 128) }
             )
         }
@@ -337,8 +337,9 @@ private fun BlocksShowcase(shopId: String) {
                 }.toTypedArray()
             )
         }
-        Exhibit("Products Block — carousel, with favorites") { ctx ->
+        Exhibit("Products Block — carousel, with favorites and dots") { ctx ->
             ctx.productsBlock(PersonalizationProductsBlock.Layout.CAROUSEL, "Recommended for you", DemoProducts.all).apply {
+                showDots = true
                 favoriteIds = setOf("2")
                 onFavoriteChange = { _, _ -> }
             }

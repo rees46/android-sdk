@@ -14,8 +14,9 @@ import com.personalization.R
  *
  * Источник: Figma Mobile SDK UI Kit, секция Card — Recommender/Carousel (90:655),
  * Recommender/Grid (126:1944), Recommender/List (126:2551).
- * У карусели заголовок с кнопкой «Show all» и точки под лентой, шаг блока 16;
- * у плитки и списка только заголовок, шаг 12.
+ * У карусели заголовок с кнопкой «Show all» и полоски точек под лентой, шаг блока 16, между
+ * карточками 16; у плитки и списка только заголовок, шаг 12. Поля 16 вокруг блока — у хоста:
+ * своих полей у блока нет.
  *
  * Собран из [PersonalizationTitle], [PersonalizationButton],
  * [PersonalizationProductsCarousel] / [PersonalizationProductsGrid], [PersonalizationDots].

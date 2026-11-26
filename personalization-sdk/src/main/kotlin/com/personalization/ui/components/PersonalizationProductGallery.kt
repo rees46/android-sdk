@@ -142,7 +142,6 @@ class PersonalizationProductGallery @JvmOverloads constructor(
         })
         addView(frame, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-        dots.dotsView = PersonalizationDots.DotsView.BAR
         dots.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         addView(dots, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
             topMargin = kitDimen(R.dimen.personalization_spacing_sm)

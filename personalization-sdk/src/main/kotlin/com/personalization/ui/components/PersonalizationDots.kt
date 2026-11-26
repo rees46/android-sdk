@@ -13,7 +13,8 @@ import com.personalization.R
  * Точки-индикатор карусели.
  *
  * Источник: Figma Mobile SDK UI Kit, секция Navigation (90:660),
- * символы Dots (90:669) и Dot (90:685); полоски [DotsView.BAR] — Dots фрейма Product/Details (817:19561).
+ * символы Dots (90:669) и Dot (90:685). В макете точки — только полоски [DotsView.BAR]: это вид
+ * по умолчанию, кружки [DotsView.ROUND] — прежний вид на выбор.
  * В макете нарисовано пять точек, число вынесено в API.
  */
 class PersonalizationDots @JvmOverloads constructor(
@@ -33,7 +34,7 @@ class PersonalizationDots @JvmOverloads constructor(
         BAR(24, 4, R.dimen.personalization_spacing_sm, R.color.personalization_semantic_neutral_subtle)
     }
 
-    var dotsView: DotsView = DotsView.ROUND
+    var dotsView: DotsView = DotsView.BAR
         set(value) {
             if (field == value) return
             field = value

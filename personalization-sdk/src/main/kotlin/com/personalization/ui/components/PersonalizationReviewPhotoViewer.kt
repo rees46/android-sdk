@@ -125,7 +125,6 @@ class PersonalizationReviewPhotoViewer(
         bottom.orientation = LinearLayout.VERTICAL
         bottom.gravity = Gravity.CENTER
         dots.onDark = true
-        dots.dotsView = PersonalizationDots.DotsView.BAR
         dots.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         bottom.addView(dots, LinearLayout.LayoutParams(wrap, wrap))
         removeButton.size = PersonalizationButton.Size.MD

@@ -53,9 +53,9 @@ class PersonalizationDotsTest {
     private fun shape(dots: PersonalizationDots) = dots.getChildAt(0).background as GradientDrawable
 
     @Test
-    fun `round dots are the usual ones`() {
-        val dots = PersonalizationDots(context).apply { count = 5 }
-        assertEquals(PersonalizationDots.DotsView.ROUND, dots.dotsView)
+    fun `bars by default, round dots keep their look`() {
+        assertEquals(PersonalizationDots.DotsView.BAR, PersonalizationDots(context).dotsView)
+        val dots = PersonalizationDots(context).apply { dotsView = PersonalizationDots.DotsView.ROUND; count = 5 }
         dots.measured().assertSize(5 * 16 + 4 * 12, 32)
         assertEquals(List(5) { listOf(it * 28, 8, 16, 16) }, places(dots))
         assertEquals(GradientDrawable.OVAL, shape(dots).shape)
@@ -74,7 +74,7 @@ class PersonalizationDotsTest {
 
     @Test
     fun `another view keeps the number and the chosen one`() {
-        val dots = PersonalizationDots(context).apply { count = 4; selectedIndex = 2 }
+        val dots = PersonalizationDots(context).apply { dotsView = PersonalizationDots.DotsView.ROUND; count = 4; selectedIndex = 2 }
         dots.dotsView = PersonalizationDots.DotsView.BAR
         assertEquals(4 to 2, dots.count to dots.selectedIndex)
         assertEquals(context.token(R.color.personalization_brand_primary), colors(dots)[2])
@@ -87,8 +87,15 @@ class PersonalizationDotsTest {
     }
 
     @Test
-    fun `the released block keeps round dots`() {
-        val block = PersonalizationProductsBlock(context)
-        assertEquals(PersonalizationDots.DotsView.ROUND, block.descendants<PersonalizationDots>().single().dotsView)
+    fun `the products block shows bars, 16 under the cards`() {
+        val block = PersonalizationProductsBlock(context).apply {
+            showDots = true
+            products = List(5) { PersonalizationProduct(id = "$it", name = "Product $it", price = "$1") }
+        }
+        val dots = block.descendants<PersonalizationDots>().single()
+        assertEquals(PersonalizationDots.DotsView.BAR, dots.dotsView)
+        block.measured(402)
+        dots.assertSize(402, 20)
+        assertEquals(16, dots.top - block.getChildAt(1).bottom)
     }
 }
