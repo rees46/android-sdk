@@ -4,6 +4,7 @@ import android.content.Context
 import android.view.View
 import android.view.ViewGroup
 import androidx.test.core.app.ApplicationProvider
+import com.personalization.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -44,6 +45,32 @@ class PersonalizationFiltersTest {
 
         assertTrue(many.measuredHeight > few.measuredHeight)
     }
+
+    private fun checkLook() {
+        val filters = filters(sections = 1).apply {
+            setSections(listOf(PersonalizationFilters.Section.Range("size", "Size", "From", "to", "42", "43", select = true)))
+        }.measured(370)
+        val close = filters.descendants<PersonalizationButton>().first { it.iconStart == R.drawable.personalization_ic_cross_large }
+        val icon = close.descendants<android.widget.ImageView>().first { it.visibility == View.VISIBLE }
+        assertEquals(context.token(R.color.personalization_text_hint), icon.tint)
+        filters.descendants<android.widget.TextView>().first { it.text == "Filters" }
+            .assertText(20, 32, R.color.personalization_text_primary)
+        filters.descendants<android.widget.TextView>().first { it.text == "Size" }
+            .assertText(18, 28, R.color.personalization_text_primary)
+        // The fields of a range are 80 wide, 12 after their words.
+        val fields = filters.descendants<PersonalizationInputField>()
+        assertEquals(2, fields.size)
+        fields.forEach { assertEquals(context.px(80), it.width) }
+        val from = filters.descendants<android.widget.TextView>().first { it.text == "From" }
+        assertEquals(context.px(12), fields[0].left - from.right)
+    }
+
+    @Test
+    fun `the close icon is a hint, the fields of a range are 80 wide`() = checkLook()
+
+    @Test
+    @Config(qualifiers = "night")
+    fun `the filters in the dark theme`() = checkLook()
 
     private fun filters(sections: Int) = PersonalizationFilters(context).apply {
         text = "Filters"
