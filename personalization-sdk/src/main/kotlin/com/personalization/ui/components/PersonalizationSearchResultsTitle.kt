@@ -100,15 +100,10 @@ class PersonalizationSearchResultsTitle @JvmOverloads constructor(
         backButton.contentDescription = resources.getString(R.string.personalization_ui_back)
         backButton.setOnClickListener { onBack?.invoke() }
 
+        // Иконки `grid-2x2` и `list` одни и те же в обоих состояниях, как в макете.
         viewSwitch.items = listOf(
-            PersonalizationButtonGroup.Item(
-                icon = R.drawable.personalization_ic_grid_2x2,
-                activeIcon = R.drawable.personalization_ic_grid_2x2_fill
-            ),
-            PersonalizationButtonGroup.Item(
-                icon = R.drawable.personalization_ic_list,
-                activeIcon = R.drawable.personalization_ic_list_fill
-            )
+            PersonalizationButtonGroup.Item(icon = R.drawable.personalization_ic_grid_2x2),
+            PersonalizationButtonGroup.Item(icon = R.drawable.personalization_ic_list)
         )
         viewSwitch.onSelected = { onViewChanged?.invoke(it) }
 

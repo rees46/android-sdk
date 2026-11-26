@@ -241,6 +241,12 @@ class PersonalizationTitlesTest {
         switch.descendants<View>().filter { it.isClickable }.last().performClick()
         assertEquals(1, chosen)
         assertEquals(1, title.selectedViewIndex)
+        // Plain grid-2x2 and list in both states.
+        assertEquals(
+            listOf(R.drawable.personalization_ic_grid_2x2, R.drawable.personalization_ic_list),
+            switch.items.map { it.icon }
+        )
+        assertEquals(switch.items.map { it.icon }, switch.items.map { it.activeIcon })
     }
 
     @Test

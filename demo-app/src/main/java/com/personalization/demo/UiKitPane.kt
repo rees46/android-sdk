@@ -651,8 +651,8 @@ internal fun Context.buttonGroup(size: PersonalizationButtonGroup.Size): Persona
     PersonalizationButtonGroup(this).apply {
         this.size = size
         items = listOf(
-            PersonalizationButtonGroup.Item(SdkR.drawable.personalization_ic_grid_2x2, SdkR.drawable.personalization_ic_grid_2x2_fill),
-            PersonalizationButtonGroup.Item(SdkR.drawable.personalization_ic_list, SdkR.drawable.personalization_ic_list_fill)
+            PersonalizationButtonGroup.Item(SdkR.drawable.personalization_ic_grid_2x2),
+            PersonalizationButtonGroup.Item(SdkR.drawable.personalization_ic_list)
         )
     }
 

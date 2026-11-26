@@ -45,8 +45,8 @@ class PersonalizationButtonGroup @JvmOverloads constructor(
     /**
      * Сегмент группы.
      *
-     * @param activeIcon иконка выбранного сегмента. В макете Grid оставляет ту же
-     * иконку, а List подменяет её на залитую — поэтому это отдельный параметр.
+     * @param activeIcon иконка выбранного сегмента; по умолчанию та же. Переключатель вида
+     * выдачи в макете одних и тех же `grid-2x2` и `list` в обоих состояниях.
      */
     data class Item(
         @DrawableRes val icon: Int,
