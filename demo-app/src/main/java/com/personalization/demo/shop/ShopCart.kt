@@ -1,13 +1,21 @@
 package com.personalization.demo.shop
 
 import android.content.Context
+import android.graphics.Rect
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
+import androidx.core.widget.doAfterTextChanged
 import com.bumptech.glide.Glide
 import com.personalization.R as SdkR
 import com.personalization.ui.components.PersonalizationButton
@@ -34,7 +42,10 @@ internal const val CONTINUE_SHOPPING_TEXT = "Continue shopping"
  * - An empty cart: the title alone and the kit's state "There are no products in your cart yet." with
  *   "Continue shopping", back to Home.
  *
- * The rows are kept and updated in place, so typing a quantity keeps the field and its cursor.
+ * The rows are kept and updated in place, so typing a quantity keeps the field and its cursor. A typed
+ * quantity is a draft ([QuantityDraft]) until editing ends — a tap anywhere outside the field (a scroll, "Buy",
+ * `+` / `−`), the keyboard's Done, or the keyboard going down — and then goes to the cart once, clamped to
+ * 1…999. While the keyboard is up the bar hides and the list ends above the keyboard, the edited row in view.
  */
 internal class ShopCart(private val shop: DemoShop) : ShopScreen {
 
@@ -50,9 +61,25 @@ internal class ShopCart(private val shop: DemoShop) : ShopScreen {
     private val rows = linkedMapOf<String, PersonalizationCartItem>()
     private var barInset = 0
     private var navigationInset = 0
+    private var keyboardInset = 0
+    private var keyboardUp = false
     private val listener = { render() }
+    private val draft = QuantityDraft { id, quantity -> cart.setQuantity(id, quantity) }
+    private var editing: PersonalizationCartItem? = null
 
-    override val view: View = FrameLayout(context)
+    private val keyboard: InputMethodManager?
+        get() = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+
+    /** A touch that starts outside the edited field ends editing first, before it reaches its target. */
+    override val view: View = object : FrameLayout(context) {
+        override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                val field = editing?.let(::quantityText)
+                if (field != null && !field.contains(event.rawX, event.rawY)) endEditing()
+            }
+            return super.dispatchTouchEvent(event)
+        }
+    }
 
     init {
         val root = view as FrameLayout
@@ -88,19 +115,35 @@ internal class ShopCart(private val shop: DemoShop) : ShopScreen {
             }
         }
         val barPadding = bar.paddingBottom
-        root.onSystemBars { _, bottom ->
-            navigationInset = bottom
-            bar.setPadding(bar.paddingLeft, bar.paddingTop, bar.paddingRight, barPadding + bottom)
+        // The navigation bar under the bar and the list; the keyboard (the shop-only build draws edge to edge
+        // and gets it as an inset) lifts the whole screen above itself, and going down ends editing.
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            navigationInset = insets.getInsets(WindowInsetsCompat.Type.systemBars()).bottom
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+            val up = insets.isVisible(WindowInsetsCompat.Type.ime())
+            bar.setPadding(bar.paddingLeft, bar.paddingTop, bar.paddingRight, barPadding + navigationInset)
+            keyboardInset = if (up) ime else 0
+            root.setPadding(0, 0, 0, keyboardInset)
+            // The keyboard went down (back, the keyboard's own button): editing ends with it.
+            val wentDown = keyboardUp && !up
+            keyboardUp = up
+            if (wentDown && editing != null) endEditing()
             applyListInset()
+            editing?.let { row -> root.post { row.requestRectangleOnScreen(Rect(0, 0, row.width, row.height)) } }
+            insets
         }
         root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(view: View) {
                 cart.addListener(listener)
+                shop.favorites.addListener(listener)
+                ViewCompat.requestApplyInsets(view)
                 render()
             }
 
             override fun onViewDetachedFromWindow(view: View) {
+                endEditing()
                 cart.removeListener(listener)
+                shop.favorites.removeListener(listener)
             }
         })
         render()
@@ -172,7 +215,8 @@ internal class ShopCart(private val shop: DemoShop) : ShopScreen {
         list.requestLayout()
 
         val selected = cart.selectedUnits
-        bar.isVisible = selected > 0
+        // While a quantity is typed the bar is out of the way; it comes back when editing ends.
+        bar.isVisible = selected > 0 && editing == null
         if (selected > 0) {
             val currency = cart.currency
             val total = cart.selectedTotal
@@ -185,14 +229,69 @@ internal class ShopCart(private val shop: DemoShop) : ShopScreen {
     }
 
     private fun row(id: String): PersonalizationCartItem = PersonalizationCartItem(context).apply {
+        val row = this
         minQuantity = 1
+        maxQuantity = MAX_QUANTITY
         actionText = "Buy"
         onSelectedChange = { selected -> cart.setSelected(id, selected) }
         onFavoriteChange = { favorite -> shop.favorites.set(id, favorite) }
         onRemove = { cart.remove(id) }
-        onQuantityChange = { quantity -> cart.setQuantity(id, quantity) }
+        // `+` / `−` go to the cart at once; a typed number waits for the end of editing.
+        onQuantityChange = { quantity -> if (editing === row) draft.typed(quantity.toString()) else cart.setQuantity(id, quantity) }
         onAction = { shop.buy(listOf(id)) }
         onClick = { shop.open(ShopRoute.Product(id)) }
+        quantityText(this)?.let { field ->
+            field.imeOptions = EditorInfo.IME_ACTION_DONE
+            field.setOnEditorActionListener { _, action, _ ->
+                if (action == EditorInfo.IME_ACTION_DONE) endEditing()
+                action == EditorInfo.IME_ACTION_DONE
+            }
+            field.doAfterTextChanged { text -> if (editing === row) draft.typed(text) }
+            field.setOnFocusChangeListener { _, focused ->
+                if (focused) startEditing(row, id) else if (editing === row) endEditing()
+            }
+        }
+    }
+
+    private fun startEditing(row: PersonalizationCartItem, id: String) {
+        if (editing === row) return
+        endEditing()
+        editing = row
+        draft.begin(id)
+        render()
+    }
+
+    /**
+     * Ends the typing of a quantity: the draft goes to the cart once (clamped to 1…999), the field shows the
+     * committed number, the field lets the focus go and the keyboard goes down.
+     */
+    private fun endEditing() {
+        val row = editing ?: return
+        editing = null
+        val committed = draft.end()
+        if (committed != null) row.quantity = committed
+        quantityText(row)?.let { field ->
+            keyboard?.hideSoftInputFromWindow(field.windowToken, 0)
+            if (field.hasFocus()) {
+                // The screen takes the focus, so it does not jump to another field.
+                view.isFocusableInTouchMode = true
+                view.requestFocus()
+            }
+        }
+        render()
+    }
+
+    /** The text field of a row's quantity: the kit row keeps it inside. */
+    private fun quantityText(row: View): EditText? = when (row) {
+        is EditText -> row
+        is ViewGroup -> (0 until row.childCount).firstNotNullOfOrNull { quantityText(row.getChildAt(it)) }
+        else -> null
+    }
+
+    private fun View.contains(x: Float, y: Float): Boolean {
+        val location = IntArray(2)
+        getLocationOnScreen(location)
+        return x >= location[0] && x < location[0] + width && y >= location[1] && y < location[1] + height
     }
 
     private fun show(row: PersonalizationCartItem, line: CartLine) {
@@ -206,12 +305,21 @@ internal class ShopCart(private val shop: DemoShop) : ShopScreen {
         row.oldPrice = product.oldPriceText?.takeIf { product.oldPrice != null && product.oldPrice != product.price }
         row.isSelected = line.selected
         row.isFavorite = shop.favorites.contains(line.id)
-        if (row.quantity != line.quantity) row.quantity = line.quantity
+        // The edited row keeps what is being typed.
+        if (row !== editing && row.quantity != line.quantity) row.quantity = line.quantity
     }
 
+    /**
+     * The end of the list: above the bar while it shows; otherwise above the bottom safe area (the keyboard,
+     * when it is up, already lifted the screen).
+     */
     private fun applyListInset() {
         val edge = context.spacing(SdkR.dimen.personalization_spacing_padding_x)
-        val bottom = if (bar.isVisible && barInset > 0) barInset + edge else edge + navigationInset
+        val bottom = when {
+            bar.isVisible && barInset > 0 -> barInset + edge
+            keyboardInset > 0 -> edge
+            else -> edge + navigationInset
+        }
         if (list.paddingBottom != bottom) list.setPadding(edge, edge, edge, bottom)
     }
 
