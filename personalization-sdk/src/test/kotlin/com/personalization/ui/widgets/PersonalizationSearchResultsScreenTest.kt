@@ -73,6 +73,15 @@ class PersonalizationSearchResultsScreenTest {
     }
 
     @Test
+    fun `the title stands right under the host's header, the paddings of the design`() {
+        val dp = context.resources.displayMetrics.density
+        assertEquals(0, screen.catalog.paddingTop)
+        assertEquals((16 * dp).toInt(), screen.catalog.paddingLeft)
+        assertEquals(0, screen.filters.paddingTop)
+        assertEquals((8 * dp).toInt(), screen.title.paddingBottom)
+    }
+
+    @Test
     fun `no results is not shown while the first page loads`() {
         screen.query = "jacket"
         idle()

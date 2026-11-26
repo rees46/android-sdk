@@ -24,7 +24,7 @@ import com.personalization.R
  * [PersonalizationSearchResultsTitle], у категории [PersonalizationTitle] с
  * переключателем вида. Поэтому заголовок здесь — слот, а не вариант.
  * Три нижних элемента в макете скрываемые (showLoader, showCount, showLoadMore).
- * Шаг блока 12.
+ * Шаг блока 16, от плитки до нижних элементов 32.
  *
  * Пустая выдача — страница SearchResultsScreen, Search Results/Empty State (319:7743):
  * заголовок тот же, вместо плитки [PersonalizationEmptyState]. Показывается, когда
@@ -316,18 +316,20 @@ class PersonalizationCatalog @JvmOverloads constructor(
     }
 
     /**
-     * Шаги ленты. Между блоками — 12 (шаг блока каталога), внутри плитки — 16 по обеим
-     * осям: половина зазора у внутренних краёв колонок, полный сверху со второй строки.
+     * Шаги ленты, как в макете: между блоками и от заголовка до плитки — 16, внутри плитки —
+     * 16 по обеим осям (половина зазора у внутренних краёв колонок, полный сверху со второй
+     * строки). От плитки до того, что под ней (лоадер, счётчик, «загрузить ещё»), — 32: поле
+     * плитки 16 и поле нижнего блока 16.
      */
     private inner class Gaps : ItemDecoration() {
-        private val block = resources.getDimensionPixelSize(R.dimen.personalization_spacing_lg)
+        private val block = resources.getDimensionPixelSize(R.dimen.personalization_spacing_xl)
         private val tile = resources.getDimensionPixelSize(R.dimen.personalization_spacing_xl)
 
         override fun getItemOffsets(outRect: Rect, view: View, parent: RecyclerView, state: State) {
             val position = parent.getChildAdapterPosition(view)
             if (position == NO_POSITION) return
             if (!isProduct(position)) {
-                if (position > 0) outRect.top = block
+                if (position > 0) outRect.top = if (isProduct(position - 1)) block * 2 else block
                 return
             }
             val columns = grid.spanCount

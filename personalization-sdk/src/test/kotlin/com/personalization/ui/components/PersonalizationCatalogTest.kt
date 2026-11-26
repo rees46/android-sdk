@@ -178,6 +178,29 @@ class PersonalizationCatalogTest {
         assertTrue(descendants<PersonalizationRating>(catalog).none { it.visibility == View.VISIBLE })
     }
 
+    @Test
+    fun `gaps as in the design — 16 under the header and between the parts below, 32 from the cards to them`() {
+        val header = View(context).apply { minimumHeight = 100 }
+        val catalog = PersonalizationCatalog(context).apply {
+            setHeader(header)
+            products = products(2)
+            setCount("Showing", 2, "of", 40)
+            loadMoreText = "Load more"
+        }
+        catalog.measure(
+            View.MeasureSpec.makeMeasureSpec(context.px(402), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(context.px(2000), View.MeasureSpec.EXACTLY)
+        )
+        catalog.layout(0, 0, catalog.measuredWidth, catalog.measuredHeight)
+        val rows = (0 until catalog.childCount).map { catalog.getChildAt(it) }
+        val card = rows.first { descendants<PersonalizationProductCard>(it).isNotEmpty() }
+        val count = rows.single { descendants<PersonalizationCount>(it).isNotEmpty() }
+        val more = rows.single { descendants<PersonalizationButton>(it).any { button -> button.text == "Load more" } }
+        assertEquals(context.px(16), card.top - rows.first().bottom)
+        assertEquals(context.px(32), count.top - card.bottom)
+        assertEquals(context.px(16), more.top - count.bottom)
+    }
+
     private fun layOut(view: View) {
         view.measure(
             View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),

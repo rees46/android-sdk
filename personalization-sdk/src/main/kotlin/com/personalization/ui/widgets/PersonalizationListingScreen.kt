@@ -316,7 +316,8 @@ abstract class PersonalizationListingScreen internal constructor(
 
         catalog.setHeader(title)
         catalog.showRating = showRating
-        catalog.setPadding(padding, padding, padding, padding)
+        // Сверху без поля: заголовок выдачи стоит вплотную под шапкой хоста, как в макете.
+        catalog.setPadding(padding, 0, padding, padding)
         catalog.imageLoader = { imageView, product -> loadImage(imageView, product.imageUrl) }
         catalog.onProductClick = { card -> loaded.firstOrNull { it.id == card.id }?.let { productTapped(it) } }
         catalog.onProductAction = { card -> loaded.firstOrNull { it.id == card.id }?.let { onProductAction?.invoke(it) } }
@@ -344,7 +345,7 @@ abstract class PersonalizationListingScreen internal constructor(
         title.onFilters = { openFilters() }
         title.onSort = { onSortClick?.invoke() }
 
-        filters.setPadding(padding, padding, padding, padding)
+        filters.setPadding(padding, 0, padding, padding)
         filters.onClose = { closeFilters() }
         filters.onReset = {
             closeFilters()
