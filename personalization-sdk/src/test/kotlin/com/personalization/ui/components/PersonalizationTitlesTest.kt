@@ -147,13 +147,100 @@ class PersonalizationTitlesTest {
     }
 
     @Test
-    fun `the arrow in the title of results, next to the view switch`() {
+    fun `the arrow in the title of results follows the text`() {
         val title = PersonalizationSearchResultsTitle(context).apply { text = "Sneakers"; onSubcategories = {} }
         val arrow = title.descendants<PersonalizationButton>().single { it.contentDescription == "Subcategories" }
         val row = arrow.parent as android.view.ViewGroup
-        assertTrue(row.getChildAt(row.indexOfChild(arrow) + 1) is PersonalizationButtonGroup)
+        assertEquals(row.childCount - 1, row.indexOfChild(arrow))
+        assertTrue(row.getChildAt(row.indexOfChild(arrow) - 1) is TextView)
         title.onSubcategories = null
         assertEquals(null, arrow.parent)
+    }
+
+    private fun resultsTitle() = PersonalizationSearchResultsTitle(context).apply {
+        text = "Search results"
+        setResults("found", 128, "products")
+        setFilters(listOf(PersonalizationSearchResultsTitle.Filter("42-43") {}, PersonalizationSearchResultsTitle.Filter("Black") {}))
+    }
+
+    /** Left and top of a view inside the title. */
+    private fun at(root: View, view: View): Pair<Int, Int> {
+        var x = 0
+        var y = 0
+        var current = view
+        while (current !== root) {
+            x += current.left
+            y += current.top
+            current = current.parent as View
+        }
+        return context.dp(x) to context.dp(y)
+    }
+
+    private fun Context.dp(px: Int) = (px / resources.displayMetrics.density).toInt()
+
+    private fun checkResultsTitle() {
+        val title = resultsTitle().measured(370)
+        val back = buttons(title).first()
+        assertEquals(R.drawable.personalization_ic_angle_large_left, back.iconStart)
+        assertEquals("Back", back.contentDescription)
+        assertEquals(context.token(R.color.personalization_text_primary), iconColour(back))
+        title.descendants<TextView>().first { it.text == "Search results" }.assertText(20, 32, R.color.personalization_text_primary)
+
+        // The row of results under the title, 4 apart: filters, sort, the count, the switch at the end.
+        val switch = title.descendants<PersonalizationButtonGroup>().single()
+        val (filters, sort) = buttons(title).filter { it.iconStart == R.drawable.personalization_ic_equalizer_horizontal || it.iconStart == R.drawable.personalization_ic_arrows_up_down }
+        assertEquals(R.drawable.personalization_ic_equalizer_horizontal, filters.iconStart)
+        assertEquals(R.drawable.personalization_ic_arrows_up_down, sort.iconStart)
+        assertEquals(0 to 44, at(title, filters))
+        assertEquals(44 to 44, at(title, sort))
+        val found = title.descendants<TextView>().first { it.text == "found" }
+        assertEquals(96, at(title, found).first)
+        found.assertText(14, 20, R.color.personalization_text_secondary)
+        assertEquals(370, at(title, switch).first + context.dp(switch.width))
+        assertEquals(44, at(title, switch).second)
+        assertTrue(title.descendants<PersonalizationTitle>().single().descendants<PersonalizationButtonGroup>().isEmpty())
+
+        // Tags 4 under the row of results.
+        val tags = title.descendants<PersonalizationTag>()
+        assertEquals(listOf(0 to 88, (context.dp(tags[0].width) + 4) to 88), tags.map { at(title, it) })
+        assertEquals(PersonalizationTag.TagView.SECONDARY, tags[0].tagView)
+    }
+
+    @Test
+    fun `the title of results — three rows 4 apart, the switch at the end of the row of results`() = checkResultsTitle()
+
+    @Test
+    @Config(qualifiers = "night")
+    fun `the title of results in the dark theme`() = checkResultsTitle()
+
+    @Test
+    fun `without results the row keeps only the switch, without tags there is no row of tags`() {
+        val title = PersonalizationSearchResultsTitle(context).apply { text = "Subcategory" }.measured(370)
+        val switch = title.descendants<PersonalizationButtonGroup>().single()
+        assertTrue(switch.isVisibleUpTo(title))
+        assertEquals(370 to 44, at(title, switch).first + context.dp(switch.width) to at(title, switch).second)
+        assertEquals(listOf("Subcategory"), title.shownTexts())
+        assertEquals(1, buttons(title).size)
+
+        // A count without a word before it starts the row when the buttons are off.
+        title.showFiltersButton = false
+        title.showSortButton = false
+        title.setResults(null, 12, "products")
+        title.measured(370)
+        assertEquals(listOf("Subcategory", "12", "products"), title.shownTexts())
+        assertEquals(0, at(title, title.descendants<TextView>().first { it.text == "12" }).first)
+        title.showSortButton = true
+        title.measured(370)
+        // The sort button alone stands at the start.
+        assertEquals(0, at(title, title.descendants<PersonalizationButton>().first { it.iconStart == R.drawable.personalization_ic_arrows_up_down }).first)
+        assertEquals(52, at(title, title.descendants<TextView>().first { it.text == "12" }).first)
+
+        // The switch still works where it is now.
+        var chosen = -1
+        title.onViewChanged = { chosen = it }
+        switch.descendants<View>().filter { it.isClickable }.last().performClick()
+        assertEquals(1, chosen)
+        assertEquals(1, title.selectedViewIndex)
     }
 
     @Test

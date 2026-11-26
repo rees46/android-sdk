@@ -90,7 +90,7 @@ class PersonalizationTextHeightTest {
         assertEquals(24, height(PersonalizationTag(context).apply { text = "Tag" }))
         assertEquals(24, height(PersonalizationTag(context).apply { text = "Tag"; onRemove = {} }))
         assertEquals(24, height(PersonalizationLink(context).apply { text = "Cancel" }))
-        assertEquals(36, height(PersonalizationTitle(context).apply { text = "Title" }, 300))
+        assertEquals(32, height(PersonalizationTitle(context).apply { text = "Title" }, 300))
         assertEquals(32, height(PersonalizationSectionTitle(context).apply { text = "Title" }, 300))
         assertEquals(20, height(PersonalizationListLabel(context).apply { text = "Label" }))
         assertEquals(32, height(PersonalizationCount(context).apply { set("Showing", 12, "of", 128) }))
@@ -133,7 +133,9 @@ class PersonalizationTextHeightTest {
             setResults("Found", 128, "products")
             setFilters(listOf(PersonalizationSearchResultsTitle.Filter("Nike") {}))
         }
-        assertEquals(40 + 8 + 40 + 8 + 24, height(results, 402))
+        assertEquals(40 + 4 + 40 + 4 + 24, height(results, 402))
+        // Without the count and the tags: the title and the row with the switch.
+        assertEquals(40 + 4 + 40, height(PersonalizationSearchResultsTitle(context).apply { text = "Sneakers" }, 402))
         val dropdown = PersonalizationDropdown(context).apply {
             items = listOf("1", "2", "3", "4", "5").map { PersonalizationDropdown.Item(it, "Menuitem") }
         }

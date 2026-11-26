@@ -22,6 +22,8 @@ import com.personalization.R
  *
  * Стрелка к подкатегориям ([onSubcategories]) — из заголовка категории, Title/Page/Category
  * (733:20353): ghost-кнопка MD Text/Hint сразу после заголовка.
+ *
+ * Текст 20/32 Emphasized, как у _Title/Page и _Title/Section.
  */
 class PersonalizationTitle @JvmOverloads constructor(
     context: Context,
@@ -56,11 +58,11 @@ class PersonalizationTitle @JvmOverloads constructor(
         label.typeface = PersonalizationTheme.typeface(context, emphasized = true)
         label.setTextSize(
             TypedValue.COMPLEX_UNIT_PX,
-            resources.getDimension(R.dimen.personalization_font_size_xl2)
+            resources.getDimension(R.dimen.personalization_font_size_xl)
         )
         TextViewCompat.setLineHeight(
             label,
-            resources.getDimensionPixelSize(R.dimen.personalization_line_height_xl2)
+            resources.getDimensionPixelSize(R.dimen.personalization_line_height_xl)
         )
         label.setTextColor(PersonalizationTheme.color(context, R.color.personalization_text_primary))
 
