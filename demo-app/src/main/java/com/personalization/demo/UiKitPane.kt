@@ -490,7 +490,6 @@ private fun Context.inAppPopup(
     text = "Cheese ranch Philly roll pepperoni hand thin garlic bacon."
     this.actionText = actionText
     this.closeText = closeText
-    icon = R.drawable.ic_tab_ui_kit
     imageLoader = { image -> Glide.with(image).load(DemoProducts.popupImage).into(image) }
     onAction = { toast("Popup action") }
     onClose = { toast("Popup closed") }
