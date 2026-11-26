@@ -86,6 +86,9 @@ internal class ShopProduct(
 
     override val view: View = FrameLayout(context)
 
+    /** The Header above takes the hero's card surface: the two run on as one. */
+    override val topSurface: Int = SdkR.color.personalization_background_card
+
     init {
         val root = view as FrameLayout
         root.setBackgroundColor(context.pageBackground())

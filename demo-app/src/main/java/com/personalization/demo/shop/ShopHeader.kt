@@ -3,6 +3,7 @@ package com.personalization.demo.shop
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
+import com.personalization.ui.PersonalizationTheme
 import com.personalization.ui.components.PersonalizationHeader
 
 /**
@@ -33,15 +34,21 @@ internal fun DemoShop.header(onCartScreen: Boolean = false): PersonalizationHead
 }
 
 /**
- * A shop screen under the Header: the Header on top, the screen in the rest. The status bar strip takes
- * the Header's surface, the page background.
+ * A shop screen under the Header: the Header pinned on top, the screen in the rest (it scrolls under the
+ * Header). The Header takes the screen's top surface — the page background, the card on the product page —
+ * and so does the status bar strip above it.
  */
 internal class HeaderedScreen(shop: DemoShop, private val screen: ShopScreen, onCartScreen: Boolean = false) : ShopScreen {
+
+    override val topSurface: Int get() = screen.topSurface
 
     override val view: View = LinearLayout(shop.context).apply {
         orientation = LinearLayout.VERTICAL
         setBackgroundColor(context.pageBackground())
-        addView(shop.header(onCartScreen), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        addView(
+            shop.header(onCartScreen).apply { setBackgroundColor(PersonalizationTheme.color(context, screen.topSurface)) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        )
         addView(screen.view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
     }
 
