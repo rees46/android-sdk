@@ -125,7 +125,7 @@ internal fun Product.toCartProduct(): CartProduct {
         price = price,
         priceText = card.price.toString(),
         oldPrice = old,
-        oldPriceText = if (old != null) card.oldPrice?.toString() ?: formatSum(old, currencyText) else null,
+        oldPriceText = if (old != null) card.oldPrice?.toString() else null,
         currency = currencyText?.takeIf { it.isNotEmpty() } ?: parsePrice(card.price.toString())?.second
     )
 }

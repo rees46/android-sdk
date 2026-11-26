@@ -36,7 +36,6 @@ import com.personalization.ui.components.PersonalizationEmptyState
 import com.personalization.ui.components.PersonalizationLoader
 import com.personalization.ui.components.PersonalizationProduct
 import com.personalization.ui.widgets.PersonalizationListingScreen
-import java.math.BigDecimal
 
 /** Recommender block of the demo shop (c1140c…) that has products: "Популярные" on home and on a product. */
 internal const val SHOP_BLOCK_CODE = "e6249bb15043644bf25b135006149962"
@@ -54,8 +53,9 @@ internal const val RETRY_TEXT = "Retry"
 /**
  * API product → kit card. The kit's own mapper is internal to the SDK, so the demo keeps a small one
  * by the same rules:
- * - price — `price_formatted`, otherwise the number with the currency;
- * - old price — `oldprice_formatted`, only when `oldprice` is greater than the price;
+ * - price — `price_formatted`, otherwise the number with the currency ([formatSum]);
+ * - old price — whenever `oldprice` is greater than the price: `oldprice_formatted`, otherwise the
+ *   number with the currency ([oldPriceText]);
  * - discount badge — only next to an old price and only for a positive number (`discount`, otherwise
  *   `discount_percent`): `discount_formatted` for `discount`, otherwise "N%", with exactly one "-";
  * - image — `picture` (resized copy), otherwise `image_url`; links — `deeplink_android` and `url`.
@@ -70,7 +70,8 @@ internal fun Product.toCard(actionText: CharSequence? = ADD_TO_CART_TEXT): Perso
     val pictureUrl: String? = picture
     val originalUrl: String? = imageUrl
     val pageUrl: String? = url
-    val hasOldPrice = (oldPrice ?: 0.0) > price && !oldPriceFormatted.isNullOrEmpty()
+    val oldPriceText = oldPriceText(price, oldPrice, oldPriceFormatted, currencyText)
+    val hasOldPrice = oldPriceText != null
     val ownDiscount = discount?.takeIf { it > 0 }
     val discountNumber = (ownDiscount ?: discountPercent?.takeIf { it > 0 })?.takeIf { hasOldPrice }
     val discountText = discountNumber?.let { number ->
@@ -83,20 +84,16 @@ internal fun Product.toCard(actionText: CharSequence? = ADD_TO_CART_TEXT): Perso
         id = productId.orEmpty(),
         name = title.orEmpty(),
         price = priceText?.takeIf { it.isNotEmpty() }
-            ?: listOfNotNull(plainNumber(price), currencyText?.takeIf { it.isNotEmpty() }).joinToString(" "),
+            ?: formatSum(price, currencyText),
         imageUrl = pictureUrl?.takeIf { it.isNotEmpty() } ?: originalUrl?.takeIf { it.isNotEmpty() },
         brand = brandName?.takeIf { it.isNotEmpty() },
-        oldPrice = if (hasOldPrice) oldPriceFormatted else null,
+        oldPrice = oldPriceText,
         discount = discountText,
         actionText = actionText,
         url = pageUrl?.takeIf { it.isNotEmpty() },
         deeplink = deeplinkAndroid?.takeIf { it.isNotEmpty() }
     )
 }
-
-/** `1.6499E7` → `16499000`, `90.0` → `90`. */
-private fun plainNumber(value: Double): String =
-    if (value.isFinite()) BigDecimal.valueOf(value).stripTrailingZeros().toPlainString() else value.toString()
 
 /**
  * Facet titles of the demo shop's feed, by the facet's name in the answer; the rest keep the kit's

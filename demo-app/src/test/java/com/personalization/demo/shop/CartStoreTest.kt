@@ -257,13 +257,26 @@ class CartStoreTest {
 
     @Test
     fun `sums are grouped, prices are read out of the card's text`() {
-        assertEquals("16 499 000 ₽", formatSum(16499000.0, "₽"))
-        assertEquals("1 299.5 ₽", formatSum(1299.5, "₽"))
+        // Thousands and the currency after a non-breaking space; whole numbers without decimals, others with two.
+        assertEquals("203\u00A0960\u00A0₽", formatSum(203960.0, "₽"))
+        assertEquals("16\u00A0499\u00A0000\u00A0₽", formatSum(16499000.0, "₽"))
+        assertEquals("1\u00A0299.50\u00A0₽", formatSum(1299.5, "₽"))
+        assertEquals("0.05", formatSum(0.05, null))
         assertEquals("90", formatSum(90.0, null))
+        assertEquals(16499000.0 to "₽", parsePrice("16\u00A0499\u00A0000\u00A0₽"))
         assertEquals(16499000.0 to "₽", parsePrice("16 499 000 ₽"))
         assertEquals(1299.5 to "$", parsePrice("$1,299.50"))
         assertEquals(1299.5 to "руб.", parsePrice("1 299,50 руб."))
         assertEquals(2400.0 to null, parsePrice("2400"))
         assertNull(parsePrice("free"))
+    }
+
+    @Test
+    fun `the old price shows whenever it is greater, formatted by the rule when the server sends no text`() {
+        assertEquals("99\u00A0990\u00A0₽", oldPriceText(69990.0, 99990.0, null, "₽"))
+        assertEquals("99 990 ₽", oldPriceText(69990.0, 99990.0, "99 990 ₽", "₽"))
+        assertEquals("99\u00A0990\u00A0₽", oldPriceText(69990.0, 99990.0, "", "₽"))
+        assertNull(oldPriceText(69990.0, 69990.0, "69 990 ₽", "₽"))
+        assertNull(oldPriceText(69990.0, null, null, "₽"))
     }
 }

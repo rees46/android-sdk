@@ -317,20 +317,34 @@ internal class FavoritesStore(
     }
 }
 
+/** The non-breaking space of the shop's numbers: a sum never breaks across lines. */
+internal const val NBSP = '\u00A0'
+
 /**
- * A sum of the cart the way the shop writes a price that has no `price_formatted`: the number with its
- * thousands grouped by spaces and at most two decimals, then the currency.
+ * A sum of the cart, and a price that has no formatted text, the same on all four demos: the thousands
+ * grouped with a non-breaking space; a whole number without decimals, any other with exactly two after a
+ * `.`; then a non-breaking space and the currency. `203 960 ₽`, `1 299.50 ₽`.
  */
 internal fun formatSum(value: Double, currency: String?): String {
-    val number = BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros()
-    val plain = number.toPlainString()
-    val whole = plain.substringBefore('.')
+    val number = BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP)
+    val whole = number.setScale(0, RoundingMode.DOWN)
+    val plain = if (number.compareTo(whole) == 0) whole.toPlainString() else number.toPlainString()
+    val negative = plain.startsWith("-")
+    val digits = plain.removePrefix("-").substringBefore('.')
     val fraction = plain.substringAfter('.', "")
-    val negative = whole.startsWith("-")
-    val digits = whole.removePrefix("-")
-    val grouped = digits.reversed().chunked(3).joinToString(" ").reversed()
+    val grouped = digits.reversed().chunked(3).joinToString(NBSP.toString()).reversed()
     val text = (if (negative) "-" else "") + grouped + (if (fraction.isEmpty()) "" else ".$fraction")
-    return listOfNotNull(text, currency?.takeIf { it.isNotBlank() }).joinToString(" ")
+    return listOfNotNull(text, currency?.takeIf { it.isNotBlank() }).joinToString(NBSP.toString())
+}
+
+/**
+ * The old price of the shop's cards, the product page and the cart lines: shown whenever [oldPrice] is
+ * greater than [price] — the server's `oldprice_formatted` when it sends one, otherwise the number by
+ * [formatSum]. `products/get` sends `oldprice` alone (as a string), with no formatted text.
+ */
+internal fun oldPriceText(price: Double, oldPrice: Double?, oldPriceFormatted: String?, currency: String?): String? {
+    if (oldPrice == null || oldPrice <= price) return null
+    return oldPriceFormatted?.takeIf { it.isNotEmpty() } ?: formatSum(oldPrice, currency)
 }
 
 /**
