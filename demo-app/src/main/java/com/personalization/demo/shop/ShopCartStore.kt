@@ -44,7 +44,7 @@ internal interface ShopStorage {
  * An interface, so the stores can be tested with a fake.
  */
 internal interface ShopEvents {
-    fun addToCart(id: String, quantity: Int, price: Double)
+    fun addToCart(id: String, quantity: Int, price: Double, source: CartSource? = null)
     fun syncCart(lines: List<CartLine>)
     fun removeFromCart(id: String)
     fun purchase(orderId: String, lines: List<CartLine>, sum: Double)
@@ -53,22 +53,30 @@ internal interface ShopEvents {
 }
 
 /**
- * The server cart of the customer, for the restore at launch: its items (product id and quantity) and
- * the product of an id. A callback gets `null` for a failed call (and a missing product).
+ * The server cart of the customer, for the restore at launch, and the product info of an id: its items
+ * (product id and quantity) and the product of an id. A callback gets `null` for a failed call (and a
+ * missing product).
  */
 internal interface CartServer {
     fun items(done: (List<Pair<String, Int>>?) -> Unit)
     fun product(id: String, done: (CartProduct?) -> Unit)
 }
 
+/** The largest quantity of a line: a typed number is clamped to it, so no sum can overflow. */
+internal const val MAX_QUANTITY = 999
+
 /**
- * The demo's cart, one per shop: lines of product snapshots, kept as JSON under [KEY] and read back at the
- * next launch (a value that does not parse is dropped: the cart is empty). Every change goes to the
- * [listeners] — the Header counters and the cart screen — and sends its cart event:
- * - a new line → `addToCart` (quantity 1);
+ * The demo's cart, one per shop for the whole process: lines of product snapshots, kept as JSON under [KEY]
+ * and read back at the next launch. Every change goes to the [listeners] — the Header counters and the cart
+ * screen — and sends its cart event:
+ * - a new line → `addToCart` (quantity 1, with the [CartSource] of the tap when there is one);
  * - one more of a line already there, or a new quantity → `syncCart` with every line;
  * - the trash of a row → `removeFromCart`;
  * - the selected lines removed, or bought → `syncCart` with what is left (an empty list when nothing is).
+ *
+ * The cart never holds two lines of one id, nor a line without an id: the restore and the stored value
+ * merge such lines (quantities summed). A stored value that does not parse is dropped, and so is a stored
+ * line with a field of the wrong type; the rest stays.
  */
 internal class CartStore(
     private val storage: ShopStorage,
@@ -80,6 +88,12 @@ internal class CartStore(
         private set
 
     private val listeners = mutableListOf<() -> Unit>()
+
+    /** Products of recommender cards whose product info is on its way: a repeat tap waits for it. */
+    private val pending = mutableSetOf<String>()
+
+    /** Ids the user removed while the restore was loading: it must not bring them back. */
+    private var removedDuringRestore: MutableSet<String>? = null
 
     fun addListener(listener: () -> Unit) {
         listeners += listener
@@ -113,33 +127,53 @@ internal class CartStore(
     /** The currency of the sums: the one of the first line that has it. */
     val currency: String? get() = lines.firstNotNullOfOrNull { it.product.currency?.takeIf(String::isNotEmpty) }
 
-    /** "Add to cart": a new line, ticked, quantity 1; a product already in the cart gets one more. */
-    fun add(product: CartProduct) {
+    /**
+     * "Add to cart": a new line, ticked, quantity 1; a product already in the cart gets one more (up to
+     * [MAX_QUANTITY]). A product without an id is not added: `false`.
+     */
+    fun add(product: CartProduct, source: CartSource? = null): Boolean {
+        if (product.id.isEmpty() || !product.price.isFinite()) return false
         val existing = lines.indexOfFirst { it.id == product.id }
         if (existing < 0) {
             change(lines + CartLine(product))
-            events.addToCart(product.id, 1, product.price)
+            events.addToCart(product.id, 1, product.price, source)
         } else {
-            change(lines.mapIndexed { index, line -> if (index == existing) line.copy(quantity = line.quantity + 1) else line })
-            events.syncCart(lines)
+            val line = lines[existing]
+            if (line.quantity < MAX_QUANTITY) {
+                change(lines.mapIndexed { index, it -> if (index == existing) it.copy(quantity = it.quantity + 1) else it })
+                events.syncCart(lines)
+            }
         }
+        removedDuringRestore?.remove(product.id)
+        return true
     }
 
     /**
      * "Add to cart" from a card that has text prices only (the kit's recommender block): the product info
-     * of [id] first, and [fallback] — the card's own texts — when it does not come. [done] hears it once
-     * the line is in the cart.
+     * of [id] first, and [fallback] — the card's own texts — when it does not come. [done] hears whether the
+     * line is in the cart: `false` when neither gave a price. A tap on a product whose info is still on its
+     * way is ignored (`false` returned at once, [done] not called).
      */
-    fun addFrom(server: CartServer, id: String, fallback: () -> CartProduct, done: () -> Unit = {}) {
+    fun addFrom(
+        server: CartServer,
+        id: String,
+        source: CartSource? = null,
+        fallback: () -> CartProduct?,
+        done: (Boolean) -> Unit = {}
+    ): Boolean {
+        if (id.isEmpty() || !pending.add(id)) return false
         server.product(id) { product ->
-            add(product ?: fallback())
-            done()
+            pending.remove(id)
+            if (product == null) log("add to cart: the product info of $id did not come, the card's texts are used")
+            val snapshot = product ?: fallback()
+            done(snapshot != null && add(snapshot, source))
         }
+        return true
     }
 
-    /** The quantity field of a row; at least 1. */
+    /** The quantity of a row — a tap of `+` / `−`, or a typed number once editing ends; 1…[MAX_QUANTITY]. */
     fun setQuantity(id: String, quantity: Int) {
-        val value = quantity.coerceAtLeast(1)
+        val value = quantity.coerceIn(1, MAX_QUANTITY)
         val line = lines.firstOrNull { it.id == id } ?: return
         if (line.quantity == value) return
         change(lines.map { if (it.id == id) it.copy(quantity = value) else it })
@@ -161,40 +195,51 @@ internal class CartStore(
     fun remove(id: String) {
         if (lines.none { it.id == id }) return
         change(lines.filterNot { it.id == id })
+        removedDuringRestore?.add(id)
         events.removeFromCart(id)
     }
 
     /** The trash of the title: the ticked lines go. */
     fun removeSelected() {
         if (selectedLines.isEmpty()) return
+        removedDuringRestore?.addAll(selectedLines.map { it.id })
         change(lines.filterNot { it.selected })
         events.syncCart(lines)
     }
 
     /**
      * The simplified purchase of the lines [ids]: `purchase` with an order id of the demo, those lines and
-     * their sum; then the lines leave the cart and `syncCart` tells what is left. The order id is returned.
+     * their sum (rounded to 2 decimals); then the lines leave the cart and `syncCart` tells what is left.
+     * The order id is returned, `null` when none of [ids] is in the cart.
      */
     fun purchase(ids: Collection<String>): String? {
         val bought = lines.filter { it.id in ids }
         if (bought.isEmpty()) return null
         val orderId = "demo-${clock()}"
-        events.purchase(orderId, bought, bought.sumOf { it.product.price * it.quantity })
+        events.purchase(orderId, bought, roundSum(bought.sumOf { it.product.price * it.quantity }))
         change(lines.filterNot { it.id in ids })
         events.syncCart(lines)
         return orderId
     }
 
     /**
-     * Once per launch, with nothing stored: the customer's cart on the server, each product asked for in
-     * parallel; an item whose product does not come is left out. The quantity is the server's, every line
-     * ticked. No events go out — the server already has this cart.
+     * Once per launch, with nothing stored: the customer's cart on the server, its items merged by id
+     * (quantities summed), each product asked for in parallel; an item whose product does not come is left
+     * out. The quantity is the server's, every line ticked. Lines the user added meanwhile keep their place
+     * and theirs win; lines the user removed meanwhile do not come back. No events go out — the server
+     * already has this cart.
      */
     fun restore(server: CartServer, done: () -> Unit = {}) {
         if (lines.isNotEmpty()) return done()
-        server.items { items ->
-            if (items.isNullOrEmpty()) {
-                if (items == null) log("cart restore: the server cart did not come")
+        removedDuringRestore = mutableSetOf()
+        server.items { answer ->
+            val items = answer.orEmpty()
+                .filter { it.first.isNotEmpty() }
+                .groupBy({ it.first }, { it.second.coerceAtLeast(1) })
+                .map { (id, quantities) -> id to quantities.sum().coerceAtMost(MAX_QUANTITY) }
+            if (items.isEmpty()) {
+                if (answer == null) log("cart restore: the server cart did not come")
+                removedDuringRestore = null
                 return@items done()
             }
             val products = arrayOfNulls<CartProduct>(items.size)
@@ -202,14 +247,14 @@ internal class CartStore(
             items.forEachIndexed { index, (id, _) ->
                 server.product(id) { product ->
                     if (product == null) log("cart restore: product $id did not come, skipped")
-                    products[index] = product
+                    products[index] = product?.takeIf { it.id == id }
                     if (--left == 0) {
-                        val restored = items.indices.mapNotNull { i ->
-                            products[i]?.let { CartLine(it, quantity = items[i].second.coerceAtLeast(1)) }
-                        }
-                        // Whatever was added meanwhile stays; the server's lines come after it.
+                        val removed = removedDuringRestore.orEmpty()
+                        removedDuringRestore = null
                         val known = lines.map { it.id }.toSet()
-                        val fresh = restored.filterNot { it.id in known }
+                        val fresh = items.indices.mapNotNull { i ->
+                            products[i]?.let { CartLine(it, quantity = items[i].second) }
+                        }.filterNot { it.id in known || it.id in removed }
                         if (fresh.isNotEmpty()) change(lines + fresh)
                         done()
                     }
@@ -225,9 +270,14 @@ internal class CartStore(
     }
 
     private fun read(): List<CartLine> {
-        val text = storage.read(KEY) ?: return emptyList()
+        val text = try {
+            storage.read(KEY)
+        } catch (error: Exception) {
+            log("cart: the stored value cannot be read, dropped: $error")
+            null
+        } ?: return emptyList()
         return try {
-            fromJson(text)
+            fromJson(text, log)
         } catch (error: Exception) {
             log("cart: the stored value does not parse, dropped: $error")
             emptyList()
@@ -255,35 +305,61 @@ internal class CartStore(
             }
         }.toString()
 
-        fun fromJson(text: String): List<CartLine> {
+        /**
+         * The stored lines. A line with a field of the wrong type, or without an id, is dropped (and
+         * logged); lines of one id are merged into the first, quantities summed.
+         */
+        fun fromJson(text: String, log: (String) -> Unit = {}): List<CartLine> {
             val array = JSONArray(text)
-            return (0 until array.length()).map { index ->
-                val item = array.getJSONObject(index)
-                CartLine(
-                    product = CartProduct(
-                        id = item.getString("id"),
-                        name = item.getString("name"),
-                        imageUrl = item.optStringOrNull("image_url"),
-                        price = item.getDouble("price"),
-                        priceText = item.getString("price_text"),
-                        oldPrice = if (item.isNull("old_price")) null else item.getDouble("old_price"),
-                        oldPriceText = item.optStringOrNull("old_price_text"),
-                        currency = item.optStringOrNull("currency")
-                    ),
-                    quantity = item.getInt("quantity").coerceAtLeast(1),
-                    selected = item.getBoolean("selected")
-                )
+            val lines = (0 until array.length()).mapNotNull { index ->
+                try {
+                    val item = array.getJSONObject(index)
+                    CartLine(
+                        product = CartProduct(
+                            id = item.string("id"),
+                            name = item.string("name"),
+                            imageUrl = item.optionalString("image_url"),
+                            price = item.number("price"),
+                            priceText = item.string("price_text"),
+                            oldPrice = if (item.isNull("old_price")) null else item.number("old_price"),
+                            oldPriceText = item.optionalString("old_price_text"),
+                            currency = item.optionalString("currency")
+                        ),
+                        quantity = (item.get("quantity") as? Number ?: error("quantity is not a number")).toInt()
+                            .coerceIn(1, MAX_QUANTITY),
+                        selected = item.get("selected") as? Boolean ?: error("selected is not a boolean")
+                    ).takeIf { it.id.isNotEmpty() }
+                } catch (error: Exception) {
+                    log("cart: stored line $index dropped: $error")
+                    null
+                }
+            }
+            return lines.groupBy { it.id }.map { (_, same) ->
+                same.first().copy(quantity = same.sumOf { it.quantity }.coerceAtMost(MAX_QUANTITY))
             }
         }
 
-        private fun JSONObject.optStringOrNull(name: String): String? =
-            if (!has(name) || isNull(name)) null else getString(name)
+        /** A string field, strictly: a number or anything else in its place is an error. */
+        private fun JSONObject.string(name: String): String = get(name) as? String ?: error("$name is not a string")
+
+        private fun JSONObject.optionalString(name: String): String? =
+            if (!has(name) || isNull(name)) null else string(name)
+
+        private fun JSONObject.number(name: String): Double =
+            (get(name) as? Number ?: error("$name is not a number")).toDouble().takeIf { it.isFinite() }
+                ?: error("$name is not finite")
     }
 }
 
 /**
- * The demo's favorites, one per shop: a set of product ids under [KEY], read back at the next launch. The
- * heart of a cart row turns one on (`addToFavorites`) or off (`removeFromFavorites`).
+ * The tracking source of the tap that started an add — the recommender block's code — so an add that waits
+ * for the product info still carries its own source, whatever was tapped meanwhile.
+ */
+internal data class CartSource(val blockCode: String)
+
+/**
+ * The demo's favorites, one per shop for the whole process: a set of product ids under [KEY], read back at
+ * the next launch. The heart of a cart row turns one on (`addToFavorites`) or off (`removeFromFavorites`).
  */
 internal class FavoritesStore(
     private val storage: ShopStorage,
@@ -306,7 +382,7 @@ internal class FavoritesStore(
     fun contains(id: String): Boolean = id in ids
 
     fun set(id: String, favorite: Boolean) {
-        if (favorite == (id in ids)) return
+        if (id.isEmpty() || favorite == (id in ids)) return
         ids = if (favorite) ids + id else ids - id
         storage.write(KEY, JSONArray(ids.toList()).toString())
         if (favorite) events.addToFavorites(id) else events.removeFromFavorites(id)
@@ -314,10 +390,15 @@ internal class FavoritesStore(
     }
 
     private fun read(): Set<String> {
-        val text = storage.read(KEY) ?: return emptySet()
+        val text = try {
+            storage.read(KEY)
+        } catch (error: Exception) {
+            log("favorites: the stored value cannot be read, dropped: $error")
+            null
+        } ?: return emptySet()
         return try {
             val array = JSONArray(text)
-            (0 until array.length()).map { array.getString(it) }.toSet()
+            (0 until array.length()).mapNotNull { array.get(it) as? String }.filter { it.isNotEmpty() }.toSet()
         } catch (error: Exception) {
             log("favorites: the stored value does not parse, dropped: $error")
             emptySet()
@@ -329,6 +410,41 @@ internal class FavoritesStore(
     }
 }
 
+/**
+ * A typed quantity of a cart row while its field has the focus: nothing goes to the cart per keystroke;
+ * when editing ends, [end] commits the last typed number once, clamped to 1…[MAX_QUANTITY]. Text that is
+ * not a number keeps the line's quantity.
+ */
+internal class QuantityDraft(private val commit: (id: String, quantity: Int) -> Unit) {
+    var id: String? = null
+        private set
+    private var text: String? = null
+
+    fun begin(id: String) {
+        this.id = id
+        text = null
+    }
+
+    fun typed(text: CharSequence?) {
+        if (id != null) this.text = text?.toString()
+    }
+
+    /** Ends editing; the committed quantity, or `null` when nothing was typed or it was not a number. */
+    fun end(): Int? {
+        val editing = id ?: return null
+        id = null
+        val typed = text?.trim()?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) } ?: return null
+        text = null
+        val value = (typed.trimStart('0').take(4).toIntOrNull() ?: 0).coerceIn(1, MAX_QUANTITY)
+        commit(editing, value)
+        return value
+    }
+}
+
+/** A sum for the `purchase` event: 2 decimals at most. */
+internal fun roundSum(value: Double): Double =
+    if (value.isFinite()) BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).toDouble() else value
+
 /** The non-breaking space of the shop's numbers: a sum never breaks across lines. */
 internal const val NBSP = '\u00A0'
 
@@ -338,6 +454,7 @@ internal const val NBSP = '\u00A0'
  * `.`; then a non-breaking space and the currency. `203 960 ₽`, `1 299.50 ₽`.
  */
 internal fun formatSum(value: Double, currency: String?): String {
+    if (!value.isFinite()) return listOfNotNull(value.toString(), currency?.takeIf { it.isNotBlank() }).joinToString(NBSP.toString())
     val number = BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP)
     val whole = number.setScale(0, RoundingMode.DOWN)
     val plain = if (number.compareTo(whole) == 0) whole.toPlainString() else number.toPlainString()
@@ -359,26 +476,43 @@ internal fun oldPriceText(price: Double, oldPrice: Double?, oldPriceFormatted: S
     return oldPriceFormatted?.takeIf { it.isNotEmpty() } ?: formatSum(oldPrice, currency)
 }
 
+/** Separators that join the digits of one number: spaces of every kind, and `,` / `.`. */
+private const val NUMBER_SEPARATORS = "     ,."
+
 /**
- * The number and the currency of a price as the kit's card shows it ("16 499 000 ₽", "$1,299.50"): the
- * recommender block hands over a kit product, whose price is text only. Spaces and the grouping mark go;
- * a "," or "." followed by one or two digits at the end of the number is the decimal mark. `null` — no
- * number in the text.
+ * The number and the currency of a price as a card shows it — the recommender block hands over a kit product,
+ * whose price is text only. One algorithm on all four demos:
+ * - the number is the first run of digits joined by separators (spaces of every kind, `,` and `.` between
+ *   digits); a `,` or `.` followed by exactly 1 or 2 digits at the end of the run is the decimal mark, every
+ *   other separator groups thousands;
+ * - the currency is the token right after the number, or else the one right before it: a symbol, or letters
+ *   with their own trailing dot ("руб.", "kr."). A word such as "от" or "from" is not a currency.
+ * `null` — no digits, or a number that is not finite.
  */
 internal fun parsePrice(text: String?): Pair<Double, String?>? {
     if (text.isNullOrBlank()) return null
-    val match = Regex("""\d[\d\s  .,']*""").find(text) ?: return null
-    val raw = match.value.trimEnd { it == '.' || it == ',' || it.isWhitespace() || it == ' ' || it == ' ' }
-    val compact = raw.filter { it.isDigit() || it == '.' || it == ',' }
-    val lastMark = compact.indexOfLast { it == '.' || it == ',' }
-    val number = if (lastMark >= 0 && compact.length - lastMark - 1 in 1..2) {
-        compact.substring(0, lastMark).filter(Char::isDigit) + "." + compact.substring(lastMark + 1)
+    val match = Regex("""\d+(?:[ \u00A0\u202F\u2009\u2007,.]\d+)*""").find(text) ?: return null
+    val run = match.value
+    val lastMark = run.indexOfLast { it == ',' || it == '.' }
+    val digitsAfter = if (lastMark >= 0) run.length - lastMark - 1 else 0
+    val number = if (lastMark >= 0 && digitsAfter in 1..2) {
+        run.substring(0, lastMark).filter(Char::isDigit) + "." + run.substring(lastMark + 1)
     } else {
-        compact.filter(Char::isDigit)
+        run.filter(Char::isDigit)
     }
-    val value = number.toDoubleOrNull() ?: return null
-    val currency = (text.substring(0, match.range.first) + text.substring(match.range.first + raw.length))
-        .trim { it.isWhitespace() || it == ' ' || it == ' ' }
-        .takeIf { it.isNotEmpty() }
+    val value = number.toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
+    val after = text.substring(match.range.last + 1).trimStart { it.isWhitespace() || it in NUMBER_SEPARATORS }
+        .takeWhile { !it.isWhitespace() && it !in "    " }
+    val before = text.substring(0, match.range.first).trimEnd { it.isWhitespace() || it in "    " }
+        .takeLastWhile { !it.isWhitespace() && it !in "    " }
+    val currency = currencyToken(after) ?: currencyToken(before)
     return value to currency
+}
+
+/** A currency token: symbols only (`₽`, `$`, `€`), or letters with their own trailing dot (`руб.`). */
+private fun currencyToken(token: String): String? {
+    if (token.isEmpty() || token.any(Char::isDigit)) return null
+    if (token.none(Char::isLetter)) return token
+    val letters = token.dropLast(1)
+    return token.takeIf { it.endsWith('.') && letters.isNotEmpty() && letters.all(Char::isLetter) }
 }

@@ -44,20 +44,17 @@ internal class DemoShop(
 ) {
     private val navigator = ShopNavigator(container, ::screen) { route -> onScreen?.invoke(route.screen) }
 
-    private val storage = PrefsStorage(context, shopId)
-    private val events = SdkShopEvents(sdk)
-    private val server = SdkCartServer(sdk)
+    private val stores = storesOf(context, sdk, shopId)
+    private val server get() = stores.server
 
-    /** The demo's cart: lines of product snapshots, kept between launches. */
-    val cart = CartStore(storage, events, log = { Log.w(TAG, it) })
+    /**
+     * The demo's cart: lines of product snapshots, kept between launches. One per shop for the whole process:
+     * a recreated activity (rotation, the theme) finds the same cart, and late answers land in it.
+     */
+    val cart: CartStore get() = stores.cart
 
-    /** The demo's favorites: the hearts of the cart rows. */
-    val favorites = FavoritesStore(storage, events, log = { Log.w(TAG, it) })
-
-    init {
-        // Once per launch, an empty cart takes the customer's cart from the server.
-        if (restoredShops.add(shopId)) cart.restore(server)
-    }
+    /** The demo's favorites: the hearts of the cart rows. One per shop for the whole process, as [cart]. */
+    val favorites: FavoritesStore get() = stores.favorites
 
     /** Code of the shop screen on top, for popups v3. */
     val currentScreen: String get() = navigator.top.screen
@@ -110,18 +107,19 @@ internal class DemoShop(
 
     /** "Add to cart": the product's snapshot goes into the cart (with its cart event), and the toast. */
     fun addToCart(anchor: View, product: CartProduct) {
-        cart.add(product)
-        PersonalizationToast.show(anchor, "Added to cart")
+        PersonalizationToast.show(anchor, if (cart.add(product)) ADDED_TEXT else NOT_ADDED_TEXT)
     }
 
     /**
-     * "Add to cart" of a kit recommender card, whose prices are text: the product info first, for the
-     * numbers, the currency, the name and the picture; the card's own texts when it does not come. The
-     * toast shows once the line is in the cart.
+     * "Add to cart" of a kit recommender card of the block [blockCode], whose prices are text: the product
+     * info first, for the numbers, the currency, the name and the picture; the card's own texts when it does
+     * not come, and nothing when neither has a price. The event carries the block's source of this tap. The
+     * toast shows once the line is in the cart, and only while the screen that asked is on screen; a repeat
+     * tap while the product info is on its way is ignored.
      */
-    fun addToCart(anchor: View, card: PersonalizationProduct) {
-        cart.addFrom(server, card.id, fallback = { card.toCartProduct() }) {
-            if (anchor.isAttachedToWindow) PersonalizationToast.show(anchor, "Added to cart")
+    fun addToCart(anchor: View, card: PersonalizationProduct, blockCode: String?) {
+        cart.addFrom(server, card.id, blockCode?.let(::CartSource), fallback = { card.toCartProduct() }) { added ->
+            if (anchor.isShown) PersonalizationToast.show(anchor, if (added) ADDED_TEXT else NOT_ADDED_TEXT)
         }
     }
 
@@ -136,9 +134,28 @@ internal class DemoShop(
 
     private companion object {
         const val TAG = "DemoShop"
+        const val ADDED_TEXT = "Added to cart"
+        const val NOT_ADDED_TEXT = "Could not add to cart"
 
-        /** Shops whose cart was restored in this launch: once per process, not per recreated activity. */
-        val restoredShops = mutableSetOf<String>()
+        /** The cart, the favorites and their server of a shop: one set per process. */
+        class Stores(val cart: CartStore, val favorites: FavoritesStore, val server: SdkCartServer)
+
+        private val stores = mutableMapOf<String, Stores>()
+
+        /**
+         * The stores of [shopId], made once per process; the first time, an empty cart takes the customer's
+         * cart from the server.
+         */
+        fun storesOf(context: Context, sdk: SDK, shopId: String): Stores = stores.getOrPut(shopId) {
+            val storage = PrefsStorage(context.applicationContext, shopId)
+            val events = SdkShopEvents(sdk)
+            val server = SdkCartServer(sdk)
+            Stores(
+                cart = CartStore(storage, events, log = { Log.w(TAG, it) }),
+                favorites = FavoritesStore(storage, events, log = { Log.w(TAG, it) }),
+                server = server
+            ).also { it.cart.restore(server) }
+        }
     }
 }
 

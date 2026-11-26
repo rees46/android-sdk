@@ -8,57 +8,10 @@ import org.junit.Test
 /** The demo's cart and favorites: lines, sums, persistence, the events of each action, the restore. */
 class CartStoreTest {
 
-    private class MemoryStorage : ShopStorage {
-        val values = mutableMapOf<String, String>()
-        override fun read(key: String): String? = values[key]
-        override fun write(key: String, value: String) {
-            values[key] = value
-        }
-    }
-
-    /** Every event as a line of text, in the order they went out. */
-    private class FakeEvents : ShopEvents {
-        val sent = mutableListOf<String>()
-        override fun addToCart(id: String, quantity: Int, price: Double) {
-            sent += "addToCart $id $quantity $price"
-        }
-
-        override fun syncCart(lines: List<CartLine>) {
-            sent += "syncCart " + lines.joinToString(",") { "${it.id}x${it.quantity}@${it.product.price}" }
-        }
-
-        override fun removeFromCart(id: String) {
-            sent += "removeFromCart $id"
-        }
-
-        override fun purchase(orderId: String, lines: List<CartLine>, sum: Double) {
-            sent += "purchase $orderId " + lines.joinToString(",") { "${it.id}x${it.quantity}@${it.product.price}" } + " = $sum"
-        }
-
-        override fun addToFavorites(id: String) {
-            sent += "addToFavorites $id"
-        }
-
-        override fun removeFromFavorites(id: String) {
-            sent += "removeFromFavorites $id"
-        }
-    }
-
     private val storage = MemoryStorage()
     private val events = FakeEvents()
 
     private fun store() = CartStore(storage, events, clock = { 1700000000000L })
-
-    private fun product(id: String, price: Double, oldPrice: Double? = null) = CartProduct(
-        id = id,
-        name = "Product $id",
-        imageUrl = "https://example.test/$id.jpg",
-        price = price,
-        priceText = formatSum(price, "₽"),
-        oldPrice = oldPrice,
-        oldPriceText = oldPrice?.let { formatSum(it, "₽") },
-        currency = "₽"
-    )
 
     @Test
     fun `a new product is a ticked line of 1 and sends addToCart`() {
@@ -88,6 +41,11 @@ class CartStoreTest {
         assertEquals("syncCart ax5@100.0", events.sent.last())
         cart.setQuantity("a", 0)
         assertEquals(1, cart.lines.single().quantity)
+        cart.setQuantity("a", 5000)
+        assertEquals("clamped to 999", 999, cart.lines.single().quantity)
+        cart.add(product("a", 100.0))
+        assertEquals("no more than 999 by adding either", 999, cart.lines.single().quantity)
+        cart.setQuantity("a", 1)
         val count = events.sent.size
         cart.setQuantity("a", 1)
         assertEquals("the same quantity sends nothing", count, events.sent.size)
@@ -199,18 +157,6 @@ class CartStoreTest {
         assertNull("nothing to buy — no order", cart.purchase(listOf("b")))
     }
 
-    private class FakeServer(
-        private val items: List<Pair<String, Int>>?,
-        private val products: Map<String, CartProduct?>
-    ) : CartServer {
-        val asked = mutableListOf<String>()
-        override fun items(done: (List<Pair<String, Int>>?) -> Unit) = done(items)
-        override fun product(id: String, done: (CartProduct?) -> Unit) {
-            asked += id
-            done(products[id])
-        }
-    }
-
     @Test
     fun `an empty cart is restored from the server without events, missing products skipped`() {
         val cart = store()
@@ -278,19 +224,5 @@ class CartStoreTest {
         assertEquals("99\u00A0990\u00A0₽", oldPriceText(69990.0, 99990.0, "", "₽"))
         assertNull(oldPriceText(69990.0, 69990.0, "69 990 ₽", "₽"))
         assertNull(oldPriceText(69990.0, null, null, "₽"))
-    }
-
-    @Test
-    fun `a recommender card is added from the product info, or from its own texts when that fails`() {
-        val cart = store()
-        val server = FakeServer(null, mapOf("a" to product("a", 69990.0, oldPrice = 99990.0), "gone" to null))
-        var added = 0
-        cart.addFrom(server, "a", fallback = { product("a", 1.0) }) { added++ }
-        assertEquals(69990.0 to 99990.0, cart.lines.single().product.price to cart.lines.single().product.oldPrice)
-        cart.addFrom(server, "gone", fallback = { product("gone", 15990.0) }) { added++ }
-        assertEquals(listOf("a", "gone"), cart.lines.map { it.id })
-        assertEquals(15990.0, cart.lines.last().product.price, 0.0)
-        assertEquals("the callback comes once the line is in the cart", 2, added)
-        assertEquals(listOf("addToCart a 1 69990.0", "addToCart gone 1 15990.0"), events.sent)
     }
 }

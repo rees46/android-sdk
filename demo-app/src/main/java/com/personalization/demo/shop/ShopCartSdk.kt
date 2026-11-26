@@ -7,6 +7,8 @@ import com.personalization.api.OnApiCallbackListener
 import com.personalization.api.models.purchase.PurchaseItemRequest
 import com.personalization.api.models.purchase.PurchaseTrackingRequest
 import com.personalization.api.models.tracking.TrackingItem
+import com.personalization.api.models.tracking.TrackingSource
+import com.personalization.api.models.tracking.TrackingSourceType
 import com.personalization.api.responses.product.Product
 import com.personalization.ui.components.PersonalizationProduct
 import org.json.JSONObject
@@ -30,8 +32,13 @@ internal class PrefsStorage(context: Context, shopId: String) : ShopStorage {
  */
 internal class SdkShopEvents(private val sdk: SDK) : ShopEvents {
 
-    override fun addToCart(id: String, quantity: Int, price: Double) {
-        sdk.tracking.addToCart(TrackingItem(id = id, quantity = quantity, price = price), listener = logged("addToCart($id)"))
+    override fun addToCart(id: String, quantity: Int, price: Double, source: CartSource?) {
+        sdk.tracking.addToCart(
+            TrackingItem(id = id, quantity = quantity, price = price),
+            // The source of the tap that started the add, not whichever block was tapped since.
+            source = source?.let { TrackingSource(TrackingSourceType.DYNAMIC, it.blockCode) },
+            listener = logged("addToCart($id)")
+        )
     }
 
     override fun syncCart(lines: List<CartLine>) {
@@ -105,7 +112,7 @@ internal class SdkCartServer(private val sdk: SDK) : CartServer {
             itemId = id,
             onSuccess = { product -> onMain { done(product.toCartProduct()) } },
             onError = { code, message ->
-                Log.w(TAG, "cart restore: getProductInfo($id) failed: $code $message")
+                Log.w(TAG, "getProductInfo($id) failed: $code $message")
                 onMain { done(null) }
             }
         )
@@ -131,22 +138,24 @@ internal fun Product.toCartProduct(): CartProduct {
 }
 
 /**
- * The cart's snapshot of a kit product (the recommender block hands over these): its prices are text, so
- * the numbers are read out of them ([parsePrice]); a price without a number counts as 0.
+ * The cart's snapshot of a kit product (the recommender block hands over these) when its product info does
+ * not come: the card's texts as shown, the numbers read out of them ([parsePrice]). `null` — the price text
+ * has no number, or there is no id: such a product is not added.
  */
-internal fun PersonalizationProduct.toCartProduct(): CartProduct {
+internal fun PersonalizationProduct.toCartProduct(): CartProduct? {
     val priceText = price.toString()
-    val parsed = parsePrice(priceText)
+    val parsed = parsePrice(priceText) ?: return null
+    if (id.isEmpty()) return null
     val oldText = oldPrice?.toString()?.takeIf { it.isNotEmpty() }
-    val old = parsePrice(oldText)?.first?.takeIf { it > (parsed?.first ?: 0.0) }
+    val old = parsePrice(oldText)?.first?.takeIf { it > parsed.first }
     return CartProduct(
         id = id,
         name = name.toString(),
         imageUrl = imageUrl,
-        price = parsed?.first ?: 0.0,
+        price = parsed.first,
         priceText = priceText,
         oldPrice = old,
         oldPriceText = if (old != null) oldText else null,
-        currency = parsed?.second
+        currency = parsed.second
     )
 }
