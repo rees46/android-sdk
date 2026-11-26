@@ -22,16 +22,16 @@ import com.personalization.R
  * с картинкой шириной 120 и ценой с кнопкой внизу справа. Пропорция картинки —
  * [imageAspect]: на странице ProductCard (88:69) карточка нарисована с 4:3, 1:1 и 3:4,
  * и её высота идёт за картинкой.
- * У трёх типов разная типографика названия, цены и старой цены, поэтому она задана
- * в таблице. Старая цена карусели — 16/24 по страницам ProductCard и Product Carousel;
- * мастер-компонент Product там же даёт 14/20 — расхождение в макете, взяты страницы.
+ * У трёх типов разная типографика названия и цены, поэтому она задана в таблице; старая цена
+ * у всех 14/20 Text/Hint, зачёркнута. Радиус картинки тоже свой: у карусели Button LG, у плитки
+ * Button MD, у списка Button SM.
  *
  * Собрана из готовых блоков: [PersonalizationProductImage], [PersonalizationRating],
  * [PersonalizationBadge] (скидка, вид danger), [PersonalizationButton], [PersonalizationHeartBadge].
  * Изображение хост грузит сам в `image.imageView`.
  *
  * Сердце «в избранном» есть только с [onFavoriteChange]: в правом верхнем углу картинки, отступ 4.
- * Скидка у колонок стоит там же и с сердцем уходит в левый нижний угол картинки, как в макете.
+ * Скидка у колонок — в левом нижнем углу картинки, отступ 4, с сердцем и без; у списка — рядом с ценой.
  */
 class PersonalizationProductCard @JvmOverloads constructor(
     context: Context,
@@ -52,7 +52,7 @@ class PersonalizationProductCard @JvmOverloads constructor(
         CAROUSEL(
             R.dimen.personalization_font_size_base, R.dimen.personalization_line_height_base, 0f,
             R.dimen.personalization_font_size_xl, R.dimen.personalization_line_height_xl,
-            R.dimen.personalization_font_size_base, R.dimen.personalization_line_height_base, 0f
+            R.dimen.personalization_font_size_sm, R.dimen.personalization_line_height_sm, 0.05f
         ),
         GRID(
             R.dimen.personalization_font_size_base, R.dimen.personalization_line_height_base, 0f,
@@ -63,7 +63,15 @@ class PersonalizationProductCard @JvmOverloads constructor(
             R.dimen.personalization_font_size_sm, R.dimen.personalization_line_height_sm, 0.05f,
             R.dimen.personalization_font_size_base, R.dimen.personalization_line_height_base,
             R.dimen.personalization_font_size_sm, R.dimen.personalization_line_height_sm, 0.05f
-        )
+        );
+
+        /** Радиус картинки: Button LG, MD и SM. */
+        internal val imageRadiusRes: Int
+            get() = when (this) {
+                CAROUSEL -> R.dimen.personalization_radius_button_lg
+                GRID -> R.dimen.personalization_radius_button_md
+                LIST -> R.dimen.personalization_radius_button_sm
+            }
     }
 
     /** Изображение: хост грузит картинку в `image.imageView`. */
@@ -169,7 +177,6 @@ class PersonalizationProductCard @JvmOverloads constructor(
             field = value
             heart.onChange = value
             heart.isVisible = value != null
-            placeImageBadge()
         }
 
     /**
@@ -235,8 +242,12 @@ class PersonalizationProductCard @JvmOverloads constructor(
         isClickable = false
 
         imageFrame.addView(image, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
-        imageFrame.addView(imageBadge, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END))
         val heartInset = resources.getDimensionPixelSize(R.dimen.personalization_spacing_sm)
+        imageFrame.addView(
+            imageBadge,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START)
+                .apply { bottomMargin = heartInset; marginStart = heartInset }
+        )
         heart.isVisible = false
         imageFrame.addView(
             heart,
@@ -251,6 +262,7 @@ class PersonalizationProductCard @JvmOverloads constructor(
         detachAll()
         removeAllViews()
         listColumn = null
+        image.kitClip(type.imageRadiusRes)
         applyTypography()
         applyBadgeVisibility()
         if (type == Type.LIST) buildList() else buildColumn()
@@ -280,30 +292,10 @@ class PersonalizationProductCard @JvmOverloads constructor(
         priceBadge.isVisible = has && type == Type.LIST
     }
 
-    /** Скидка на картинке: в правом верхнем углу, а с сердцем, которое стоит там, — в левом нижнем, отступ 4. */
-    private fun placeImageBadge() {
-        val heartShown = onFavoriteChange != null
-        val inset = resources.getDimensionPixelSize(
-            if (heartShown || type == Type.GRID) R.dimen.personalization_spacing_sm else R.dimen.personalization_spacing_md
-        )
-        val params = imageBadge.layoutParams as FrameLayout.LayoutParams
-        params.gravity = if (heartShown) Gravity.BOTTOM or Gravity.START else Gravity.TOP or Gravity.END
-        params.setMargins(0, 0, 0, 0)
-        if (heartShown) {
-            params.bottomMargin = inset
-            params.marginStart = inset
-        } else {
-            params.topMargin = inset
-            params.marginEnd = inset
-        }
-        imageBadge.layoutParams = params
-    }
-
     /** Carousel и Grid: картинка, название, рейтинг, цена, кнопка — колонкой с шагом 8. */
     private fun buildColumn() {
         orientation = VERTICAL
         val gap = resources.getDimensionPixelSize(R.dimen.personalization_spacing_md)
-        placeImageBadge()
 
         val imageWidth = if (type == Type.CAROUSEL) dpToPx(CAROUSEL_WIDTH_DP) else LayoutParams.MATCH_PARENT
         addView(imageFrame, LayoutParams(imageWidth, LayoutParams.WRAP_CONTENT))
@@ -319,7 +311,7 @@ class PersonalizationProductCard @JvmOverloads constructor(
 
     /**
      * List: картинка шириной 120 слева, справа колонка — название с рейтингом сверху,
-     * цена с кнопкой снизу (не влезают в строку — кнопка под ценой). Высота строки — большее из картинки и текста, как на iOS:
+     * цена с кнопкой снизу, не ближе 4 (не влезают в строку — кнопка под ценой). Высота строки — большее из картинки и текста, как на iOS:
      * колонка тянется до картинки (цена с кнопкой уходят вниз), а низкая картинка 4:3
      * её не сжимает — картинка тогда стоит сверху.
      */
@@ -365,7 +357,9 @@ class PersonalizationProductCard @JvmOverloads constructor(
             orientation = VERTICAL
             minimumHeight = image.heightFor(side)
             addView(top, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, 1f))
-            addView(bottom, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            addView(bottom, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = resources.getDimensionPixelSize(R.dimen.personalization_spacing_sm)
+            })
         }
         listColumn = column
         addView(column, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = gap })

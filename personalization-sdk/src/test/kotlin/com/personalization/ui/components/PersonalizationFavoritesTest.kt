@@ -33,21 +33,18 @@ class PersonalizationFavoritesTest {
 
     @Test
     fun `no heart without a callback, and the discount stays in its corner`() {
-        val insets = mapOf(
-            PersonalizationProductCard.Type.CAROUSEL to 8, PersonalizationProductCard.Type.GRID to 4
-        )
         PersonalizationProductCard.Type.values().forEach { type ->
             val card = card(type).apply { isFavorite = true }.measured(width(type))
             assertEquals(type.name, View.GONE, heart(card).visibility)
-            val inset = insets[type] ?: return@forEach
+            if (type == PersonalizationProductCard.Type.LIST) return@forEach
             val badge = imageBadge(card)
             val frame = badge.parent as View
-            assertEquals(type.name, listOf(inset, frame.width - inset), listOf(badge.top, badge.right))
+            assertEquals(type.name, listOf(4, frame.height - 4), listOf(badge.left, badge.bottom))
         }
     }
 
     @Test
-    fun `a heart of 24 in the top right corner of the image in every type, the discount under the image's left`() {
+    fun `a heart of 24 in the top right corner of the image in every type, the discount at the bottom left with it too`() {
         PersonalizationProductCard.Type.values().forEach { type ->
             val card = card(type).apply { onFavoriteChange = {} }.measured(width(type))
             val heart = heart(card)
@@ -60,7 +57,7 @@ class PersonalizationFavoritesTest {
             card.onFavoriteChange = null
             card.measured(width(type))
             assertEquals(type.name, View.GONE, heart.visibility)
-            assertTrue(badge.top <= 8 && badge.right >= frame.width - 8)
+            assertEquals(type.name, listOf(4, frame.height - 4), listOf(badge.left, badge.bottom))
         }
     }
 

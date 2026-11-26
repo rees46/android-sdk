@@ -141,11 +141,13 @@ class PersonalizationTextHeightTest {
     }
 
     @Test
-    fun `the old price stands on the line of the price`() {
-        val card = card(PersonalizationProductCard.Type.GRID, rating = false).measured(161)
-        val (price, old) = listOf("Price", "Old price").map { text -> card.descendants<TextView>().single { it.text.toString() == text } }
-        assertEquals(price.top + price.baseline, old.top + old.baseline)
-        assertTrue(old.left > price.right)
+    fun `the old price stands on the line of the price, 8 after it`() {
+        mapOf(PersonalizationProductCard.Type.CAROUSEL to 220, PersonalizationProductCard.Type.GRID to 161).forEach { (type, width) ->
+            val card = card(type, rating = false).measured(width)
+            val (price, old) = listOf("Price", "Old price").map { text -> card.descendants<TextView>().single { it.text.toString() == text } }
+            assertEquals(type.name, price.top + price.baseline, old.top + old.baseline)
+            assertEquals(type.name, 8, old.left - price.right)
+        }
     }
 
     @Test

@@ -1,9 +1,13 @@
 package com.personalization.ui.components
 
 import android.content.Context
+import android.graphics.Outline
+import android.graphics.Paint
 import android.view.View
 import android.view.ViewGroup
+import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
+import com.personalization.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -76,6 +80,51 @@ class PersonalizationProductCardTest {
         assertTrue(bottomRowOf(card).isWrapped)
         assertEquals(1, badgeOf(card).maxLines)
         assertTrue(topIn(card, buttonOf(card)) > topIn(card, badgeOf(card)))
+    }
+
+    @Test
+    fun `the image is rounded by the type — 12, 10 and 8 — and clipped`() {
+        mapOf(
+            PersonalizationProductCard.Type.CAROUSEL to 12f,
+            PersonalizationProductCard.Type.GRID to 10f,
+            PersonalizationProductCard.Type.LIST to 8f
+        ).forEach { (type, radius) ->
+            val card = PersonalizationProductCard(context).apply { this.type = type; name = "Product"; price = "Price" }
+            card.measured(if (type == PersonalizationProductCard.Type.LIST) 391 else 220)
+            val image = imageOf(card)
+            val outline = Outline().also { image.outlineProvider.getOutline(image, it) }
+            assertEquals(type.name, radius * context.resources.displayMetrics.density, outline.radius, 0.01f)
+            assertTrue(type.name, image.clipToOutline)
+        }
+    }
+
+    @Test
+    fun `prices of the three types — the old one is 14 over 20 in every type`() {
+        mapOf(
+            PersonalizationProductCard.Type.CAROUSEL to (20 to 32),
+            PersonalizationProductCard.Type.GRID to (18 to 28),
+            PersonalizationProductCard.Type.LIST to (16 to 24)
+        ).forEach { (type, price) ->
+            val card = PersonalizationProductCard(context).apply {
+                this.type = type
+                name = "Product"
+                this.price = "Price"
+                oldPrice = "Old price"
+            }
+            val texts = all(card).filterIsInstance<TextView>()
+            texts.single { it.text.toString() == "Price" }.assertText(price.first, price.second, R.color.personalization_text_primary)
+            val old = texts.single { it.text.toString() == "Old price" }
+            old.assertText(14, 20, R.color.personalization_text_hint)
+            assertTrue(type.name, old.paintFlags and Paint.STRIKE_THRU_TEXT_FLAG != 0)
+        }
+    }
+
+    @Test
+    fun `the price of a list card stays 4 under the rating when the text is tall`() {
+        val card = listCard(PersonalizationProductImage.Aspect.LANDSCAPE, full = true)
+        layOut(card, width = 391)
+        val rating = all(card).filterIsInstance<PersonalizationRating>().single()
+        assertEquals(4, topIn(card, bottomRowOf(card)) - bottomIn(card, rating))
     }
 
     private fun listCard(aspect: PersonalizationProductImage.Aspect, full: Boolean) =
