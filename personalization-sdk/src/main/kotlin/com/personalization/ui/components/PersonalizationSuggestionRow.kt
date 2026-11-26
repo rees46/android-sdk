@@ -21,7 +21,7 @@ import com.personalization.R
  * Строка подсказки поиска: товар или категория.
  *
  * Источник: Figma Mobile SDK UI Kit, секция Card — Product (151:4003) и Category
- * (151:4011), у обоих варианты Image и Text. Строка с картинкой 40x40 и двумя
+ * (151:4011), у обоих варианты Image и Text. Строка с картинкой 40x40 (радиус Button LG) и двумя
  * строками текста (у товара цена, у категории родительская категория), либо одна
  * строка текста. У категории справа шеврон. Шаг между картинкой и текстом 10 —
  * значения нет в шкале отступов, взято из макета как есть.
@@ -89,6 +89,7 @@ class PersonalizationSuggestionRow @JvmOverloads constructor(
         imageView.scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
         imageView.setBackgroundColor(PersonalizationTheme.color(context, R.color.personalization_neutral_50))
         imageView.isVisible = false
+        imageView.kitClip(R.dimen.personalization_radius_button_lg)
         addView(imageView, LayoutParams(dpToPx(IMAGE_DP), dpToPx(IMAGE_DP)))
 
         column.orientation = VERTICAL
