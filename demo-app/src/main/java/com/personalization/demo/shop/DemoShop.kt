@@ -11,6 +11,7 @@ import com.personalization.Product
 import com.personalization.SDK
 import com.personalization.demo.openGameLink
 import com.personalization.ui.PersonalizationTheme
+import com.personalization.ui.components.PersonalizationProduct
 import com.personalization.ui.components.PersonalizationToast
 import com.personalization.ui.widgets.PersonalizationSearchResultsScreen
 
@@ -45,6 +46,7 @@ internal class DemoShop(
 
     private val storage = PrefsStorage(context, shopId)
     private val events = SdkShopEvents(sdk)
+    private val server = SdkCartServer(sdk)
 
     /** The demo's cart: lines of product snapshots, kept between launches. */
     val cart = CartStore(storage, events, log = { Log.w(TAG, it) })
@@ -54,7 +56,7 @@ internal class DemoShop(
 
     init {
         // Once per launch, an empty cart takes the customer's cart from the server.
-        if (restoredShops.add(shopId)) cart.restore(SdkCartServer(sdk))
+        if (restoredShops.add(shopId)) cart.restore(server)
     }
 
     /** Code of the shop screen on top, for popups v3. */
@@ -110,6 +112,17 @@ internal class DemoShop(
     fun addToCart(anchor: View, product: CartProduct) {
         cart.add(product)
         PersonalizationToast.show(anchor, "Added to cart")
+    }
+
+    /**
+     * "Add to cart" of a kit recommender card, whose prices are text: the product info first, for the
+     * numbers, the currency, the name and the picture; the card's own texts when it does not come. The
+     * toast shows once the line is in the cart.
+     */
+    fun addToCart(anchor: View, card: PersonalizationProduct) {
+        cart.addFrom(server, card.id, fallback = { card.toCartProduct() }) {
+            if (anchor.isAttachedToWindow) PersonalizationToast.show(anchor, "Added to cart")
+        }
     }
 
     private fun screen(route: ShopRoute, restored: Boolean): ShopScreen = when (route) {

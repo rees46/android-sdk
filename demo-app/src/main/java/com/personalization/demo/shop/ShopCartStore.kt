@@ -125,6 +125,18 @@ internal class CartStore(
         }
     }
 
+    /**
+     * "Add to cart" from a card that has text prices only (the kit's recommender block): the product info
+     * of [id] first, and [fallback] — the card's own texts — when it does not come. [done] hears it once
+     * the line is in the cart.
+     */
+    fun addFrom(server: CartServer, id: String, fallback: () -> CartProduct, done: () -> Unit = {}) {
+        server.product(id) { product ->
+            add(product ?: fallback())
+            done()
+        }
+    }
+
     /** The quantity field of a row; at least 1. */
     fun setQuantity(id: String, quantity: Int) {
         val value = quantity.coerceAtLeast(1)

@@ -129,7 +129,7 @@ internal class ShopHome(private val shop: DemoShop) : ShopScreen {
         code = SHOP_BLOCK_CODE
         actionText = ADD_TO_CART_TEXT
         onProductClick = { product -> shop.open(ShopRoute.Product(product.id)) }
-        onProductAction = { product -> shop.addToCart(this, product.toCartProduct()) }
+        onProductAction = { product -> shop.addToCart(this, product) }
     }
 
     /**

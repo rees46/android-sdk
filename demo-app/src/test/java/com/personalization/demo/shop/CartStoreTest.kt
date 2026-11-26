@@ -279,4 +279,18 @@ class CartStoreTest {
         assertNull(oldPriceText(69990.0, 69990.0, "69 990 ₽", "₽"))
         assertNull(oldPriceText(69990.0, null, null, "₽"))
     }
+
+    @Test
+    fun `a recommender card is added from the product info, or from its own texts when that fails`() {
+        val cart = store()
+        val server = FakeServer(null, mapOf("a" to product("a", 69990.0, oldPrice = 99990.0), "gone" to null))
+        var added = 0
+        cart.addFrom(server, "a", fallback = { product("a", 1.0) }) { added++ }
+        assertEquals(69990.0 to 99990.0, cart.lines.single().product.price to cart.lines.single().product.oldPrice)
+        cart.addFrom(server, "gone", fallback = { product("gone", 15990.0) }) { added++ }
+        assertEquals(listOf("a", "gone"), cart.lines.map { it.id })
+        assertEquals(15990.0, cart.lines.last().product.price, 0.0)
+        assertEquals("the callback comes once the line is in the cart", 2, added)
+        assertEquals(listOf("addToCart a 1 69990.0", "addToCart gone 1 15990.0"), events.sent)
+    }
 }
