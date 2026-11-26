@@ -37,7 +37,7 @@ import com.personalization.ui.components.PersonalizationReviewPhotoViewer
 import com.personalization.ui.components.PersonalizationReviewPhotos
 import com.personalization.ui.components.PersonalizationReviewSection
 import com.personalization.ui.components.PersonalizationReviewedProduct
-import com.personalization.ui.components.PersonalizationTitle
+import com.personalization.ui.components.PersonalizationSearchResultsTitle
 import com.personalization.ui.components.PersonalizationUserReview
 
 /** Exhibits of the cards, the product gallery and the reviews, and of the states the older components got with them. */
@@ -288,14 +288,24 @@ internal fun ButtonSizeExhibits() {
 
 @Composable
 internal fun CategoryTitleExhibit() {
-    Exhibit("Title — a category with the arrow to subcategories") { ctx ->
-        PersonalizationTitle(ctx).apply {
-            text = "Subcategory"
-            setLeading(ctx.button(null, PersonalizationButton.Size.MD, PersonalizationButton.ButtonView.GHOST).apply {
-                iconStart = SdkR.drawable.personalization_ic_arrow_left
-            })
-            onSubcategories = {}
-        }
+    Exhibit("Title — a category: the arrow to subcategories; showed N products; tags") { ctx ->
+        ctx.column(
+            PersonalizationSearchResultsTitle(ctx).apply {
+                text = "Subcategory"
+                onSubcategories = {}
+            },
+            PersonalizationSearchResultsTitle(ctx).apply {
+                text = "Subcategory"
+                onSubcategories = {}
+                setResults("showed", 0, "products")
+            },
+            PersonalizationSearchResultsTitle(ctx).apply {
+                text = "Subcategory"
+                onSubcategories = {}
+                setResults("showed", 0, "products")
+                setFilters(listOf("42-43", "Black", "50-500 USD").map { PersonalizationSearchResultsTitle.Filter(it) {} })
+            }
+        )
     }
 }
 

@@ -207,7 +207,7 @@ private fun ComponentsShowcase() {
                 },
                 PersonalizationTitle(ctx).apply {
                     text = "Sneakers"
-                    setLeading(ctx.button(null, PersonalizationButton.Size.SM, PersonalizationButton.ButtonView.GHOST).apply { iconStart = SdkR.drawable.personalization_ic_arrow_left })
+                    setLeading(ctx.button(null, PersonalizationButton.Size.MD, PersonalizationButton.ButtonView.GHOST).apply { iconStart = SdkR.drawable.personalization_ic_angle_large_left })
                 }
             )
         }
@@ -218,7 +218,7 @@ private fun ComponentsShowcase() {
                 PersonalizationLink(ctx).apply { text = "Clear" }
             )
         }
-        Exhibit("Search Results Title") { ctx -> ctx.searchResultsTitle() }
+        Exhibit("Search Results Title — found N products, tags") { ctx -> ctx.searchResultsTitle() }
         Exhibit("Accordion — collapsed with count, expanded") { ctx ->
             ctx.column(
                 PersonalizationAccordion(ctx).apply { text = "Brand"; count = 12 },
@@ -674,7 +674,7 @@ private fun Context.icon(res: Int): ImageView = AppCompatImageView(this).apply {
 private fun Context.searchResultsTitle(count: Int = 128): PersonalizationSearchResultsTitle =
     PersonalizationSearchResultsTitle(this).apply {
         text = "Sneakers"
-        setResults("Found", count, "products")
+        setResults("found", count, "products")
         setFilters(listOf(
             PersonalizationSearchResultsTitle.Filter("Nike") {},
             PersonalizationSearchResultsTitle.Filter("Size 42") {}
@@ -790,13 +790,13 @@ private fun Context.filters(): PersonalizationFilters =
  */
 private fun Context.catalog(): PersonalizationCatalog {
     val catalog = PersonalizationCatalog(this)
-    val header = PersonalizationTitle(this).apply {
+    val header = PersonalizationSearchResultsTitle(this).apply {
         text = "Sneakers"
-        setTrailing(buttonGroup(PersonalizationButtonGroup.Size.MD).apply {
-            onSelected = { index ->
-                catalog.view = if (index == 0) PersonalizationProductsGrid.View.GRID else PersonalizationProductsGrid.View.LIST
-            }
-        })
+        onSubcategories = {}
+        setResults("showed", DemoProducts.total, "products")
+        onViewChanged = { index ->
+            catalog.view = if (index == 0) PersonalizationProductsGrid.View.GRID else PersonalizationProductsGrid.View.LIST
+        }
     }
     var shown = DemoProducts.all.take(4)
     fun render() {
