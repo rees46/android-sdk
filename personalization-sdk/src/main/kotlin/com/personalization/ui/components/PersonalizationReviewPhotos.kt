@@ -147,6 +147,7 @@ class PersonalizationReviewPhotos @JvmOverloads constructor(
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
             kitClip(R.dimen.personalization_radius_button_sm)
             foreground = border()
+            image.kitClip(R.dimen.personalization_radius_button_sm)
             addView(image, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         }
 
