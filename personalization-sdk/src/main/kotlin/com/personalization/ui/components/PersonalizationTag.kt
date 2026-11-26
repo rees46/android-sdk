@@ -17,7 +17,8 @@ import com.personalization.R
  * Тег дизайн-системы.
  *
  * Источник: Figma Mobile SDK UI Kit, секция Tag (243:10993).
- * В макете только размер MD, поэтому размера в API нет.
+ * В макете только размер MD, поэтому размера в API нет. Крестик бледнее текста: у основного
+ * тега Text/Light Hint, у второстепенного Text/Hint.
  */
 class PersonalizationTag @JvmOverloads constructor(
     context: Context,
@@ -81,9 +82,13 @@ class PersonalizationTag @JvmOverloads constructor(
             else R.color.personalization_text_primary
         )
         label.setTextColor(textColor)
+        val crossColor = PersonalizationTheme.color(context,
+            if (isPrimary) R.color.personalization_text_light_hint
+            else R.color.personalization_text_hint
+        )
         ImageViewCompat.setImageTintList(
             removeIcon,
-            android.content.res.ColorStateList.valueOf(textColor)
+            android.content.res.ColorStateList.valueOf(crossColor)
         )
 
         background = GradientDrawable().apply {
