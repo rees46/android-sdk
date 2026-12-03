@@ -261,37 +261,37 @@
     {
       "name": "agentDialog: сессии и сообщения выбранной; товар без id пропускается",
       "call": {"namespace": "search", "method": "agentDialog", "args": {}},
-      "response": {"status": 200, "body": {"sessions": [{"id": 12, "title": "Флешка на 1 ТБ", "updated_at": "2026-11-01T12:00:00Z"}, {"id": 9, "title": "Наушники", "updated_at": "2026-10-30T08:15:00Z"}], "session": {"id": 12, "title": "Флешка на 1 ТБ", "updated_at": "2026-11-01T12:00:00Z", "messages": [{"id": 1, "role": "user", "content": "нужна флешка на 1тб", "products": [], "created_at": "2026-11-01T11:59:40Z"}, {"id": 2, "role": "assistant", "content": "Нашёл три флешки на 1 ТБ с USB 3.2...", "created_at": "2026-11-01T12:00:00Z", "products": [{"id": "123", "name": "Флешка Example 1 ТБ", "price": 1990.0, "oldprice": 2490.0, "price_formatted": "1 990 ₽", "oldprice_formatted": "2 490 ₽", "picture": "https://example.com/images/123.jpg", "url": "https://example.com/p/123?recommended_by=agent_search&recommended_code=12", "reason": "Объём 1 ТБ, USB 3.2"}, {"name": "Без id", "price": 100.0}]}]}}},
+      "response": {"status": 200, "body": {"status": "success", "payload": {"sessions": [{"id": 12, "title": "Флешка на 1 ТБ", "updated_at": "2026-11-01T12:00:00Z"}, {"id": 9, "title": "Наушники", "updated_at": "2026-10-30T08:15:00Z"}], "session": {"id": 12, "title": "Флешка на 1 ТБ", "updated_at": "2026-11-01T12:00:00Z", "messages": [{"id": 1, "role": "user", "content": "нужна флешка на 1тб", "products": [], "created_at": "2026-11-01T11:59:40Z"}, {"id": 2, "role": "assistant", "content": "Нашёл три флешки на 1 ТБ с USB 3.2...", "created_at": "2026-11-01T12:00:00Z", "products": [{"id": "123", "name": "Флешка Example 1 ТБ", "price": 1990.0, "oldprice": 2490.0, "price_formatted": "1 990 ₽", "oldprice_formatted": "2 490 ₽", "picture": "https://example.com/images/123.jpg", "url": "https://example.com/p/123?recommended_by=agent_search&recommended_code=12", "reason": "Объём 1 ТБ, USB 3.2"}, {"name": "Без id", "price": 100.0}]}]}}}},
       "expect": {"result": {"sessions": [{"id": 12, "title": "Флешка на 1 ТБ", "updatedAt": "2026-11-01T12:00:00Z", "messages": []}, {"id": 9, "title": "Наушники", "updatedAt": "2026-10-30T08:15:00Z", "messages": []}], "session": {"id": 12, "title": "Флешка на 1 ТБ", "updatedAt": "2026-11-01T12:00:00Z", "messages": [{"id": 1, "role": "user", "content": "нужна флешка на 1тб", "createdAt": "2026-11-01T11:59:40Z", "products": []}, {"id": 2, "role": "assistant", "content": "Нашёл три флешки на 1 ТБ с USB 3.2...", "createdAt": "2026-11-01T12:00:00Z", "products": [{"id": "123", "name": "Флешка Example 1 ТБ", "price": 1990, "oldPrice": 2490, "priceFormatted": "1 990 ₽", "oldPriceFormatted": "2 490 ₽", "picture": "https://example.com/images/123.jpg", "url": "https://example.com/p/123?recommended_by=agent_search&recommended_code=12", "reason": "Объём 1 ТБ, USB 3.2"}]}]}}}
     },
     {
       "name": "agentDialog: сессий ещё нет",
       "call": {"namespace": "search", "method": "agentDialog", "args": {}},
-      "response": {"status": 200, "body": {"sessions": [], "session": null}},
+      "response": {"status": 200, "body": {"status": "success", "payload": {"sessions": [], "session": null}}},
       "expect": {"result": {"sessions": []}}
     },
     {
       "name": "agent: ответ агента; старая цена 0.0 — пусто",
       "call": {"namespace": "search", "method": "agent", "args": {"message": "а есть подешевле?", "sessionId": 12}},
-      "response": {"status": 200, "body": {"session": {"id": 12, "title": "Флешка на 1 ТБ", "updated_at": "2026-11-01T12:01:10Z"}, "message": {"id": 4, "role": "assistant", "content": "Вот варианты дешевле 1 500 ₽...", "created_at": "2026-11-01T12:01:10Z", "products": [{"id": "456", "name": "Флешка Example Lite 1 ТБ", "price": 1390.0, "oldprice": 0.0, "price_formatted": "1 390 ₽", "oldprice_formatted": null, "picture": null, "url": null, "reason": ""}]}}},
+      "response": {"status": 200, "body": {"status": "success", "payload": {"session": {"id": 12, "title": "Флешка на 1 ТБ", "updated_at": "2026-11-01T12:01:10Z"}, "message": {"id": 4, "role": "assistant", "content": "Вот варианты дешевле 1 500 ₽...", "created_at": "2026-11-01T12:01:10Z", "products": [{"id": "456", "name": "Флешка Example Lite 1 ТБ", "price": 1390.0, "oldprice": 0.0, "price_formatted": "1 390 ₽", "oldprice_formatted": null, "picture": null, "url": null, "reason": ""}]}}}},
       "expect": {"result": {"session": {"id": 12, "title": "Флешка на 1 ТБ", "updatedAt": "2026-11-01T12:01:10Z", "messages": []}, "message": {"id": 4, "role": "assistant", "content": "Вот варианты дешевле 1 500 ₽...", "createdAt": "2026-11-01T12:01:10Z", "products": [{"id": "456", "name": "Флешка Example Lite 1 ТБ", "price": 1390, "priceFormatted": "1 390 ₽", "reason": ""}]}}}
     },
     {
       "name": "agent: незнакомая роль читается как есть — открытый набор",
       "call": {"namespace": "search", "method": "agent", "args": {"message": "привет"}},
-      "response": {"status": 200, "body": {"session": {"id": 13}, "message": {"id": 1, "role": "system", "content": "Агент обновлён"}}},
+      "response": {"status": 200, "body": {"status": "success", "payload": {"session": {"id": 13}, "message": {"id": 1, "role": "system", "content": "Агент обновлён"}}}},
       "expect": {"result": {"session": {"id": 13, "messages": []}, "message": {"id": 1, "role": "system", "content": "Агент обновлён", "products": []}}}
     },
     {
       "name": "agent: id сессии и сообщения больше 2^31",
       "call": {"namespace": "search", "method": "agent", "args": {"message": "ещё", "sessionId": 3000000012}},
-      "response": {"status": 200, "body": {"session": {"id": 3000000012, "title": "Флешка"}, "message": {"id": 3000000099, "role": "assistant", "content": "Вот ещё", "products": []}}},
+      "response": {"status": 200, "body": {"status": "success", "payload": {"session": {"id": 3000000012, "title": "Флешка"}, "message": {"id": 3000000099, "role": "assistant", "content": "Вот ещё", "products": []}}}},
       "expect": {"result": {"session": {"id": 3000000012, "title": "Флешка", "messages": []}, "message": {"id": 3000000099, "role": "assistant", "content": "Вот ещё", "products": []}}}
     },
     {
       "name": "agent: ответ без message",
       "call": {"namespace": "search", "method": "agent", "args": {"message": "привет"}},
-      "response": {"status": 200, "body": {"session": {"id": 13}}},
+      "response": {"status": 200, "body": {"status": "success", "payload": {"session": {"id": 13}}}},
       "expect": {"error": {"type": "decoding"}}
     },
     {
@@ -301,9 +301,21 @@
       "expect": {"error": {"type": "decoding"}}
     },
     {
+      "name": "agentDialog: ответ без payload",
+      "call": {"namespace": "search", "method": "agentDialog", "args": {}},
+      "response": {"status": 200, "body": {"sessions": [], "session": null}},
+      "expect": {"error": {"type": "decoding"}}
+    },
+    {
+      "name": "agent: ответ без payload",
+      "call": {"namespace": "search", "method": "agent", "args": {"message": "привет"}},
+      "response": {"status": 200, "body": {"session": {"id": 13}, "message": {"id": 1, "role": "assistant", "content": "Привет"}}},
+      "expect": {"error": {"type": "decoding"}}
+    },
+    {
       "name": "agent: 400 — нет did",
       "call": {"namespace": "search", "method": "agent", "args": {"message": "привет"}},
-      "response": {"status": 400, "body": {"error": "did is required"}},
+      "response": {"status": 400, "body": {"status": "fail", "message": "did is required"}},
       "expect": {"error": {"type": "http", "code": 400}}
     },
     {
@@ -327,43 +339,43 @@
     {
       "name": "agentDialog: 404 — сессия не найдена или чужая",
       "call": {"namespace": "search", "method": "agentDialog", "args": {"sessionId": 99}},
-      "response": {"status": 404, "body": {"error": "Session not found"}},
+      "response": {"status": 404, "body": {"status": "fail", "message": "session not found"}},
       "expect": {"error": {"type": "http", "code": 404}}
     },
     {
       "name": "agent: 422 — сообщение длиннее 500 символов по счёту сервера",
       "call": {"namespace": "search", "method": "agent", "args": {"message": "привет"}},
-      "response": {"status": 422, "body": {"error": "Message is too long"}},
+      "response": {"status": 422, "body": {"status": "fail", "message": "message is too long"}},
       "expect": {"error": {"type": "http", "code": 422}}
     },
     {
       "name": "agent: 429 — превышен лимит",
       "call": {"namespace": "search", "method": "agent", "args": {"message": "привет"}},
-      "response": {"status": 429, "body": {"error": "Too many requests"}},
+      "response": {"status": 429, "body": {"status": "fail", "message": "Too many requests"}},
       "expect": {"error": {"type": "http", "code": 429}}
     },
     {
       "name": "agentDialog: 503 — агент недоступен, показать blank",
       "call": {"namespace": "search", "method": "agentDialog", "args": {}},
-      "response": {"status": 503, "body": {"error": "Agent is unavailable"}},
+      "response": {"status": 503, "body": {"status": "fail", "message": "agent is unavailable"}},
       "expect": {"error": {"type": "http", "code": 503}}
     },
     {
       "name": "agent: 503 — агент не ответил",
       "call": {"namespace": "search", "method": "agent", "args": {"message": "привет"}},
-      "response": {"status": 503, "body": {"error": "Agent is unavailable"}},
+      "response": {"status": 503, "body": {"status": "fail", "message": "agent is unavailable"}},
       "expect": {"error": {"type": "http", "code": 503}}
     },
     {
       "name": "agent: 503 — посетитель в контрольной группе поиска, показать blank",
       "call": {"namespace": "search", "method": "agent", "args": {"message": "привет"}},
-      "response": {"status": 503, "body": {"error": "agent is unavailable"}},
+      "response": {"status": 503, "body": {"status": "fail", "message": "agent is unavailable"}},
       "expect": {"error": {"type": "http", "code": 503}}
     },
     {
       "name": "agentDialog: 503 — посетитель в контрольной группе поиска, показать blank",
       "call": {"namespace": "search", "method": "agentDialog", "args": {"sessionId": 3000000012}},
-      "response": {"status": 503, "body": {"error": "agent is unavailable"}},
+      "response": {"status": 503, "body": {"status": "fail", "message": "agent is unavailable"}},
       "expect": {"error": {"type": "http", "code": 503}}
     },
     {

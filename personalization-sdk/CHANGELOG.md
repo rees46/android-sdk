@@ -11,6 +11,7 @@
 
 ### Behaviour changes
 
+* The search agent (`search.agentDialog`, `search.agent`) reads the server's common API v3 answer, `{"status": "success", "payload": {…}}`; an answer without `payload` is `decoding`. The SDK needs the server of the same release.
 * Popups are shown automatically in the `FragmentActivity` on screen, including in apps that never called `initializeFragmentManager` — there they used not to appear at all. Set `enableAutoPopupPresentation = false` to keep them off.
 * `SearchInstantResponse.queries` is `List<Query>` instead of `List<Any>`; code that cast its items to `Map` should read the `Query` fields instead.
 
