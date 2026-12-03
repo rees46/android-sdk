@@ -114,8 +114,8 @@ class SearchApiFixturesTest {
         }
         val search = SearchApiImpl(NamespaceCalls(core = { core }, dispatchers = { CoreDispatchers.DEFAULT }, shopId = { "agent-shop" }))
         try {
-            app.enqueue(MockResponse().setBody("""{"sessions":[]}"""))
-            app.enqueue(MockResponse().setBody("""{"session":{"id":1},"message":{"id":2}}"""))
+            app.enqueue(MockResponse().setBody("""{"status":"success","payload":{"sessions":[]}}"""))
+            app.enqueue(MockResponse().setBody("""{"status":"success","payload":{"session":{"id":1},"message":{"id":2}}}"""))
             api.enqueue(MockResponse().setBody("{}"))
 
             assertTrue(fixtures.outcome { search.agentDialog() } is SdkResult.Success)
@@ -142,8 +142,8 @@ class SearchApiFixturesTest {
         try {
             val search = SearchApiImpl(slow.calls)
             val late = { body: String -> MockResponse().setBody(body).setHeadersDelay(1, TimeUnit.SECONDS) }
-            slow.server.enqueue(late("""{"sessions":[]}"""))
-            slow.server.enqueue(late("""{"session":{"id":1},"message":{"id":2,"role":"assistant"}}"""))
+            slow.server.enqueue(late("""{"status":"success","payload":{"sessions":[]}}"""))
+            slow.server.enqueue(late("""{"status":"success","payload":{"session":{"id":1},"message":{"id":2,"role":"assistant"}}}"""))
 
             assertEquals(SdkResult.Failure(SdkError.Timeout), slow.outcome { search.agentDialog() })
             assertTrue(slow.outcome { search.agent("hi") } is SdkResult.Success)
@@ -154,10 +154,10 @@ class SearchApiFixturesTest {
 
     @Test
     fun `a message without its id is kept with a null id, in the answer and in the dialog, and is never decoding`() {
-        fixtures.server.enqueue(MockResponse().setBody("""{"session":{"id":13},"message":{"role":"assistant","content":"Hi"}}"""))
+        fixtures.server.enqueue(MockResponse().setBody("""{"status":"success","payload":{"session":{"id":13},"message":{"role":"assistant","content":"Hi"}}}"""))
         fixtures.server.enqueue(
             MockResponse().setBody(
-                """{"sessions":[],"session":{"id":13,"messages":[{"role":"user","content":"hi"},{"id":2,"role":"assistant","content":"Hello"}]}}""",
+                """{"status":"success","payload":{"sessions":[],"session":{"id":13,"messages":[{"role":"user","content":"hi"},{"id":2,"role":"assistant","content":"Hello"}]}}}""",
             ),
         )
 
@@ -190,7 +190,7 @@ class SearchApiFixturesTest {
     fun `a product without a reason has an empty one, and a null reason is empty too`() {
         fixtures.server.enqueue(
             MockResponse().setBody(
-                """{"session":{"id":1},"message":{"id":2,"products":[{"id":"37","name":"A"},{"id":"38","reason":null},{"id":"39","reason":"Fits"}]}}""",
+                """{"status":"success","payload":{"session":{"id":1},"message":{"id":2,"products":[{"id":"37","name":"A"},{"id":"38","reason":null},{"id":"39","reason":"Fits"}]}}}""",
             ),
         )
 
@@ -202,8 +202,8 @@ class SearchApiFixturesTest {
 
     @Test
     fun `an answer without its message object, or with a session without its id, is still decoding`() {
-        fixtures.server.enqueue(MockResponse().setBody("""{"session":{"id":1}}"""))
-        fixtures.server.enqueue(MockResponse().setBody("""{"session":{"title":"x"},"message":{"id":2}}"""))
+        fixtures.server.enqueue(MockResponse().setBody("""{"status":"success","payload":{"session":{"id":1}}}"""))
+        fixtures.server.enqueue(MockResponse().setBody("""{"status":"success","payload":{"session":{"title":"x"},"message":{"id":2}}}"""))
 
         assertEquals(SdkResult.Failure(SdkError.Decoding), fixtures.outcome { search.agent("hi") })
         assertEquals(SdkResult.Failure(SdkError.Decoding), fixtures.outcome { search.agent("hi") })
