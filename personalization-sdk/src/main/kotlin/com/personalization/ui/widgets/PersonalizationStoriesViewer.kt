@@ -33,7 +33,6 @@ import com.bumptech.glide.request.RequestListener
 import com.bumptech.glide.request.target.CustomViewTarget
 import com.bumptech.glide.request.target.Target
 import com.bumptech.glide.request.transition.Transition
-import com.personalization.InternalPersonalizationV3Api
 import com.personalization.OnClickListener
 import com.personalization.SDK
 import com.personalization.LogLevel
@@ -59,7 +58,6 @@ import java.lang.ref.WeakReference
  *
  * Модели — те же, что у старого `StoriesView`: V2 его не трогает.
  */
-@OptIn(InternalPersonalizationV3Api::class)
 class PersonalizationStoriesViewer(
     context: Context,
     stories: List<Story>,
@@ -98,7 +96,7 @@ class PersonalizationStoriesViewer(
     var soundOnLabel: CharSequence
     var soundOffLabel: CharSequence
 
-    // --- v3: за своим шлюзом ([InternalPersonalizationV3Api]) и скрыто от Java ----------------
+    // --- API v3 ------------------------------------------------------------------------------
 
     /**
      * Хост API v3, с которого пришли сторис: события идут туда же. `null` — старый `track/stories`.
@@ -108,9 +106,6 @@ class PersonalizationStoriesViewer(
     internal var apiV3Domain: String? = PersonalizationStories.v3Domain()
 
     /** Ссылка слайда → то, что уходит в окно «Поделиться»; `null` — как есть. Событие `share` то же. */
-    @InternalPersonalizationV3Api
-    @get:JvmSynthetic
-    @set:JvmSynthetic
     var shareUrlTransform: ((String) -> String)? = null
 
     /** Слайд стартовой сторис в обход «первого непросмотренного» — для ссылки «Поделиться». */
@@ -122,31 +117,16 @@ class PersonalizationStoriesViewer(
      * API v3. Карточка — поверх середины слайда; пока её трогают, пишут в поле или ждут ответа,
      * слайд стоит.
      */
-    @InternalPersonalizationV3Api
-    @get:JvmSynthetic
-    @set:JvmSynthetic
     var pollsTransport: StoriesPollsTransport? = null
 
     /** Кнопка «Поделиться» и заголовок системного окна. */
-    @InternalPersonalizationV3Api
-    @get:JvmSynthetic
-    @set:JvmSynthetic
     var shareLabel: CharSequence
 
     /** Тексты карточки опроса: «ответить заново», ошибка отправки, кнопка без `submit_label`. */
-    @InternalPersonalizationV3Api
-    @get:JvmSynthetic
-    @set:JvmSynthetic
     var pollReanswerText: CharSequence
 
-    @InternalPersonalizationV3Api
-    @get:JvmSynthetic
-    @set:JvmSynthetic
     var pollErrorText: CharSequence
 
-    @InternalPersonalizationV3Api
-    @get:JvmSynthetic
-    @set:JvmSynthetic
     var pollSubmitText: CharSequence
 
     init {

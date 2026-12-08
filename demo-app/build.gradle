@@ -82,9 +82,6 @@ android {
 
     kotlinOptions {
         jvmTarget = '17'
-        // Демо подключает v3 — попапы нового конструктора и сторис на API v3 — напрямую, пока он
-        // не стал публичным API.
-        freeCompilerArgs += ['-opt-in=com.personalization.InternalPersonalizationV3Api']
     }
 
     buildFeatures {

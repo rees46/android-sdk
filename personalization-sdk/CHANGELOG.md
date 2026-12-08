@@ -4,6 +4,7 @@
 
 ### Features
 
+* Stories on API v3, links to stories and popups v3 are public API, no opt-in: `PersonalizationStories.enableApiV3()` (or `apiV3Domain`, `app.rees46.ru` by default, the shop's own dashboard host as an option) turns on the v3 feed with block rules, events and polls; `PersonalizationStories.handleLink(context, url): Boolean` opens a link `?r46_stories=…&r46_story=…[&r46_slide=…]`, also on a cold start. `show()` of a v3 feed with nothing to show reports `onError`. `InternalPersonalizationV3Api` is deprecated and requires nothing.
 * In-app popups find the activity on screen themselves, so `initializeFragmentManager` is no longer needed. `SDK.popupPresentationListener` (`PopupPresentationListener.shouldPresentPopup(sdk, popup)`) lets the host pick the activity for a popup, or return `null` to hold it back or draw it itself — a popup drawn by the host is reported with `sdk.tracking.popupShown(popup.id)`. `SDK.enableAutoPopupPresentation` / `Rees46Config.enableAutoPopupPresentation` turns automatic presentation off.
 * Search responses carry more of what the server sends: `Product.oldPrice`, `oldPriceFormatted`, `discount`, `discountFormatted`, `isNew`; `SearchBlankResponse.lastQueries`; `SearchFullResponse.filters` and `industrialFilters`; instant search `queries` as typed `Query` items.
 * Purchase tracking: optional `isGiftPackage` on `PurchaseTrackingRequest` — sent as `gift_package` only when `true`, the way `tax_free` is.

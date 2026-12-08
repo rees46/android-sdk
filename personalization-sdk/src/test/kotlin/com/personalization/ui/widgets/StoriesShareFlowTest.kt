@@ -155,6 +155,59 @@ class StoriesShareFlowTest {
     }
 
     @Test
+    fun `show of an empty v3 feed or one with nothing to show reports the error and opens nothing`() {
+        for (feed in listOf(
+            """{"status":"success","payload":{"id":1,"settings":{},"stories":[]}}""",
+            """{"status":"success","payload":{"id":1,"stories":[{"id":60,"name":"Text","slides":[
+                {"id":600,"type":"","elements":[{"type":"text_block","text_input":"Hi"}]}]}]}}"""
+        )) {
+            answer = { StoriesApiV3.Response(200, feed) }
+            var errors = 0
+            var closed = 0
+            PersonalizationStories.show(
+                context = activity, code = "main", sdk = sdk, imageLoader = { _, _ -> },
+                onError = { _, _ -> errors++ }, onClose = { closed++ }
+            )
+            idle()
+            assertEquals(1, errors)
+            assertEquals(0, closed)
+            assertTrue(ShadowDialog.getShownDialogs().none { it.isShowing })
+        }
+        assertTrue(events().isEmpty())
+    }
+
+    @Test
+    fun `onboarding - once its slide is viewed the block rule empties the feed, and show opens nothing again`() {
+        // The block shows the campaign while "Viewed slide of stories" is "No": the server answers by the views it got.
+        val viewed = mutableSetOf<String>()
+        StoriesApiV3.http = StoriesApiV3.Http { method, url, body ->
+            requests += Triple(method, url, body)
+            if (method == "POST") {
+                JSONObject(body!!).takeIf { it.getString("event") == "view" }?.let { viewed += it.getString("slide_id") }
+                StoriesApiV3.Response(200, """{"status":"success"}""")
+            } else if ("37" in viewed) {
+                StoriesApiV3.Response(200, """{"status":"success","payload":{"id":1,"stories":[]}}""")
+            } else {
+                StoriesApiV3.Response(200, CAMPAIGN)
+            }
+        }
+        var errors = 0
+        PersonalizationStories.show(context = activity, code = "main", sdk = sdk, imageLoader = { _, _ -> }, onError = { _, _ -> errors++ })
+        idle()
+        val viewer = ShadowDialog.getLatestDialog() as PersonalizationStoriesViewer
+        assertTrue(viewer.isShowing)
+        // The view of the last slide is sent when the slide is shown, before the viewer is closed.
+        assertEquals(setOf("37"), viewed)
+        viewer.dismiss()
+        idle()
+
+        PersonalizationStories.show(context = activity, code = "main", sdk = sdk, imageLoader = { _, _ -> }, onError = { _, _ -> errors++ })
+        idle()
+        assertEquals(1, errors)
+        assertTrue(ShadowDialog.getShownDialogs().none { it.isShowing })
+    }
+
+    @Test
     fun `on api v3 back on the first slide of the first story closes the viewer, as the web SDK`() {
         val viewer = PersonalizationStoriesViewer(activity, StoriesApiV3.parse(PRODUCTS)).apply {
             code = "main"

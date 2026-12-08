@@ -3,7 +3,6 @@ package com.personalization.popups
 import android.app.Activity
 import android.os.Handler
 import android.os.Looper
-import com.personalization.InternalPersonalizationV3Api
 import com.personalization.LogLevel
 import com.personalization.SDK
 import com.personalization.logs.LogCodes
@@ -21,10 +20,7 @@ import com.personalization.ui.widgets.MainThread
  * ([ignoreInitFlag]). Хост сообщает об открытых экранах ([screenOpened]) кодами, которые
  * маркетолог пишет в `target_screens`; остальное движок делает сам: список, триггеры,
  * частоту, очередь, промокод, показ и события.
- *
- * За шлюзом v3 ([InternalPersonalizationV3Api]): API не публичный и может поменяться.
  */
-@InternalPersonalizationV3Api
 class PopupsV3 internal constructor(private val sdk: SDK) {
 
     /** Включить движок. Без этого попапы v3 не запрашиваются и не показываются. */

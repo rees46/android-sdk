@@ -30,7 +30,6 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.FragmentActivity
-import com.personalization.InternalPersonalizationV3Api
 import com.personalization.R
 import com.personalization.LogLevel
 import com.personalization.logs.LogCodes
@@ -143,7 +142,6 @@ internal object PopupV3Slots {
  * с затемнением или блокировкой фона — своим окном ([PopupV3Dialog]); баннер без них —
  * вью поверх окна активити, касания вне него уходят в приложение.
  */
-@OptIn(InternalPersonalizationV3Api::class)
 internal class PopupV3Presenter(private val sdk: SDK, private val popups: PopupsV3) : PopupsV3Presenter {
 
     override fun canOpen(popup: PopupV3): String? = PopupV3Slots.reason(popup)
@@ -158,7 +156,6 @@ internal class PopupV3Presenter(private val sdk: SDK, private val popups: Popups
  * закрывается, попап снимается без события и встаёт на следующую активити с тем же
  * состоянием элементов.
  */
-@OptIn(InternalPersonalizationV3Api::class)
 internal class PopupV3Session(
     private val sdk: SDK,
     private val popups: PopupsV3,
@@ -697,7 +694,6 @@ internal class PopupV3FrameView(
  * Действия элементов на устройстве: события попапа, ссылки (сначала обработчик хоста),
  * буфер, подписка и сегмент, профиль, отзыв опроса через API v3 опросов, клик по товару.
  */
-@OptIn(InternalPersonalizationV3Api::class)
 internal class PopupV3ActionHandler(
     private val sdk: SDK,
     private val popupId: Int,

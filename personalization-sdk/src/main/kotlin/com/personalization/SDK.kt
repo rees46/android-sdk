@@ -154,7 +154,7 @@ private const val GAID_KEY = "google_advertising_id"
  * and the namespaces, such as [cart] — may clash with members of the same name in such a subclass: a
  * subclass that declares one of them needs to rename its own.
  */
-@OptIn(InternalPersonalizationV3Api::class, BridgeApi::class)
+@OptIn(BridgeApi::class)
 open class SDK {
 
     internal lateinit var context: Context
@@ -609,11 +609,8 @@ open class SDK {
 
     /**
      * Popups v3 — native rendering of the new popup builder's documents. Asleep until the host turns
-     * them on (`popups.enabled`) and `/init` reports `popups_v3`; see [PopupsV3]. Behind the v3 gate
-     * ([InternalPersonalizationV3Api]) and hidden from Java.
+     * them on (`popups.enabled`) and `/init` reports `popups_v3`; see [PopupsV3].
      */
-    @InternalPersonalizationV3Api
-    @get:JvmSynthetic
     val popups: PopupsV3
         get() = popupsV3 ?: synchronized(this) { popupsV3 ?: PopupsV3(this).also { popupsV3 = it } }
 

@@ -6,7 +6,6 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import com.personalization.Cancellable
-import com.personalization.InternalPersonalizationV3Api
 import com.personalization.R
 import com.personalization.Rees46
 import com.personalization.SDK
@@ -28,7 +27,6 @@ import com.personalization.ui.components.PersonalizationStoriesBar
  * неоднозначный магазин или 15 с без ответа прячут виджет и зовут [onError].
  * Управление из кода — [open], [openStory], [pause], [resume]; без ленты — [show].
  */
-@OptIn(InternalPersonalizationV3Api::class)
 class PersonalizationStories @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
@@ -63,7 +61,7 @@ class PersonalizationStories @JvmOverloads constructor(
     var soundOnLabel: CharSequence
     var soundOffLabel: CharSequence
 
-    // --- v3: за своим шлюзом ([InternalPersonalizationV3Api]) и скрыто от Java ----------------
+    // --- API v3 ------------------------------------------------------------------------------
 
     /**
      * Хост API v3 этого виджета, без схемы (`app.rees46.ru`): блок, события и «Поделиться» —
@@ -72,49 +70,28 @@ class PersonalizationStories @JvmOverloads constructor(
      * «Поделиться» открывает [handleLink]. На v3 рисуются и опросы слайдов: ответы уходят на тот
      * же хост, а [pollsTransport] их подменяет.
      */
-    @InternalPersonalizationV3Api
-    @get:JvmSynthetic
-    @set:JvmSynthetic
     var apiV3Domain: String? = null
 
     /**
      * Ссылка слайда → то, что уходит в окно «Поделиться» (например, своя схема приложения).
      * `null` — ссылка как есть. Событие `share` не меняется.
      */
-    @InternalPersonalizationV3Api
-    @get:JvmSynthetic
-    @set:JvmSynthetic
     var shareUrlTransform: ((String) -> String)? = null
 
     /**
      * Куда уходят ответы на опросы слайдов. `null` — HTTP на хост API v3 блока (без него опросов
      * нет). Свой — для тестов и офлайн-демо; на старом API опросов нет и с ним.
      */
-    @InternalPersonalizationV3Api
-    @get:JvmSynthetic
-    @set:JvmSynthetic
     var pollsTransport: StoriesPollsTransport? = null
 
     /** Кнопка «Поделиться» и заголовок системного окна. */
-    @InternalPersonalizationV3Api
-    @get:JvmSynthetic
-    @set:JvmSynthetic
     var shareLabel: CharSequence
 
     /** Тексты карточки опроса: «ответить заново», ошибка отправки, кнопка без `submit_label`. */
-    @InternalPersonalizationV3Api
-    @get:JvmSynthetic
-    @set:JvmSynthetic
     var pollReanswerText: CharSequence
 
-    @InternalPersonalizationV3Api
-    @get:JvmSynthetic
-    @set:JvmSynthetic
     var pollErrorText: CharSequence
 
-    @InternalPersonalizationV3Api
-    @get:JvmSynthetic
-    @set:JvmSynthetic
     var pollSubmitText: CharSequence
 
     /** Загруженные сторис — в порядке сервера, без пустых. */
@@ -323,18 +300,28 @@ class PersonalizationStories @JvmOverloads constructor(
         /** Сколько ждать блок, прежде чем сдаться и спрятать виджет. */
         internal const val LOAD_TIMEOUT_MS = 15_000L
 
+        /** Хост ЛК, на котором живёт API v3 сторис, если у магазина нет своего домена ЛК. */
+        const val DEFAULT_API_V3_DOMAIN = "app.rees46.ru"
+
         /**
-         * Хост API v3 по умолчанию, без схемы, как `Rees46Config.apiDomain`, например
-         * `app.rees46.ru`: для виджетов, [show] и [handleLink] без своего `apiV3Domain`. Задан —
-         * их запросы (лента, кампания по ссылке, события) идут на `https://{apiV3Domain}`, а у
-         * слайдов со ссылкой появляется «Поделиться». `null` — старые `stories/{code}` и
-         * `track/stories`. Задавать до показа сторис.
+         * Лента сторис API v3 для всех виджетов, [show] и [handleLink] без своего `apiV3Domain` —
+         * хост ЛК без схемы, как `Rees46Config.apiDomain`, например [DEFAULT_API_V3_DOMAIN]. Задан —
+         * их запросы (лента, кампания по ссылке, события) идут на `https://{apiV3Domain}`: работают
+         * правила блока, опросы слайдов, «Поделиться» и ссылки на сторис. `null` (по умолчанию) —
+         * старые `stories/{code}` и `track/stories`. Задавать до показа сторис; проще — [enableApiV3].
          */
-        @InternalPersonalizationV3Api
-        @get:JvmSynthetic
-        @set:JvmSynthetic
         @Volatile
         var apiV3Domain: String? = null
+
+        /**
+         * Включить ленту сторис API v3 (аналог `api_version: 3` веб-SDK): [domain] — хост ЛК без схемы,
+         * по умолчанию [DEFAULT_API_V3_DOMAIN]; свой домен ЛК — опцией. То же, что задать [apiV3Domain].
+         */
+        @JvmStatic
+        @JvmOverloads
+        fun enableApiV3(domain: String = DEFAULT_API_V3_DOMAIN) {
+            apiV3Domain = domain
+        }
 
         /** Хост v3 экземпляра, без него — глобальный; пустой — нет. */
         internal fun v3Domain(own: String? = null): String? =
@@ -410,11 +397,10 @@ class PersonalizationStories @JvmOverloads constructor(
         )
 
         /**
-         * [show] на API v3 (за шлюзом v3): [apiV3Domain] — как у виджета, `null` — глобальный;
+         * [show] на API v3: [apiV3Domain] — как у виджета, `null` — глобальный;
          * [shareLabel], [shareUrlTransform], тексты опросов и [pollsTransport] — как у виджета.
          */
-        @InternalPersonalizationV3Api
-        @JvmSynthetic
+        @JvmStatic
         fun show(
             context: Context,
             code: String,
@@ -466,10 +452,12 @@ class PersonalizationStories @JvmOverloads constructor(
          * `start_position` ответа), закрыв другой открытый просмотр V2, и отправить `shared_open`
          * с этим слайдом. Ошибка, 404, пусто, таймаут — [onError], ничего
          * не показано. Та же ссылка, пока грузится или её просмотр открыт, — игнорируется.
-         * За шлюзом v3.
+         *
+         * Звать из `onCreate` (холодный старт по App Link) и `onNewIntent` активности со ссылкой
+         * `intent.dataString`: показ дождётся инициализации SDK.
          */
-        @InternalPersonalizationV3Api
-        @JvmSynthetic
+        @JvmStatic
+        @JvmOverloads
         fun handleLink(
             context: Context,
             url: String,
@@ -598,7 +586,9 @@ class PersonalizationStories @JvmOverloads constructor(
         handler.postDelayed(giveUp, LOAD_TIMEOUT_MS)
         pendingOpen = open@{
             handler.removeCallbacks(giveUp)
-            if (stories.isEmpty()) {
+            // На API v3 и лента, где ни у одной кампании нет слайда для показа, — пустая: просмотр бы
+            // открылся и тут же закрылся. Кампания по ссылке показывается и такой: ей нужен `shared_open`.
+            if (stories.isEmpty() || (storiesDomain != null && sharedLink == null && stories.none(StoriesMapping::hasShownV3))) {
                 onError?.invoke(StoriesLoader.ERROR_CODE, "PersonalizationStories.show: block $code is empty")
                 return@open
             }

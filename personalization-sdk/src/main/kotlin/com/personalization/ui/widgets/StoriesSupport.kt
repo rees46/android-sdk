@@ -223,6 +223,9 @@ internal object StoriesMapping {
     fun isShownV3(slide: Slide): Boolean =
         slide.type == TYPE_IMAGE || slide.type == TYPE_VIDEO || slide.getElements().any { it is ProductElement }
 
+    /** API v3: у кампании есть хотя бы один слайд для показа ([isShownV3]). */
+    fun hasShownV3(story: Story): Boolean = (0 until story.slidesCount).any { isShownV3(story.getSlide(it)) }
+
     /** API v3 (R2): цвет слайда — его `background_color` ([StoriesColor]); нет его или это не цвет — `null`. */
     fun ownColor(slide: Slide): Int? = StoriesColor.parse(slide.ownBackgroundColor)
 

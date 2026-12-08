@@ -1,6 +1,5 @@
 package com.personalization.ui.widgets
 
-import com.personalization.InternalPersonalizationV3Api
 import java.io.Serializable
 
 /**
@@ -18,10 +17,7 @@ import java.io.Serializable
  * слайда), строками.
  *
  * [callback] зовётся один раз, с любого потока: просмотр сам вернётся на главный.
- *
- * Опросы — часть v3: типы за шлюзом [InternalPersonalizationV3Api].
  */
-@InternalPersonalizationV3Api
 interface StoriesPollsTransport {
 
     /** `POST /api/v3/polls/mini_polls/{code}/answers`. */
@@ -32,7 +28,6 @@ interface StoriesPollsTransport {
 }
 
 /** Чем кончилась отправка ответа. */
-@InternalPersonalizationV3Api
 sealed class StoriesPollsResult {
 
     /**
@@ -54,7 +49,6 @@ sealed class StoriesPollsResult {
  * из ленты тоже ответ, но ячейку шкалы не выделяет. [comment] — ответ шкалы на вопрос своей полосы;
  * без него вопрос задаётся снова.
  */
-@InternalPersonalizationV3Api
 data class StoriesPollAnswer(
     val optionIds: List<Int>? = null,
     val text: String? = null,
@@ -73,7 +67,6 @@ data class StoriesPollAnswer(
 }
 
 /** Итоги мини-опроса: всего ответов и процент каждого варианта. */
-@InternalPersonalizationV3Api
 data class StoriesPollResults(val total: Int, val options: List<Option>) : Serializable {
 
     data class Option(val id: Int, val percent: Double) : Serializable
