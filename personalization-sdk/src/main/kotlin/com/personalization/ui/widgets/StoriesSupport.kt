@@ -506,7 +506,7 @@ internal class StoriesSeenStore internal constructor(private val preferences: Sh
  */
 internal object StoriesLoader {
 
-    fun load(sdk: SDK, code: String, domain: String?, onLoaded: (List<Story>) -> Unit, onFailed: (Int, String?) -> Unit) {
+    fun load(sdk: SDK, code: String, domain: String?, onLoaded: (StoriesFeed) -> Unit, onFailed: (Int, String?) -> Unit) {
         if (domain != null) {
             StoriesApiV3.feed(sdk, domain, code, onLoaded, onFailed)
             return
@@ -519,7 +519,7 @@ internal object StoriesLoader {
                     MainThread.run { onFailed(ERROR_CODE, "stories/$code: ${throwable.message}") }
                     return
                 }
-                MainThread.run { onLoaded(stories) }
+                MainThread.run { onLoaded(StoriesFeed(stories)) }
             }
 
             override fun onError(code: Int, msg: String?) {

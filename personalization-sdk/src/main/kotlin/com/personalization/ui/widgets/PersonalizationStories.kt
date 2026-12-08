@@ -10,6 +10,7 @@ import com.personalization.R
 import com.personalization.Rees46
 import com.personalization.SDK
 import com.personalization.stories.models.Story
+import com.personalization.stories.models.StoryReaction
 import com.personalization.ui.components.PersonalizationStoriesBar
 
 /**
@@ -98,6 +99,10 @@ class PersonalizationStories @JvmOverloads constructor(
     var stories: List<Story> = emptyList()
         private set
 
+    /** Настройки темы блока из ленты API v3; у старой ленты — умолчания. */
+    internal var feedSettings: StoriesFeedSettings = StoriesFeedSettings.DEFAULT
+        private set
+
     private var sdk: SDK? = null
     private var instanceHandle: Cancellable? = null
     private var viewer: PersonalizationStoriesViewer? = null
@@ -162,10 +167,11 @@ class PersonalizationStories @JvmOverloads constructor(
         startGiveUp()
         val shared = sharedLink
         val domain = shared?.domain ?: v3Domain(apiV3Domain)
-        val onLoaded = { loaded: List<Story> ->
+        val onLoaded = { feed: StoriesFeed ->
             if (seq == requestSeq) {
                 removeCallbacks(giveUp)
-                stories = loaded
+                stories = feed.stories
+                feedSettings = feed.settings
                 storiesDomain = domain
                 render()
                 pendingOpen?.also { pendingOpen = null }?.invoke()
@@ -212,6 +218,28 @@ class PersonalizationStories @JvmOverloads constructor(
     /** То же по id строкой — как его отдают другие платформы (F12). Не число — ничего. */
     fun openStory(storyId: String) {
         storyId.trim().toIntOrNull()?.let { openStory(it) }
+    }
+
+    /**
+     * Реакция посетителя на кампанию [storyId] (API v3): [StoryReaction.LIKE], [StoryReaction.DISLIKE] или
+     * `null` — снять. Меняет [Story.reaction] и отправляет `like`, `dislike` или `unlike` со слайдом на экране
+     * (просмотр закрыт — со слайда, с которого кампания откроется). На старом API событие слышат только
+     * слушатели событий SDK. `false` — такой кампании в ленте нет.
+     */
+    fun setReaction(storyId: Int, reaction: StoryReaction?): Boolean {
+        val story = stories.firstOrNull { it.id == storyId } ?: return false
+        if (viewer?.setReaction(storyId, reaction) != true) StoriesActions.react(sdk, storiesDomain, code, story, reaction)
+        return true
+    }
+
+    /**
+     * Кампания [storyId] в избранном посетителя или нет (API v3): меняет [Story.isFavorite] и отправляет
+     * `favorite` или `unfavorite`, как [setReaction]. `false` — такой кампании в ленте нет.
+     */
+    fun setFavorite(storyId: Int, favorite: Boolean): Boolean {
+        val story = stories.firstOrNull { it.id == storyId } ?: return false
+        if (viewer?.setFavorite(storyId, favorite) != true) StoriesActions.favorite(sdk, storiesDomain, code, story, favorite)
+        return true
     }
 
     /** Пауза открытого просмотра (B8); без просмотра — ничего. */
@@ -292,6 +320,9 @@ class PersonalizationStories @JvmOverloads constructor(
             viewer.shareUrlTransform = shareUrlTransform
             viewer.onClickListener = this@PersonalizationStories.onClickListener
             viewer.apiV3Domain = storiesDomain
+            viewer.feedSettings = feedSettings
+            // Кампания по ссылке «Поделиться» открывается с `shared_open`, без `preview_click`.
+            viewer.trackOpen = sharedLink == null
             viewer.pollsTransport = pollsTransport.takeIf { storiesDomain != null }
             viewer.applyTexts(texts())
         }
@@ -608,9 +639,7 @@ class PersonalizationStories @JvmOverloads constructor(
             viewer.startSlide = slide
             OpenStoriesViewers.dismissAll()
             viewer.show()
-            val slideId = story.getSlide(slide).id
-            StoriesSdkEvents.emit(shared.link.code, "shared_open", story.id, slideId)
-            sdk?.let { StoriesApiV3.track(it, shared.domain, shared.link.code, "shared_open", story.id, slideId) }
+            StoriesActions.track(sdk, shared.domain, shared.link.code, "shared_open", story.id, story.getSlide(slide).id)
         }
         val previousError = onError
         onError = { code, message ->

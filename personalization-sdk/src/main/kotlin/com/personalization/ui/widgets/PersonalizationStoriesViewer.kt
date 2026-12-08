@@ -39,6 +39,7 @@ import com.personalization.LogLevel
 import com.personalization.logs.LogCodes
 import com.personalization.logs.SdkLogs
 import com.personalization.stories.models.Story
+import com.personalization.stories.models.StoryReaction
 import com.personalization.ui.widgets.StoriesViewerState.Pause
 import java.lang.ref.WeakReference
 
@@ -111,6 +112,15 @@ class PersonalizationStoriesViewer(
     /** Слайд стартовой сторис в обход «первого непросмотренного» — для ссылки «Поделиться». */
     internal var startSlide: Int? = null
 
+    /** Настройки темы блока из ленты API v3. */
+    internal var feedSettings: StoriesFeedSettings = StoriesFeedSettings.DEFAULT
+
+    /**
+     * Открытие кампании — `preview_click` с первым показанным слайдом (тап по ленте, `open`, `show`).
+     * Кампания по ссылке «Поделиться» его не шлёт: у неё `shared_open`.
+     */
+    internal var trackOpen: Boolean = true
+
     /**
      * Куда уходят ответы на опросы слайда (элементы `poll`). `null` — HTTP на хост API v3 сторис;
      * без него опросы не рисуются. Свой — для тестов и офлайн-демо: с ним опросы рисуются и без
@@ -173,6 +183,23 @@ class PersonalizationStoriesViewer(
     private var dismissDragging = false
     private var pagerDragging = false
 
+    /** Часы `view_time`; подменяются в тестах. */
+    internal var clock: () -> Long = android.os.SystemClock::uptimeMillis
+
+    /** API v3: время на слайде — `view_time`, когда с него ушли или приложение ушло в фон. */
+    private val viewTimer = StoryViewTimer({ clock() }) { timing, durationMs, progress ->
+        StoriesActions.track(
+            sdk, apiV3Domain, code, "view_time", timing.storyId, timing.slideId,
+            fields = mapOf("duration" to durationMs, "progress" to progress)
+        )
+    }
+
+    /** Ждёт `preview_click`: его шлёт первый показанный слайд кампании, открытой хостом или лентой. */
+    private var openPending = false
+
+    /** Хоть один слайд был показан: закрытие просмотра — `close`. */
+    private var slideShown = false
+
     /** Окно «Поделиться» запущено; [shareLeft] — фокус уже уходил к нему. */
     private var sharing = false
     private var shareLeft = false
@@ -196,8 +223,37 @@ class PersonalizationStoriesViewer(
             return true
         }
         if (state.sheetOpen) currentSlideView()?.closeSheet()
-        apply(state.jumpTo(index))
+        val move = state.jumpTo(index)
+        if (move != StoriesViewerState.Move.None) openPending = trackOpen
+        apply(move)
         return true
+    }
+
+    /**
+     * Реакция посетителя на кампанию [storyId]: [StoryReaction.LIKE], [StoryReaction.DISLIKE] или `null` —
+     * снять. Меняет [Story.reaction] и отправляет `like`, `dislike` или `unlike` (API v3) со слайдом на экране,
+     * а у другой кампании — со слайда, с которого она откроется. `false` — её нет в просмотре или он закрыт.
+     */
+    fun setReaction(storyId: Int, reaction: StoryReaction?): Boolean {
+        val index = openIndexOf(storyId) ?: return false
+        StoriesActions.react(sdk, apiV3Domain, code, stories[index], reaction, slideIdOf(index))
+        return true
+    }
+
+    /** Кампания [storyId] в избранном или нет: [Story.isFavorite] и `favorite` / `unfavorite`, как [setReaction]. */
+    fun setFavorite(storyId: Int, favorite: Boolean): Boolean {
+        val index = openIndexOf(storyId) ?: return false
+        StoriesActions.favorite(sdk, apiV3Domain, code, stories[index], favorite, slideIdOf(index))
+        return true
+    }
+
+    private fun openIndexOf(storyId: Int): Int? = if (dismissed) null else stories.indexOfFirst { it.id == storyId }.takeIf { it >= 0 }
+
+    /** Слайд кампании [index]: текущий у текущей, у остальных — стартовый. */
+    private fun slideIdOf(index: Int): String {
+        val story = stories[index]
+        val slide = if (created) slideFor(index) else story.startPosition
+        return story.getSlide(slide.coerceIn(0, story.slidesCount - 1)).id
     }
 
     private fun setHostPaused(paused: Boolean) {
@@ -234,7 +290,8 @@ class PersonalizationStoriesViewer(
         if (v3) sound = StoriesSound.v3(hostContext, soundShopKey())
         // API v3, как веб-SDK: сторис открывается с `start_position` ленты, своих отметок увиденного нет (R8).
         val seen = if (v3) NoSeenSlides else StoriesSeenStore.forSdk(hostContext, sdk, shopId)
-        state = StoriesViewerState(stories.map(::shape), seen, startIndex, startSlide, feedPositions = v3)
+        state = StoriesViewerState(stories.map(::shape), seen, startIndex, startSlide, feedPositions = v3, onComplete = ::onStoryComplete)
+        openPending = trackOpen
         state.setPaused(Pause.HOST, hostPaused)
         created = true
         OpenStoriesViewers.add(this)
@@ -332,8 +389,16 @@ class PersonalizationStoriesViewer(
 
     private val hostObserver = LifecycleEventObserver { _, event ->
         when (event) {
-            Lifecycle.Event.ON_START -> setBackground(stopped = false)
-            Lifecycle.Event.ON_STOP -> setBackground(stopped = true)
+            Lifecycle.Event.ON_START -> {
+                // Вернулись из фона: слайд считается заново.
+                if (hostStopped) viewTimer.resume()
+                setBackground(stopped = false)
+            }
+            Lifecycle.Event.ON_STOP -> {
+                // Ушли в фон: время слайда уходит сразу, не дожидаясь возврата.
+                if (!hostStopped) viewTimer.suspend()
+                setBackground(stopped = true)
+            }
             Lifecycle.Event.ON_DESTROY -> dismiss()
             else -> Unit
         }
@@ -389,6 +454,8 @@ class PersonalizationStoriesViewer(
 
     override fun dismiss() {
         if (created && !dismissed) {
+            viewTimer.stop()
+            if (slideShown) track("close")
             currentSlideView()?.hidePollKeyboard()
             syncFeed()
             dismissed = true
@@ -430,6 +497,7 @@ class PersonalizationStoriesViewer(
         override fun onPageSelected(position: Int) {
             if (!created || dismissed) return
             if (position != state.storyIndex) {
+                viewTimer.finish()
                 stopMedia()
                 state.selectStory(position)
                 pages[position]?.showSlide(state.slideIndex)
@@ -468,7 +536,15 @@ class PersonalizationStoriesViewer(
 
     /** Слайд стал текущим на остановившейся странице: трекинг, медиа, предзагрузка. */
     private fun onSlideStarted() {
+        // Время прошлого слайда уходит раньше показа нового, как в веб-SDK.
+        viewTimer.finish()
+        if (openPending) {
+            openPending = false
+            track("preview_click")
+        }
         track("view")
+        slideShown = true
+        startViewTime()
         preloadNext()
         // Страницы может ещё не быть: тогда медиа запустит привязка адаптера.
         val page = currentPage() ?: return
@@ -485,6 +561,7 @@ class PersonalizationStoriesViewer(
                 onSlideStarted()
             }
             is StoriesViewerState.Move.Story -> {
+                viewTimer.finish()
                 stopMedia()
                 pager.setCurrentItem(move.index, true)
             }
@@ -720,6 +797,21 @@ class PersonalizationStoriesViewer(
         sync()
     }
 
+    /** API v3: считать время текущего слайда; прогресс — его показа ([StoriesViewerState.progressOf]). */
+    private fun startViewTime() {
+        if (!v3) return
+        val story = stories.getOrNull(state.storyIndex) ?: return
+        if (state.slideIndex !in 0 until story.slidesCount) return
+        val seq = state.slideSeq
+        viewTimer.start(StoryViewTimer.Timing(story.id, story.getSlide(state.slideIndex).id) { state.progressOf(seq) })
+    }
+
+    /** Последний слайд сторис [index] закончился — `complete` с ним. */
+    private fun onStoryComplete(index: Int) {
+        val story = stories.getOrNull(index)?.takeIf { it.slidesCount > 0 } ?: return
+        StoriesActions.track(sdk, apiV3Domain, code, "complete", story.id, story.getSlide(story.slidesCount - 1).id)
+    }
+
     /** `click` для слушателей событий SDK: ссылка, по которой идёт переход, и товар. */
     private fun clickParams(url: String, product: com.personalization.Product? = null): Map<String, Any?> =
         mapOf("url" to url, "product_id" to product?.id)
@@ -733,17 +825,7 @@ class PersonalizationStoriesViewer(
         if (!created) return
         val story = stories.getOrNull(state.storyIndex) ?: return
         if (state.slideIndex !in 0 until story.slidesCount) return
-        val slide = story.getSlide(state.slideIndex)
-        StoriesSdkEvents.emit(code, event, story.id, slide.id, params)
-        val blockCode = code ?: return
-        val sdk = sdk ?: return
-        val domain = apiV3Domain
-        if (domain != null) {
-            if (story.id > 0 && slide.id.isNotEmpty()) StoriesApiV3.track(sdk, domain, blockCode, event, story.id, slide.id)
-            return
-        }
-        if (!StoriesMapping.isTrackable(story.id, slide.id)) return
-        runCatching { sdk.storiesManager.trackStory(event, blockCode, story.id, slide.id) }
+        StoriesActions.track(sdk, apiV3Domain, code, event, story.id, story.getSlide(state.slideIndex).id, params)
     }
 
     /** Картинка компонента: у GIF только первый кадр (G6). */

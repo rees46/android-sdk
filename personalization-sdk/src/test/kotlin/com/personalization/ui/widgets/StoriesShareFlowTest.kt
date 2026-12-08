@@ -117,6 +117,8 @@ class StoriesShareFlowTest {
     @Test
     fun `the listeners of SDK events hear shared_open, the slide view and share of the link, the legacy feed too`() {
         val heard = mutableListOf<com.personalization.SdkEvent>()
+        OpenStoriesViewers.dismissAll()
+        idle()
         com.personalization.Rees46.addEventListener(com.personalization.SdkEventSource.STORIES) { heard += it }
         try {
             assertTrue(handle(LINK))
@@ -137,8 +139,9 @@ class StoriesShareFlowTest {
                 show()
             }
             idle()
-            assertEquals("slide_view", heard.first().type)
-            assertEquals("legacy", heard.first().blockId)
+            // The legacy feed: the listeners hear the events only API v3 knows too, as the web SDK.
+            assertEquals(listOf("campaign_open", "slide_view"), heard.map { it.type })
+            assertTrue(heard.all { it.blockId == "legacy" })
         } finally {
             com.personalization.SdkEvents.clear()
         }
@@ -626,6 +629,149 @@ class StoriesShareFlowTest {
         assertTrue(StoriesSound.chosenMuted)
     }
 
+    // --- DEV-4921: open, complete, close, time on a slide, reactions ----------------------------------------
+
+    @Test
+    fun `a campaign opened from the feed sends preview_click, played to its end complete, then view_time and close`() {
+        val widget = widget(apiV3Domain = "app.rees46.ru")
+        widget.open(0)
+        idle()
+        val viewer = ShadowDialog.getLatestDialog() as PersonalizationStoriesViewer
+        assertEquals(listOf("preview_click:37", "view:37"), events(all = true))
+
+        tap(viewer, right = true)
+        assertFalse(viewer.isShowing)
+        assertEquals(listOf("preview_click:37", "view:37", "complete:37", "view_time:37", "close:37"), events(all = true))
+        val viewTime = JSONObject(requests.filter { it.first == "POST" }.map { it.third!! }.single { "view_time" in it })
+        assertTrue(viewTime.getLong("duration") in 0..3_600_000)
+        assertTrue(viewTime.getInt("progress") in 0..100)
+    }
+
+    @Test
+    fun `a link to a campaign sends shared_open and no preview_click`() {
+        assertTrue(handle(LINK))
+        ShadowDialog.getLatestDialog().dismiss()
+        idle()
+        assertEquals(listOf("shared_open:37", "view:37", "view_time:37", "close:37"), events(all = true))
+    }
+
+    @Test
+    fun `view_time has the time of the slide on screen and its progress, a swipe off is no complete`() {
+        var now = 10_000L
+        val stories = StoriesApiV3.parse(CAMPAIGN).also { it[0].startPosition = 0 }
+        val viewer = PersonalizationStoriesViewer(activity, stories).apply {
+            code = "main"
+            sdk = this@StoriesShareFlowTest.sdk
+            apiV3Domain = "app.rees46.ru"
+            imageLoader = { _, _ -> }
+            clock = { now }
+            pause()
+            show()
+        }
+        idle()
+        now += 1_500
+        tap(viewer, right = true)
+        now += 700
+        viewer.dismiss()
+        idle()
+
+        val timings = requests.filter { it.first == "POST" }.map { JSONObject(it.third!!) }.filter { it.getString("event") == "view_time" }
+        assertEquals(listOf("36" to 1500L, "37" to 700L), timings.map { it.getString("slide_id") to it.getLong("duration") })
+        // Paused by the host: nothing of the slides was shown.
+        assertEquals(listOf(0, 0), timings.map { it.getInt("progress") })
+        assertEquals(listOf("preview_click:36", "view:36", "view_time:36", "view:37", "view_time:37", "close:37"), events(all = true))
+    }
+
+    @Test
+    fun `the app going to the background sends view_time at once, the slide is timed again after the return`() {
+        var now = 0L
+        val controller = Robolectric.buildActivity(androidx.activity.ComponentActivity::class.java).setup()
+        val viewer = PersonalizationStoriesViewer(controller.get(), StoriesApiV3.parse(CAMPAIGN)).apply {
+            code = "main"
+            sdk = this@StoriesShareFlowTest.sdk
+            apiV3Domain = "app.rees46.ru"
+            imageLoader = { _, _ -> }
+            clock = { now }
+            pause()
+            show()
+        }
+        idle()
+        now += 2_000
+        controller.pause().stop()
+        idle()
+        assertEquals(listOf("preview_click:37", "view:37", "view_time:37"), events(all = true))
+        now += 60_000
+        controller.start().resume()
+        idle()
+        now += 300
+        viewer.dismiss()
+        idle()
+        val durations = requests.filter { it.first == "POST" }.map { JSONObject(it.third!!) }
+            .filter { it.getString("event") == "view_time" }.map { it.getLong("duration") }
+        assertEquals(listOf(2_000L, 300L), durations)
+    }
+
+    @Test
+    fun `on the legacy feed the new events go to the listeners only`() {
+        val heard = mutableListOf<String>()
+        OpenStoriesViewers.dismissAll()
+        idle()
+        com.personalization.Rees46.addEventListener(com.personalization.SdkEventSource.STORIES) { heard += it.type }
+        try {
+            val stories = StoriesApiV3.parse(CAMPAIGN)
+            val legacy = PersonalizationStoriesViewer(activity, stories).apply {
+                code = "main"
+                sdk = this@StoriesShareFlowTest.sdk
+                apiV3Domain = null
+                imageLoader = { _, _ -> }
+                pause()
+                show()
+            }
+            idle()
+            tap(legacy, right = true)
+            tap(legacy, right = true)
+            assertFalse(legacy.isShowing)
+            assertTrue(stories[0].isViewed.not())
+            legacy.setReaction(40, com.personalization.stories.models.StoryReaction.LIKE)
+
+            assertEquals(listOf("campaign_open", "slide_view", "slide_view", "campaign_complete", "close"), heard)
+            verify(exactly = 0) { manager.trackStory(match { it in StoriesActions.V3_ONLY }, any(), any<Int>(), any()) }
+            verify { manager.trackStory("view", "main", 40, "36") }
+            assertTrue(requests.none { it.first == "POST" })
+        } finally {
+            com.personalization.SdkEvents.clear()
+        }
+    }
+
+    @Test
+    fun `setReaction and setFavorite change the campaign and send the event with the slide it opens at or the one on screen`() {
+        answer = { StoriesApiV3.Response(200, CAMPAIGN.replace("\"start_position\":1", "\"start_position\":0")) }
+        val widget = widget(apiV3Domain = "app.rees46.ru")
+        val story = widget.stories.single()
+        val like = com.personalization.stories.models.StoryReaction.LIKE
+        val dislike = com.personalization.stories.models.StoryReaction.DISLIKE
+
+        assertTrue(widget.setReaction(40, like))
+        assertEquals(like, story.reaction)
+        assertTrue(widget.setReaction(40, dislike))
+        assertTrue(widget.setReaction(40, null))
+        assertEquals(null, story.reaction)
+        assertTrue(widget.setFavorite(40, true))
+        assertTrue(story.isFavorite)
+        assertFalse(widget.setReaction(99, like))
+        assertEquals(listOf("like:36", "dislike:36", "unlike:36", "favorite:36"), events(all = true))
+
+        requests.clear()
+        widget.open(0)
+        idle()
+        val viewer = ShadowDialog.getLatestDialog() as PersonalizationStoriesViewer
+        viewer.pause()
+        tap(viewer, right = true)
+        assertTrue(widget.setFavorite(40, false))
+        assertFalse(story.isFavorite)
+        assertTrue(events(all = true).last() == "unfavorite:37")
+    }
+
     private fun v3Viewer(stories: List<com.personalization.stories.models.Story>, clicks: com.personalization.OnClickListener? = null) =
         PersonalizationStoriesViewer(activity, stories).apply {
             code = "main"
@@ -761,7 +907,11 @@ class StoriesShareFlowTest {
         PersonalizationStories.handleLink(activity, url, sdk = sdk, onError = { code, _ -> onError(code) }, imageLoader = { _, _ -> })
             .also { idle() }
 
-    private fun events(testMode: Boolean = false): List<String> = requests.filter { it.first == "POST" }.map {
+    /**
+     * Events sent to API v3 as `event:slide_id`. Without [all] — without the events of DEV-4921 (open, complete,
+     * time on the slide, close), which the tests of the others do not look at.
+     */
+    private fun events(testMode: Boolean = false, all: Boolean = false): List<String> = requests.filter { it.first == "POST" }.map {
         val body = JSONObject(it.third!!)
         assertEquals("shop1", body.getString("shop_id"))
         assertEquals("did1", body.getString("did"))
@@ -771,7 +921,7 @@ class StoriesShareFlowTest {
         assertEquals(testMode, body.optBoolean("testmode"))
         assertTrue(it.second.endsWith("/api/v3/storefront/stories/main/events"))
         body.getString("event") + ":" + body.getString("slide_id")
-    }
+    }.filter { all || it.substringBefore(':') !in LIFECYCLE_EVENTS }
 
     private fun navigation(viewer: PersonalizationStoriesViewer): PersonalizationStoryNavigation {
         val pager = find(viewer.window!!.decorView, ViewPager2::class.java)!!
@@ -792,6 +942,9 @@ class StoriesShareFlowTest {
         if (view !is ViewGroup) listOf(view) else listOf(view) + (0 until view.childCount).flatMap { all(view.getChildAt(it)) }
 
     private companion object {
+        /** Events of opening, completing, time on a slide and closing (DEV-4921). */
+        val LIFECYCLE_EVENTS = setOf("preview_click", "complete", "view_time", "close")
+
         const val IDENTITY = "shop_id=shop1&did=did1&sid=sid1&segment=A&stream=android"
         const val LINK = "https://demo.test/?r46_stories=main&r46_story=40&r46_slide=37"
 

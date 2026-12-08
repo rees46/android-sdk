@@ -16,6 +16,17 @@ class Story(json: JSONObject) {
      * campaign link (product campaigns have no slide links). Not part of equals: V1 ignores them.
      */
     internal val isShareable: Boolean = json.optBoolean("shareable", true)
+
+    /**
+     * API v3: the visitor's reaction to the campaign — `reaction` of the feed, `null` when there is none.
+     * [com.personalization.ui.widgets.PersonalizationStories.setReaction] changes it. Not part of equals.
+     */
+    var reaction: StoryReaction? = StoryReaction.of(json.optString("reaction", ""))
+        internal set
+
+    /** API v3: the campaign is in the visitor's favorites (`favorite` of the feed). Not part of equals. */
+    var isFavorite: Boolean = json.optBoolean("favorite", false)
+        internal set
     internal val shareUrl: String = if (json.isNull("share_url")) "" else json.optString("share_url", "")
     private val slides: MutableList<Slide> = ArrayList()
 
