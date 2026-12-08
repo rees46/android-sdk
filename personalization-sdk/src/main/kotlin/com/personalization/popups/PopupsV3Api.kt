@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.personalization.PreferencesPartition
 import com.personalization.SDK
+import com.personalization.SdkEventSource
+import com.personalization.SdkEvents
 import com.personalization.api.OnApiCallbackListener
 import com.personalization.ui.widgets.MainThread
 import com.personalization.ui.widgets.StoriesApiV3
@@ -182,5 +184,17 @@ internal class PopupsV3Preferences(private val preferences: SharedPreferences) :
         fun forShop(context: Context, shopId: String): PopupsV3Preferences = PopupsV3Preferences(
             context.applicationContext.getSharedPreferences(PreferencesPartition.keyFor(shopId) + FILE_SUFFIX, Context.MODE_PRIVATE)
         )
+    }
+}
+
+/**
+ * Транспорт, отдающий каждое событие попапа и слушателям событий SDK ([com.personalization.SdkEventListener]),
+ * как `sendEvent` веб-SDK: `source: popup`, `campaign_id` — id попапа, `params.channel` — только у `subscribe`.
+ */
+internal class PopupsV3Events(private val transport: PopupsV3Transport) : PopupsV3Transport by transport {
+
+    override fun event(id: Int, event: String, channel: String?) {
+        transport.event(id, event, channel)
+        SdkEvents.emit(SdkEventSource.POPUP, event, campaignId = id, params = mapOf("channel" to channel))
     }
 }

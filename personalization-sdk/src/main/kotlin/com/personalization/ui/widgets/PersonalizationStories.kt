@@ -608,7 +608,9 @@ class PersonalizationStories @JvmOverloads constructor(
             viewer.startSlide = slide
             OpenStoriesViewers.dismissAll()
             viewer.show()
-            sdk?.let { StoriesApiV3.track(it, shared.domain, shared.link.code, "shared_open", story.id, story.getSlide(slide).id) }
+            val slideId = story.getSlide(slide).id
+            StoriesSdkEvents.emit(shared.link.code, "shared_open", story.id, slideId)
+            sdk?.let { StoriesApiV3.track(it, shared.domain, shared.link.code, "shared_open", story.id, slideId) }
         }
         val previousError = onError
         onError = { code, message ->

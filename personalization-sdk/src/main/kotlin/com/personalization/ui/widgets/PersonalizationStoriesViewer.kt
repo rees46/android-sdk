@@ -576,8 +576,9 @@ class PersonalizationStoriesViewer(
         }
 
         override fun onButton(button: com.personalization.stories.models.elements.ButtonElement, product: com.personalization.Product?) {
-            track("click")
             val link = button.link
+            val opensProduct = link.isEmpty() && product != null && !v3
+            track("click", clickParams(if (opensProduct) StoriesMapping.productLink(product!!) else link, product?.takeIf { opensProduct }))
             when {
                 link.isNotEmpty() -> openLink(link)
                 // Кнопка без ссылки открывает товар слайда (C11); на API v3 — ничего, как в веб-SDK.
@@ -587,19 +588,19 @@ class PersonalizationStoriesViewer(
 
         /** Шапка (API v3), как в веб-SDK: `click`, потом ссылка; без ссылки — только `click`. */
         override fun onHeader(header: com.personalization.stories.models.elements.HeaderElement) {
-            track("click")
+            track("click", clickParams(header.link))
             if (header.link.isNotEmpty()) openLink(header.link)
         }
 
         override fun onProduct(product: com.personalization.Product) {
-            track("click")
+            track("click", clickParams(StoriesMapping.productLink(product), product))
             openProduct(product)
         }
 
         /** Карусель — как у старых сторис: `onCloseDialogClick` решает, закрыть или открыть. */
         override fun onCarouselProduct(product: com.personalization.Product) {
-            track("click")
             val url = StoriesMapping.productLink(product)
+            track("click", clickParams(url, product))
             when {
                 !clicks.onClick(product) -> dismiss()
                 clicks.onCloseDialogClick(product, url) -> dismiss()
@@ -637,10 +638,12 @@ class PersonalizationStoriesViewer(
     private fun pollsContext(): StoryPollsContext? {
         val sdk = sdk
         val transport = pollsTransport ?: apiV3Domain?.let { domain -> sdk?.let { StoriesPollsApi(it, domain) } } ?: return null
+        // Ответы, принятые сервером, слышат и слушатели событий SDK (`widget_answer`).
+        val events = StoriesSdkEvents.Polls(transport, code)
         val answers = sdk?.let { runCatching { StoryPollAnswers.forSdk(hostContext, it, shopId) }.getOrNull() }
         @Suppress("DEPRECATION")
         val did = sdk?.let { runCatching { it.getDid() }.getOrNull() }
-        return StoryPollsContext(transport, texts.pollTexts.or(PollTexts.DEFAULTS), answers, did)
+        return StoryPollsContext(events, texts.pollTexts.or(PollTexts.DEFAULTS), answers, did)
     }
 
     private val clicks: OnClickListener get() = onClickListener ?: DEFAULT_CLICKS
@@ -717,16 +720,22 @@ class PersonalizationStoriesViewer(
         sync()
     }
 
+    /** `click` для слушателей событий SDK: ссылка, по которой идёт переход, и товар. */
+    private fun clickParams(url: String, product: com.personalization.Product? = null): Map<String, Any?> =
+        mapOf("url" to url, "product_id" to product?.id)
+
     /**
      * Событие с кодом блока. Старый `track/stories`: id не целые положительные не трекаются
      * (A6). API v3 принимает и виртуальные слайды товарных кампаний (`39_0`), как веб-SDK.
+     * Слушатели событий SDK ([StoriesSdkEvents]) слышат его на любом API, с [params].
      */
-    private fun track(event: String) {
+    private fun track(event: String, params: Map<String, Any?> = emptyMap()) {
         if (!created) return
-        val blockCode = code ?: return
         val story = stories.getOrNull(state.storyIndex) ?: return
         if (state.slideIndex !in 0 until story.slidesCount) return
         val slide = story.getSlide(state.slideIndex)
+        StoriesSdkEvents.emit(code, event, story.id, slide.id, params)
+        val blockCode = code ?: return
         val sdk = sdk ?: return
         val domain = apiV3Domain
         if (domain != null) {

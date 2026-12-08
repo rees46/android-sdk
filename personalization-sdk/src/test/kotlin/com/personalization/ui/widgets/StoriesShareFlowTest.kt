@@ -115,6 +115,36 @@ class StoriesShareFlowTest {
     }
 
     @Test
+    fun `the listeners of SDK events hear shared_open, the slide view and share of the link, the legacy feed too`() {
+        val heard = mutableListOf<com.personalization.SdkEvent>()
+        com.personalization.Rees46.addEventListener(com.personalization.SdkEventSource.STORIES) { heard += it }
+        try {
+            assertTrue(handle(LINK))
+            navigation(ShadowDialog.getLatestDialog() as PersonalizationStoriesViewer).shareButton.performClick()
+            idle()
+            assertEquals(listOf("shared_open", "slide_view", "share"), heard.map { it.type })
+            assertTrue(heard.all { it.blockId == "main" && it.campaignId == 40 && it.slideId == 37 })
+            ShadowDialog.getLatestDialog().dismiss()
+            idle()
+
+            heard.clear()
+            PersonalizationStoriesViewer(activity, StoriesApiV3.parse(CAMPAIGN)).apply {
+                code = "legacy"
+                sdk = this@StoriesShareFlowTest.sdk
+                apiV3Domain = null
+                imageLoader = { _, _ -> }
+                pause()
+                show()
+            }
+            idle()
+            assertEquals("slide_view", heard.first().type)
+            assertEquals("legacy", heard.first().blockId)
+        } finally {
+            com.personalization.SdkEvents.clear()
+        }
+    }
+
+    @Test
     fun `the same link while its viewer is open is ignored, another link replaces the viewer`() {
         handle(LINK)
         val first = ShadowDialog.getLatestDialog()

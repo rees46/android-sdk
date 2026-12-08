@@ -70,7 +70,7 @@ class PopupsV3 internal constructor(private val sdk: SDK) {
 
     internal val presenter: PopupV3Presenter by lazy { PopupV3Presenter(sdk, this) }
 
-    internal val transport: PopupsV3Transport by lazy { PopupsV3Api(sdk) { appHost } }
+    internal val transport: PopupsV3Transport by lazy { PopupsV3Events(PopupsV3Api(sdk) { appHost }) }
 
     private val engine: PopupsV3Engine by lazy {
         val shopId = runCatching { sdk.getUserSettingsValueUseCase.getShopId() }.getOrDefault("")
