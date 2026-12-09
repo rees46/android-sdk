@@ -368,7 +368,7 @@ internal class PopupV3RootView(
         val overlayOn = when (popup.layout) {
             PopupV3.Layout.FULLSCREEN -> false
             PopupV3.Layout.MODAL -> probe.overlayEnabled ?: true
-            PopupV3.Layout.BANNER -> probe.overlayEnabled ?: false
+            PopupV3.Layout.BANNER, PopupV3.Layout.INLINE -> probe.overlayEnabled ?: false
         }
         overlayAlpha = if (overlayOn) probe.overlayOpacity.toFloat() else 0f
         overlay = if (blocking) View(context).apply {
@@ -478,7 +478,7 @@ internal class PopupV3RootView(
                 frameY = top
                 anchoredBottom = false
             }
-            PopupV3.Layout.BANNER -> {
+            PopupV3.Layout.BANNER, PopupV3.Layout.INLINE -> {
                 val offsetX = context.popupDp(resolved.offsetX)
                 val offsetY = context.popupDp(resolved.offsetY)
                 val frameWidth = minOf(context.popupDp(resolved.frameWidth(widthDp)), (safeWidth - 2 * offsetX).coerceAtLeast(0))

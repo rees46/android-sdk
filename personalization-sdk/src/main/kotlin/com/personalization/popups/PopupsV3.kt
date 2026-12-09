@@ -9,6 +9,7 @@ import com.personalization.logs.LogCodes
 import com.personalization.logs.SdkLogs
 import com.personalization.features.inAppNotification.impl.ForegroundActivity
 import com.personalization.ui.components.PersonalizationProduct
+import com.personalization.ui.popups.PopupV3GlideImages
 import com.personalization.ui.popups.PopupV3Presenter
 import com.personalization.ui.widgets.MainThread
 
@@ -72,7 +73,8 @@ class PopupsV3 internal constructor(private val sdk: SDK) {
 
     internal val transport: PopupsV3Transport by lazy { PopupsV3Events(PopupsV3Api(sdk) { appHost }) }
 
-    private val engine: PopupsV3Engine by lazy {
+    /** Движок; группы баннеров ([com.personalization.ui.popups.PersonalizationBannerGroupView]) берут из него ленту. */
+    internal val engine: PopupsV3Engine by lazy {
         val shopId = runCatching { sdk.getUserSettingsValueUseCase.getShopId() }.getOrDefault("")
         val sid = { runCatching { sdk.getSid() }.getOrNull().orEmpty() }
         PopupsV3Engine(
@@ -94,7 +96,8 @@ class PopupsV3 internal constructor(private val sdk: SDK) {
             testMode = { testMode },
             debug = { debug },
             log = { message -> log(LogLevel.DEBUG, message) },
-            autoPresentation = { sdk.enableAutoPopupPresentation }
+            autoPresentation = { sdk.enableAutoPopupPresentation },
+            images = PopupV3GlideImages(sdk.context)
         ).also { ForegroundActivity.addListener(lifecycle) }
     }
 

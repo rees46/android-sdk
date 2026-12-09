@@ -47,6 +47,24 @@ internal class PopupV3Design private constructor(
     /** Нечего показать: ни одного элемента. Такой попап не показывается. */
     val isEmpty: Boolean get() = elements.isEmpty()
 
+    /**
+     * Картинки дизайна для предзагрузки (DEV-4957): `imageUrl` картинок и крестика-картинки, фоны
+     * строк; только http(s), без `{{…}}`, без повторов, не больше [PRELOAD_LIMIT].
+     */
+    val imageUrls: List<String> by lazy {
+        val urls = LinkedHashSet<String>()
+        rows.forEach { row -> row.backgroundImage?.let(urls::add) }
+        elements.forEach { element ->
+            val url = when (element.type) {
+                PopupV3Element.IMAGE -> PopupV3Specs.image(element, PopupV3Texts()).url
+                PopupV3Element.CLOSE -> PopupV3Specs.close(element, PopupV3Texts()).imageUrl
+                else -> null
+            }
+            PopupV3Links.image(url)?.let(urls::add)
+        }
+        urls.take(PRELOAD_LIMIT)
+    }
+
     /** В дизайне есть токен `{{promo_code}}` или элемент персонального промокода. */
     val usesPromoCode: Boolean
         get() = PopupV3Variables.hasPromoToken(source) ||
@@ -57,6 +75,7 @@ internal class PopupV3Design private constructor(
         const val MAX_COLUMNS = 6
         const val MAX_ELEMENTS = 200
         const val ROWS_GAP = 8.0
+        const val PRELOAD_LIMIT = 20
 
         private val ALIGNS = setOf("left", "center", "right")
         private val VERTICAL_ALIGNS = setOf("top", "center", "bottom")
@@ -64,10 +83,11 @@ internal class PopupV3Design private constructor(
         private val BACKGROUND_POSITIONS = setOf("center", "top", "bottom", "left", "right")
         private val BACKGROUND_REPEATS = setOf("no-repeat", "repeat", "repeat-x", "repeat-y")
 
-        fun parse(json: JSONObject?, log: (String) -> Unit = {}): PopupV3Design {
+        /** [inline] — встроенный баннер группы: свои умолчания рамки ([PopupV3Frame]). */
+        fun parse(json: JSONObject?, inline: Boolean = false, log: (String) -> Unit = {}): PopupV3Design {
             val design = json ?: JSONObject()
             val variables = PopupV3Variables.parse(design.opt("variables"))
-            val frame = PopupV3Frame(design.optJSONObject("frameStyle") ?: JSONObject())
+            val frame = PopupV3Frame(design.optJSONObject("frameStyle") ?: JSONObject(), inline)
             val rowsJson = objects(design.opt("rows"))
             var elementsJson = objects(design.opt("elements"))
             if (elementsJson.size > MAX_ELEMENTS) {
@@ -176,7 +196,11 @@ internal class PopupV3Design private constructor(
  * дизайн нового попапа: ширина 92 %, не шире 480, высота по содержимому, фон белый,
  * рамка 1 `#e5e7eb`, радиус 16, отступ 20.
  */
-internal class PopupV3Frame(private val json: JSONObject) {
+/**
+ * [inline] — рамка встроенного баннера группы (DEV-4957): по умолчанию радиус 12 и отступ 16,
+ * ширина и её предел не действуют — баннер шириной группы.
+ */
+internal class PopupV3Frame(private val json: JSONObject, private val inline: Boolean = false) {
 
     class Resolved(
         val width: Double,
@@ -267,8 +291,8 @@ internal class PopupV3Frame(private val json: JSONObject) {
             background = CssColor.parse(style.opt("bgColor")) ?: WHITE,
             borderWidth = PopupV3Values.num(style.opt("borderWidth"), 1.0).coerceAtLeast(0.0),
             borderColor = CssColor.parse(style.opt("borderColor")) ?: BORDER,
-            radius = PopupV3Values.num(style.opt("borderRadius"), 16.0).coerceAtLeast(0.0),
-            padding = PopupV3Values.num(style.opt("padding"), 20.0).coerceAtLeast(0.0),
+            radius = PopupV3Values.num(style.opt("borderRadius"), if (inline) INLINE_RADIUS else 16.0).coerceAtLeast(0.0),
+            padding = PopupV3Values.num(style.opt("padding"), if (inline) INLINE_PADDING else 20.0).coerceAtLeast(0.0),
             overlayEnabled = PopupV3Values.bool(style.opt("overlayEnabled")),
             overlayColor = CssColor.parse(style.opt("overlayColor")) ?: BLACK,
             overlayOpacity = PopupV3Values.num(style.opt("overlayOpacity"), 0.5).coerceIn(0.0, 1.0),
@@ -287,6 +311,8 @@ internal class PopupV3Frame(private val json: JSONObject) {
         const val WHITE = 0xFFFFFFFF.toInt()
         const val BLACK = 0xFF000000.toInt()
         const val BORDER = 0xFFE5E7EB.toInt()
+        const val INLINE_RADIUS = 12.0
+        const val INLINE_PADDING = 16.0
     }
 }
 

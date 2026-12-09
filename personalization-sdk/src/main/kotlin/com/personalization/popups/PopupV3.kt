@@ -20,11 +20,28 @@ internal class PopupV3(
     val cooldownMinutes: Double,
     val promoCodeListId: String?,
     val targetScreens: List<String>,
-    private val designJson: JSONObject?
+    private val designJson: JSONObject?,
+    /** `show_limits` (DEV-4957): показов на устройстве за локальные сутки и всего; `null` — без лимитов. */
+    val showLimits: ShowLimits? = null,
+    /** `banner_group` встроенного баннера (`inline`); у остальных макетов `null`. */
+    val bannerGroup: BannerGroup? = null,
+    /** `priority` баннера в группе, 0–1000; у остальных макетов 0. */
+    val priority: Int = 0
 ) {
-    enum class Layout(val code: String) { BANNER("banner"), MODAL("modal"), FULLSCREEN("fullscreen") }
+    enum class Layout(val code: String) { BANNER("banner"), MODAL("modal"), FULLSCREEN("fullscreen"), INLINE("inline") }
 
-    enum class Placement { TOP, BOTTOM, CENTER }
+    /** [SLOT] — место в группе баннеров на экране приложения (`inline`). */
+    enum class Placement { TOP, BOTTOM, CENTER, SLOT }
+
+    /** Лимиты показов одному посетителю: целые ≥ 1, `null` — без лимита. */
+    class ShowLimits(val userDay: Int?, val userTotal: Int?) {
+        val isEmpty: Boolean get() = userDay == null && userTotal == null
+    }
+
+    /** Группа встроенных баннеров: код места на экране, ротация и интервал карусели. */
+    class BannerGroup(val code: String, val rotation: Rotation, val intervalSeconds: Int) {
+        enum class Rotation(val code: String) { PRIORITY("priority"), CAROUSEL("carousel") }
+    }
 
     enum class Trigger(val code: String) {
         APP_START("app_start"),
@@ -35,9 +52,12 @@ internal class PopupV3(
     }
 
     /** Модалка и фуллскрин — один слот на процесс; баннеры живут рядом с ними. */
-    val isModal: Boolean get() = layout != Layout.BANNER
+    val isModal: Boolean get() = layout == Layout.MODAL || layout == Layout.FULLSCREEN
 
-    val design: PopupV3Design by lazy { PopupV3Design.parse(designJson) }
+    /** Встроенный баннер группы: показывает [com.personalization.ui.popups.PersonalizationBannerGroupView], не триггер. */
+    val isInline: Boolean get() = layout == Layout.INLINE
+
+    val design: PopupV3Design by lazy { PopupV3Design.parse(designJson, inline = isInline) }
 
     /** Экран подходит: список пуст или в нём есть [screen]. */
     fun matchesScreen(screen: String?): Boolean = targetScreens.isEmpty() || (screen != null && screen in targetScreens)
@@ -63,11 +83,22 @@ internal class PopupV3(
             val layoutCode = PopupV3Values.string(json.opt("layout"))
             val layout = Layout.values().firstOrNull { it.code == layoutCode }
                 ?: return Parsed.Skipped(rawId, "layout $layoutCode is not supported on mobile")
+            val bannerGroup = if (layout == Layout.INLINE) {
+                bannerGroup(json.opt("banner_group")) ?: return Parsed.Skipped(rawId, "inline popup without banner_group")
+            } else {
+                null
+            }
             val triggerCode = PopupV3Values.string(json.opt("trigger_type"))
-            val trigger = Trigger.values().firstOrNull { it.code == triggerCode }
-                ?: if (manual) Trigger.MANUAL else return Parsed.Skipped(rawId, "trigger $triggerCode is not supported on mobile")
+            // У встроенного баннера триггера нет: его показывает группа, движок триггеров его не трогает.
+            val trigger = if (layout == Layout.INLINE) {
+                Trigger.MANUAL
+            } else {
+                Trigger.values().firstOrNull { it.code == triggerCode }
+                    ?: if (manual) Trigger.MANUAL else return Parsed.Skipped(rawId, "trigger $triggerCode is not supported on mobile")
+            }
             val placement = when (layout) {
                 Layout.BANNER -> if (PopupV3Values.string(json.opt("placement")) == "bottom") Placement.BOTTOM else Placement.TOP
+                Layout.INLINE -> Placement.SLOT
                 else -> Placement.CENTER
             }
             val frequency = PopupV3Values.string(json.opt("frequency")).takeIf { it in FREQUENCIES } ?: "once_session"
@@ -85,10 +116,33 @@ internal class PopupV3(
                     frequency = frequency,
                     cooldownMinutes = PopupV3Values.num(json.opt("cooldown_minutes"), 0.0).coerceAtLeast(0.0),
                     promoCodeListId = PopupV3Values.present(json.opt("promo_code_list_id"))?.let(::listId),
-                    targetScreens = screens,
-                    designJson = json.optJSONObject("design")
+                    targetScreens = if (layout == Layout.INLINE) emptyList() else screens,
+                    designJson = json.optJSONObject("design"),
+                    showLimits = showLimits(json.opt("show_limits")),
+                    bannerGroup = bannerGroup,
+                    priority = if (layout == Layout.INLINE) PopupV3Values.num(json.opt("priority"), 0.0).toInt().coerceIn(0, MAX_PRIORITY) else 0
                 )
             )
+        }
+
+        const val MAX_PRIORITY = 1000
+        const val DEFAULT_INTERVAL_SECONDS = 5
+
+        /** `{user_day, user_total}`: целые ≥ 1, остальное — без лимита; оба пустые — `null`. */
+        private fun showLimits(raw: Any?): ShowLimits? {
+            val json = raw as? JSONObject ?: return null
+            fun limit(key: String): Int? = PopupV3Values.num(json.opt(key), 0.0).toInt().takeIf { it >= 1 }
+            return ShowLimits(limit("user_day"), limit("user_total")).takeUnless { it.isEmpty }
+        }
+
+        /** `{code, rotation, interval_seconds}`: без кода — `null`; ротация по умолчанию `priority`, интервал ≥ 1 (5). */
+        private fun bannerGroup(raw: Any?): BannerGroup? {
+            val json = raw as? JSONObject ?: return null
+            val code = PopupV3Values.present(json.opt("code"))?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            val rotationCode = PopupV3Values.string(json.opt("rotation"))
+            val rotation = BannerGroup.Rotation.values().firstOrNull { it.code == rotationCode } ?: BannerGroup.Rotation.PRIORITY
+            val interval = PopupV3Values.num(json.opt("interval_seconds"), DEFAULT_INTERVAL_SECONDS.toDouble()).toInt()
+            return BannerGroup(code, rotation, if (interval >= 1) interval else DEFAULT_INTERVAL_SECONDS)
         }
 
         /** `7` и `7.0` — один и тот же список. */
