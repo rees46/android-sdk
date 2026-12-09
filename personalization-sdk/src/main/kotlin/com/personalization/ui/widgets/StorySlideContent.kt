@@ -130,6 +130,11 @@ internal object StoryTextBlocks {
                     bold = element.boldV3
                     italic = element.italicV3
                     fontFamily = element.fontType.trim().lowercase().takeIf { it.isNotEmpty() }
+                    // DEV-4947: шрифт проекта по имени, без него — `font_type` того же кегля.
+                    StoriesFonts.resolve(context, element.fontFamily, element.boldV3, element.italicV3)?.let { font ->
+                        fontTypeface = font.typeface
+                        fontStyle = font.style
+                    }
                 } else {
                     textSizeSp = element.fontSize.toFloat()
                     lineHeightSp = StoriesMapping.lineHeightSp(element)

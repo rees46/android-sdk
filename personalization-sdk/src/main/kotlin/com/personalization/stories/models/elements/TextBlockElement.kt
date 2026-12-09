@@ -37,6 +37,12 @@ class TextBlockElement(json: JSONObject) : Element {
     internal val ownBackgroundOpacity: String? = raw(json, "text_background_color_opacity")
         ?.takeUnless { (json.opt("text_background_color_opacity") as? Number)?.toDouble()?.let { number -> number == 0.0 } == true }
     val fontType: String = json.optString("font_type", "")
+
+    /**
+     * API v3 (DEV-4947): `font_family` — шрифт проекта, встроенный в приложение; `null` — не выбран. Без такого шрифта
+     * в приложении текст рисуется [fontType]. Not part of equals.
+     */
+    val fontFamily: String? = (json.opt("font_family") as? String)?.trim()?.takeIf { it.isNotEmpty() }
     val fontSize: Int = json.optInt("font_size", DEFAULT_FONT_SIZE)
     val textAlign: String = json.optString("text_align", "")
     val textColor: String = json.optString("text_color", "")
