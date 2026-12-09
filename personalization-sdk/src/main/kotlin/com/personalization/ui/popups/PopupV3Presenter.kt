@@ -847,18 +847,16 @@ internal class PopupV3FrameView(
         }
         insetPx = context.popupDp(frame.padding) + if (border > 0) context.popupDp(border).coerceAtLeast(1) else 0
         setPadding(insetPx, insetPx, insetPx, insetPx + extraBottomPx)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            if (topCorners && radius > 0) {
-                val r = context.popupDpF(radius)
-                outlineProvider = object : android.view.ViewOutlineProvider() {
-                    override fun getOutline(view: View, outline: android.graphics.Outline) {
-                        // Нижние углы прямые: скруглённый контур уходит за низ рамки.
-                        outline.setRoundRect(0, 0, view.width, view.height + r.toInt(), r)
-                    }
+        if (topCorners && radius > 0) {
+            val r = context.popupDpF(radius)
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: android.graphics.Outline) {
+                    // Нижние углы прямые: скруглённый контур уходит за низ рамки.
+                    outline.setRoundRect(0, 0, view.width, view.height + r.toInt(), r)
                 }
             }
-            clipToOutline = radius > 0
         }
+        clipToOutline = radius > 0
     }
 
     /** Добавка к нижнему отступу содержимого — безопасная зона под боттомшитом. */
