@@ -150,7 +150,7 @@ internal class PopupsV3Frequency(
         count(popup)
     }
 
-    /** Показ в счётчики лимитов (и ручной: «считать любой показ»); в тестовом режиме — нет. */
+    /** Показ в счётчики лимитов; в тестовом режиме — нет. Ручной показ не считается, как в web. */
     fun count(popup: PopupV3) {
         if (testMode()) return
         val now = now()
@@ -193,7 +193,8 @@ internal class PopupsV3Frequency(
  *   таймер, уход в фон сбрасывает, на переднем плане он стартует заново.
  * - `track_event` — на кастомном событии SDK с таким именем, если текущий экран подходит;
  *   экран не ждёт.
- * - `manual` — только [showManual]: без триггера, экранов и частоты.
+ * - `manual` — только [showManual]: без триггера, экранов, частоты и лимитов показов (не
+ *   проверяет и не записывает их, как `controller.ts` web).
  *
  * Хост выключил автопоказ попапов ([autoPresentation] — `false`): попапы триггеров
  * пропускаются, ручной показ работает — его хост попросил сам.
@@ -568,7 +569,8 @@ internal class PopupsV3Engine(
             override fun onShown() {
                 showing -= id
                 open += id
-                if (!manual) frequency.record(popup) else frequency.count(popup)
+                // Ручной показ, как в web, не проверяет и не считает ни частоту, ни лимиты.
+                if (!manual) frequency.record(popup)
                 transport.event(id, EVENT_SHOW)
                 debugLog("popup $id shown")
             }

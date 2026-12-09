@@ -266,13 +266,26 @@ class PopupsV3LimitsGroupsTest {
     }
 
     @Test
-    fun `a manual show ignores limits but counts`() {
+    fun `a manual show neither checks nor counts limits`() {
         val env = Env(listOf(modal(1, JSONObject().put("user_total", 1)).put("trigger_type", "manual")))
         env.frequency.count(parse(modal(1)))
         env.engine.start()
         env.engine.showManual(1)
-        assertEquals(listOf(1), env.presenter.shown)
-        assertEquals(2 to 2, env.frequency.showCount(1))
+        env.engine.showManual(1)
+        assertEquals(listOf(1, 1), env.presenter.shown)
+        assertEquals(listOf(1, 1), env.shows)
+        assertEquals(1 to 1, env.frequency.showCount(1))
+        assertNull(env.storage.values[PopupsV3Frequency.lastKey(1)])
+    }
+
+    @Test
+    fun `a manual show does not use up the limit of a triggered popup`() {
+        val env = Env(listOf(modal(2, JSONObject().put("user_total", 1))))
+        env.engine.showManual(2)
+        assertEquals(0 to 0, env.frequency.showCount(2))
+        env.engine.start()
+        assertEquals(listOf(2, 2), env.presenter.shown)
+        assertEquals(1 to 1, env.frequency.showCount(2))
     }
 
     // --- ttl ---
