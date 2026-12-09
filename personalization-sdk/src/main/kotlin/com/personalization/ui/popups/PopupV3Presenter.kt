@@ -25,7 +25,10 @@ import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
+import android.widget.EditText
 import android.widget.ScrollView
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -45,6 +48,8 @@ import com.personalization.inAppNotification.view.component.dialog.fullScreen.FU
 import com.personalization.inAppNotification.view.component.dialog.top.TOP_DIALOG_TAG
 import com.personalization.popups.PopupV3
 import com.personalization.popups.PopupV3Attribution
+import com.personalization.popups.PopupV3AutoHide
+import com.personalization.popups.PopupV3Swipe
 import com.personalization.popups.PopupV3Design
 import com.personalization.popups.PopupV3Frame
 import com.personalization.popups.PopupV3Links
@@ -85,19 +90,36 @@ internal fun popupTexts(context: Context): PopupV3Texts = with(context) {
 }
 
 /**
- * Слоты попапов на процесс (все инстансы SDK): модалка одна — общая со старыми попапами,
- * баннер — по одному сверху и снизу.
+ * Слоты попапов на процесс (все инстансы SDK): модалка одна — общая со старыми попапами
+ * (боттомшит тоже занимает её), баннер — по одному сверху и снизу, тост — один, рядом с модалкой.
+ *
+ * Слои: окна попапов на экране снизу вверх. Тост всегда лежит в верхнем ([toastContainer]) — поверх
+ * модалки, боттомшита и баннеров, в каком бы порядке они ни открылись.
  */
 internal object PopupV3Slots {
 
+    /** Показ, который умеет встать поверх остальных (тост). */
+    interface Layered {
+        /** Слои изменились: встать наверх, в [toastContainer]. */
+        fun raise()
+
+        /** «Назад» в окне [window] попапа под тостом: закрыть тост, если он в этом окне. */
+        fun backIn(window: ViewGroup): Boolean
+    }
+
+    private class Layer(val owner: Any, val activity: Activity, val dialog: Dialog?)
+
     private var modal: Any? = null
+    private var toast: Any? = null
     private val banners = HashMap<PopupV3.Placement, Any>()
     private val modalWaiters = ArrayList<() -> Unit>()
+    private val layers = ArrayList<Layer>()
 
     /** Открыта модалка v3: старый попап ждёт её закрытия. */
     val isModalOpen: Boolean get() = modal != null
 
     fun reason(popup: PopupV3): String? = when {
+        popup.isToast -> if (toast != null) "another toast is open" else null
         popup.isModal && modal != null -> "another modal is open"
         popup.isModal && oldPopupOpen() -> "an old popup is open"
         !popup.isModal && banners.containsKey(popup.placement) -> "a banner is already shown at ${popup.placement.name.lowercase()}"
@@ -105,10 +127,15 @@ internal object PopupV3Slots {
     }
 
     fun take(popup: PopupV3, owner: Any) {
-        if (popup.isModal) modal = owner else banners[popup.placement] = owner
+        when {
+            popup.isToast -> toast = owner
+            popup.isModal -> modal = owner
+            else -> banners[popup.placement] = owner
+        }
     }
 
     fun release(owner: Any) {
+        if (toast === owner) toast = null
         if (modal === owner) {
             modal = null
             val waiting = modalWaiters.toList()
@@ -117,6 +144,27 @@ internal object PopupV3Slots {
         }
         banners.entries.removeAll { it.value === owner }
     }
+
+    /** Попап [owner] встал на [activity] — своим окном [dialog] или вью в окне активити. */
+    fun attached(owner: Any, activity: Activity, dialog: Dialog?) {
+        layers.removeAll { it.owner === owner }
+        layers += Layer(owner, activity, dialog)
+        if (owner !== toast) (toast as? Layered)?.raise()
+    }
+
+    /** Попап [owner] снимается с экрана; тост из его окна переезжает до того, как окно уйдёт. */
+    fun detached(owner: Any) {
+        if (layers.removeAll { it.owner === owner } && owner !== toast) (toast as? Layered)?.raise()
+    }
+
+    /** Где лежит тост на [activity]: окно верхнего попапа со своим окном, иначе окно активити. */
+    fun toastContainer(activity: Activity): ViewGroup? {
+        val dialog = layers.lastOrNull { it.activity === activity && it.dialog?.isShowing == true }?.dialog
+        return dialog?.window?.decorView as? ViewGroup ?: activity.window?.decorView as? ViewGroup
+    }
+
+    /** «Назад» в окне [window] попапа: сначала закрывается тост, который лежит в этом окне. */
+    fun backToToast(window: ViewGroup?): Boolean = window != null && (toast as? Layered)?.backIn(window) == true
 
     /** Старый попап покажется после закрытия модалки v3. */
     fun whenModalClosed(task: () -> Unit) {
@@ -133,23 +181,34 @@ internal object PopupV3Slots {
     /** Для тестов. */
     fun reset() {
         modal = null
+        toast = null
         banners.clear()
         modalWaiters.clear()
+        layers.clear()
     }
 }
 
 /**
- * Показ попапов v3 на устройстве: в активити на экране. Модалка, фуллскрин и баннер
- * с затемнением или блокировкой фона — своим окном ([PopupV3Dialog]); баннер без них —
- * вью поверх окна активити, касания вне него уходят в приложение.
+ * Показ попапов v3 на устройстве: в активити на экране. Модалка, фуллскрин и баннер или
+ * боттомшит с затемнением или блокировкой фона — своим окном ([PopupV3Dialog]); баннер и
+ * боттомшит без них — вью поверх окна активити, касания вне него уходят в приложение. Тост —
+ * вью в верхнем окне ([PopupV3Slots.toastContainer]): поверх модалок, касания мимо него проходят.
  */
 internal class PopupV3Presenter(private val sdk: SDK, private val popups: PopupsV3) : PopupsV3Presenter {
 
     override fun canOpen(popup: PopupV3): String? = PopupV3Slots.reason(popup)
 
     override fun present(popup: PopupV3, variables: Map<String, String>, listener: PopupsV3Presenter.Listener) {
-        PopupV3Session(sdk, popups, popup, variables, listener).start()
+        PopupV3Session(sdk, popups.transport, { popups }, popup, variables, listener).start()
     }
+}
+
+/** Таймер на главном потоке — для автоскрытия тоста. */
+internal val popupMainScheduler = com.personalization.popups.PopupsV3Scheduler { delayMs, task ->
+    val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    val runnable = Runnable(task)
+    handler.postDelayed(runnable, delayMs)
+    ({ handler.removeCallbacks(runnable) })
 }
 
 /**
@@ -159,11 +218,14 @@ internal class PopupV3Presenter(private val sdk: SDK, private val popups: Popups
  */
 internal class PopupV3Session(
     private val sdk: SDK,
-    private val popups: PopupsV3,
+    private val transport: PopupsV3Transport,
+    private val popups: () -> PopupsV3?,
     private val popup: PopupV3,
     private val variables: Map<String, String>,
-    private val listener: PopupsV3Presenter.Listener
-) : ForegroundActivity.Listener {
+    private val listener: PopupsV3Presenter.Listener,
+    scheduler: com.personalization.popups.PopupsV3Scheduler = popupMainScheduler,
+    clock: () -> Long = android.os.SystemClock::uptimeMillis
+) : ForegroundActivity.Listener, PopupV3Slots.Layered {
 
     private val design: PopupV3Design = popup.design
     private val state = PopupV3State()
@@ -172,17 +234,25 @@ internal class PopupV3Session(
     private var root: PopupV3RootView? = null
     private var shown = false
     private var closing = false
+    private var backCallback: OnBackPressedCallback? = null
 
-    private val transport: PopupsV3Transport get() = popups.transport
+    /** Автоскрытие тоста (`autoHideSeconds`, 0 — нет); живёт дольше окна — поворот его не сбрасывает. */
+    internal val autoHide: PopupV3AutoHide? = if (popup.isToast) {
+        design.frame.resolve(0.0).autoHideSeconds.takeIf { it > 0 }?.let { seconds ->
+            PopupV3AutoHide(seconds, scheduler, clock) { close(sendEvent = true) }
+        }
+    } else {
+        null
+    }
 
     private val actions by lazy {
         PopupV3ActionHandler(
             sdk = sdk,
             popupId = popup.id,
             transport = transport,
-            appHost = { popups.appHost },
-            linkHandler = { popups.linkHandler },
-            productHandler = { popups.productHandler },
+            appHost = { popups()?.appHost ?: PopupsV3.DEFAULT_APP_HOST },
+            linkHandler = { popups()?.linkHandler },
+            productHandler = { popups()?.productHandler },
             texts = { activity?.get()?.let(::popupTexts) ?: PopupV3Texts() },
             context = { activity?.get() ?: sdk.context },
             onClose = { close(sendEvent = true) },
@@ -190,12 +260,14 @@ internal class PopupV3Session(
         )
     }
 
-    /** Модалка, фуллскрин или баннер, который держит фон, — в своём окне. */
-    private val blocking: Boolean get() {
-        if (popup.isModal) return true
-        val frame = design.frame.resolve(0.0)
-        return frame.overlayEnabled == true || frame.lockBackgroundScroll
-    }
+    /** Затемнение или блокировка фона: попап держит экран. */
+    private val blocking: Boolean get() = popupBlocking(popup)
+
+    /** Своё окно: всё, что держит экран, кроме тоста — он вью в верхнем окне. */
+    private val ownWindow: Boolean get() = blocking && !popup.isToast
+
+    /** Окно попапа на экране — для тестов. */
+    internal val view: PopupV3RootView? get() = root
 
     fun start() {
         PopupV3Slots.take(popup, this)
@@ -226,12 +298,21 @@ internal class PopupV3Session(
             fail("render failed: ${throwable.javaClass.simpleName}")
             return
         }
+        autoHide?.let { timer ->
+            view.onHeld = { reason, held -> timer.hold(reason, held) }
+        }
         try {
-            if (blocking) {
-                dialog = PopupV3Dialog(host, view, lightBars(host) && view.overlayAlpha == 0f) { close(sendEvent = true) }.also { it.show() }
+            if (ownWindow) {
+                lateinit var window: PopupV3Dialog
+                window = PopupV3Dialog(host, view, lightBars(host) && view.overlayAlpha == 0f) {
+                    // «Назад» сначала закрывает тост, который лежит в этом окне.
+                    if (!PopupV3Slots.backToToast(window.window?.decorView as? ViewGroup)) close(sendEvent = true)
+                }
+                dialog = window.also { it.show() }
             } else {
-                val decor = host.window?.decorView as? ViewGroup ?: throw IllegalStateException("no window")
-                decor.addView(view, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                val container = (if (popup.isToast) PopupV3Slots.toastContainer(host) else host.window?.decorView as? ViewGroup)
+                    ?: throw IllegalStateException("no window")
+                container.addView(view, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             }
         } catch (throwable: Throwable) {
             dialog = null
@@ -241,15 +322,52 @@ internal class PopupV3Session(
         }
         activity = WeakReference(host)
         root = view
+        PopupV3Slots.attached(this, host, dialog)
+        if (popup.isToast) updateBack(host)
         if (!shown) {
             shown = true
             view.animateIn()
             listener.onShown()
+            autoHide?.start()
+        }
+    }
+
+    /** Тост: встать наверх — в окно верхнего попапа или окно активити. */
+    override fun raise() {
+        val view = root ?: return
+        val host = activity?.get() ?: return
+        if (!popup.isToast || closing) return
+        val target = PopupV3Slots.toastContainer(host) ?: return
+        if (view.parent === target && target.indexOfChild(view) == target.childCount - 1) return
+        (view.parent as? ViewGroup)?.removeView(view)
+        target.addView(view, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        updateBack(host)
+    }
+
+    override fun backIn(window: ViewGroup): Boolean {
+        if (closing || root?.parent !== window) return false
+        close(sendEvent = true)
+        return true
+    }
+
+    /** «Назад» активити закрывает тост, пока он лежит в её окне (в окне попапа его ловит окно). */
+    private fun updateBack(host: Activity) {
+        val inActivity = root?.parent === host.window?.decorView
+        if (inActivity && backCallback == null && host is ComponentActivity) {
+            backCallback = object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() = close(sendEvent = true)
+            }.also { host.onBackPressedDispatcher.addCallback(it) }
+        } else if (!inActivity) {
+            backCallback?.remove()
+            backCallback = null
         }
     }
 
     /** Снять окно без события и без закрытия показа. */
     private fun detach() {
+        PopupV3Slots.detached(this)
+        backCallback?.remove()
+        backCallback = null
         dialog?.let { runCatching { it.dismiss() } }
         dialog = null
         root?.let { (it.parent as? ViewGroup)?.removeView(it) }
@@ -260,6 +378,7 @@ internal class PopupV3Session(
     fun close(sendEvent: Boolean) {
         if (closing) return
         closing = true
+        autoHide?.stop()
         if (sendEvent) transport.event(popup.id, EVENT_CLOSE)
         val view = root
         val finish = {
@@ -273,6 +392,7 @@ internal class PopupV3Session(
 
     private fun fail(reason: String) {
         closing = true
+        autoHide?.stop()
         ForegroundActivity.removeListener(this)
         PopupV3Slots.release(this)
         listener.onFailed(reason)
@@ -286,6 +406,19 @@ internal class PopupV3Session(
     companion object {
         const val EVENT_CLOSE = "close"
     }
+}
+
+/**
+ * Попап держит экран (затемнение или блокировка фона): модалка и фуллскрин всегда; боттомшит — по
+ * умолчанию да, тост и баннер — нет; явные `overlayEnabled` / `lockBackgroundScroll` главнее, без
+ * `lockBackgroundScroll` блокировка следует затемнению (как `lock_scroll?` компилятора).
+ */
+internal fun popupBlocking(popup: PopupV3): Boolean {
+    if (popup.layout == PopupV3.Layout.MODAL || popup.layout == PopupV3.Layout.FULLSCREEN) return true
+    val frame = popup.design.frame.resolve(0.0)
+    val overlay = frame.overlayEnabled ?: (popup.layout == PopupV3.Layout.BOTTOM_SHEET)
+    val lock = frame.lockBackgroundScrollOwn ?: (popup.layout == PopupV3.Layout.BOTTOM_SHEET && overlay)
+    return overlay || lock
 }
 
 /**
@@ -334,6 +467,11 @@ internal class PopupV3Dialog(
  * Корень попапа: затемнение (если есть) и рамка на своём месте. Рамка считает размер по
  * `frameStyle` и breakpoints на текущей ширине экрана; её высота не больше доступной
  * (экран без безопасных зон, клавиатуры и полей макета), лишнее прокручивается внутри.
+ *
+ * Боттомшит прижат к низу (над клавиатурой) с `offsetY`, не выше 90 % экрана, скруглены только
+ * верхние углы, нижняя безопасная зона — отступом содержимого. Тост — по центру у края
+ * `placement` с `offsetY` от безопасной зоны, без своего `maxWidth` не шире экрана − 32;
+ * скринридер объявляет его (live region).
  */
 @SuppressLint("ViewConstructor")
 internal class PopupV3RootView(
@@ -358,17 +496,22 @@ internal class PopupV3RootView(
     private var resolvedFor = -1.0
     private lateinit var resolved: PopupV3Frame.Resolved
 
+    /** Тост держат: палец на рамке (`touch`) или фокус в её поле (`focus`) — для паузы автоскрытия. */
+    var onHeld: ((reason: String, held: Boolean) -> Unit)? = null
+
     private val layoutWatcher = ViewTreeObserver.OnGlobalLayoutListener {
         if (insets() != lastInsets) requestLayout()
     }
+
+    private val focusWatcher = ViewTreeObserver.OnGlobalFocusChangeListener { _, _ -> onHeld?.invoke(HOLD_FOCUS, frame.findFocus() != null) }
 
     init {
         val metrics = resources.displayMetrics
         val probe = design.frame.resolve(metrics.widthPixels / metrics.density.toDouble())
         val overlayOn = when (popup.layout) {
             PopupV3.Layout.FULLSCREEN -> false
-            PopupV3.Layout.MODAL -> probe.overlayEnabled ?: true
-            PopupV3.Layout.BANNER, PopupV3.Layout.INLINE -> probe.overlayEnabled ?: false
+            PopupV3.Layout.MODAL, PopupV3.Layout.BOTTOM_SHEET -> probe.overlayEnabled ?: true
+            PopupV3.Layout.BANNER, PopupV3.Layout.INLINE, PopupV3.Layout.TOAST -> probe.overlayEnabled ?: false
         }
         overlayAlpha = if (overlayOn) probe.overlayOpacity.toFloat() else 0f
         overlay = if (blocking) View(context).apply {
@@ -393,13 +536,11 @@ internal class PopupV3RootView(
             screenHeightPx = metrics.heightPixels,
             frameBackground = probe.background
         )
-        frame = PopupV3FrameView(context, swipeEdge = when {
-            popup.layout != PopupV3.Layout.BANNER -> 0
-            popup.placement == PopupV3.Placement.BOTTOM -> 1
-            else -> -1
-        }, onSwiped = { actions.close() })
+        frame = PopupV3FrameView(context, swipeEdge = swipeEdge(popup), edgeRules = popup.layout != PopupV3.Layout.BANNER, onSwiped = { actions.close() })
+        frame.onTouched = { held -> onHeld?.invoke(HOLD_TOUCH, held) }
         frame.setContent(PopupV3Renderer.content(design, render))
         addView(frame)
+        if (popup.isToast) ViewCompat.setAccessibilityLiveRegion(frame, ViewCompat.ACCESSIBILITY_LIVE_REGION_POLITE)
         isClickable = false
         clipChildren = false
     }
@@ -407,6 +548,7 @@ internal class PopupV3RootView(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         viewTreeObserver.addOnGlobalLayoutListener(layoutWatcher)
+        viewTreeObserver.addOnGlobalFocusChangeListener(focusWatcher)
         ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
             requestLayout()
             insets
@@ -416,6 +558,9 @@ internal class PopupV3RootView(
 
     override fun onDetachedFromWindow() {
         viewTreeObserver.removeOnGlobalLayoutListener(layoutWatcher)
+        viewTreeObserver.removeOnGlobalFocusChangeListener(focusWatcher)
+        onHeld?.invoke(HOLD_TOUCH, false)
+        onHeld?.invoke(HOLD_FOCUS, false)
         super.onDetachedFromWindow()
     }
 
@@ -454,7 +599,7 @@ internal class PopupV3RootView(
         if (widthDp != resolvedFor) {
             resolvedFor = widthDp
             resolved = design.frame.resolve(widthDp)
-            frame.applyFrame(resolved, fullscreen = popup.layout == PopupV3.Layout.FULLSCREEN)
+            frame.applyFrame(resolved, fullscreen = popup.layout == PopupV3.Layout.FULLSCREEN, topCorners = popup.layout == PopupV3.Layout.BOTTOM_SHEET)
         }
         val margin = context.popupDp(LAYOUT_MARGIN)
         val safeWidth = (width - left - right).coerceAtLeast(0)
@@ -477,6 +622,38 @@ internal class PopupV3RootView(
                 frameX = left + (safeWidth - frameWidth) / 2
                 frameY = top
                 anchoredBottom = false
+            }
+            PopupV3.Layout.BOTTOM_SHEET -> {
+                val offsetY = context.popupDp(resolved.offsetY)
+                // Над клавиатурой; без неё лист у края экрана, а нижняя зона — отступом содержимого.
+                val keyboard = ime > barBottom
+                val edge = if (keyboard) ime else 0
+                frame.setExtraBottom(if (keyboard) 0 else barBottom)
+                val frameWidth = minOf(context.popupDp(resolved.frameWidth(widthDp)), safeWidth)
+                frame.configure(
+                    frameWidth,
+                    context.popupDp(resolved.frameMinHeight(heightDp)),
+                    resolved.frameHeight(heightDp)?.let(context::popupDp),
+                    minOf((height * SHEET_MAX_HEIGHT).toInt(), height - top - edge - offsetY).coerceAtLeast(0)
+                )
+                frameX = left + (safeWidth - frameWidth) / 2
+                anchoredBottom = true
+                frameY = height - edge - offsetY
+            }
+            PopupV3.Layout.TOAST -> {
+                val offsetY = context.popupDp(resolved.offsetY)
+                val ownLimit = resolved.maxWidth != null && resolved.maxWidthMode != "none"
+                val limit = if (ownLimit) safeWidth else safeWidth - context.popupDp(TOAST_SIDE_GAP)
+                val frameWidth = minOf(context.popupDp(resolved.frameWidth(widthDp)), limit.coerceAtLeast(0))
+                frame.configure(
+                    frameWidth,
+                    context.popupDp(resolved.frameMinHeight(heightDp)),
+                    resolved.frameHeight(heightDp)?.let(context::popupDp),
+                    (height - top - bottom - offsetY - margin).coerceAtLeast(0)
+                )
+                frameX = left + (safeWidth - frameWidth) / 2
+                anchoredBottom = popup.placement == PopupV3.Placement.BOTTOM
+                frameY = if (anchoredBottom) height - bottom - offsetY else top + offsetY
             }
             PopupV3.Layout.BANNER, PopupV3.Layout.INLINE -> {
                 val offsetX = context.popupDp(resolved.offsetX)
@@ -513,6 +690,13 @@ internal class PopupV3RootView(
         frame.layout(frameX, frameY, frameX + frame.measuredWidth, frameY + frame.measuredHeight)
     }
 
+    /** Сдвиг рамки за её край — откуда она выезжает и куда уходит. */
+    private fun offscreen(): Float = if (anchoredBottom) (height - frame.top).toFloat() else -frame.bottom.toFloat()
+
+    /**
+     * Появление: баннер выезжает от края; боттомшит — снизу, тост — от своего края с проявлением
+     * (0,25 с, как web); остальное проявляется. При выключенных анимациях системы — сразу.
+     */
     fun animateIn() {
         overlay?.let { view ->
             view.alpha = 0f
@@ -521,10 +705,15 @@ internal class PopupV3RootView(
         frame.alpha = 0f
         frame.post {
             when (popup.layout) {
-                PopupV3.Layout.BANNER -> {
+                PopupV3.Layout.BANNER, PopupV3.Layout.BOTTOM_SHEET -> {
                     frame.alpha = 1f
-                    frame.translationY = if (anchoredBottom) (height - frame.top).toFloat() else -frame.bottom.toFloat()
-                    frame.animate().translationY(0f).setDuration(ANIMATION_MS).setInterpolator(DecelerateInterpolator()).start()
+                    frame.translationY = offscreen()
+                    frame.animate().translationY(0f).setDuration(EDGE_ANIMATION_MS).setInterpolator(DecelerateInterpolator()).start()
+                }
+                PopupV3.Layout.TOAST -> {
+                    frame.translationY = offscreen()
+                    frame.animate().translationY(0f).alpha(1f).setDuration(EDGE_ANIMATION_MS).setInterpolator(DecelerateInterpolator()).start()
+                    announce()
                 }
                 else -> {
                     frame.scaleX = 0.96f
@@ -533,6 +722,22 @@ internal class PopupV3RootView(
                 }
             }
         }
+    }
+
+    /** Текст тоста для скринридера — как `role="status"` web. */
+    internal fun spokenText(): String = texts(frame).joinToString(". ")
+
+    private fun texts(view: View): List<String> = when {
+        view.visibility != View.VISIBLE -> emptyList()
+        view is android.widget.TextView && view !is EditText -> listOfNotNull(view.text?.toString()?.trim()?.takeIf { it.isNotEmpty() })
+        view is ViewGroup -> (0 until view.childCount).flatMap { texts(view.getChildAt(it)) }
+        else -> emptyList()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun announce() {
+        val manager = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? android.view.accessibility.AccessibilityManager
+        if (manager?.isEnabled == true) spokenText().takeIf { it.isNotEmpty() }?.let(frame::announceForAccessibility)
     }
 
     fun animateOut(end: () -> Unit) {
@@ -546,7 +751,8 @@ internal class PopupV3RootView(
         overlay?.animate()?.alpha(0f)?.setDuration(CLOSE_MS)?.start()
         val animator = frame.animate().setDuration(CLOSE_MS)
         when (popup.layout) {
-            PopupV3.Layout.BANNER -> animator.translationY(if (anchoredBottom) (height - frame.top).toFloat() else -frame.bottom.toFloat())
+            PopupV3.Layout.BANNER, PopupV3.Layout.BOTTOM_SHEET -> animator.translationY(offscreen())
+            PopupV3.Layout.TOAST -> animator.translationY(offscreen()).alpha(0f)
             else -> animator.alpha(0f).scaleX(0.96f).scaleY(0.96f)
         }
         animator.withEndAction(done).start()
@@ -558,21 +764,38 @@ internal class PopupV3RootView(
     companion object {
         const val LAYOUT_MARGIN = 16.0
         const val ANIMATION_MS = 220L
+        const val EDGE_ANIMATION_MS = 250L
         const val CLOSE_MS = 180L
+        const val SHEET_MAX_HEIGHT = 0.9
+        const val TOAST_SIDE_GAP = 32.0
+        const val HOLD_TOUCH = "touch"
+        const val HOLD_FOCUS = "focus"
+
+        /** -1 — свайп вверх (баннер или тост сверху), 1 — вниз (снизу, боттомшит), 0 — без свайпа. */
+        fun swipeEdge(popup: PopupV3): Int = when (popup.layout) {
+            PopupV3.Layout.BOTTOM_SHEET -> 1
+            PopupV3.Layout.BANNER, PopupV3.Layout.TOAST -> if (popup.placement == PopupV3.Placement.BOTTOM) 1 else -1
+            else -> 0
+        }
     }
 }
 
 /**
  * Рамка попапа: фон, граница, радиус и отступ из `frameStyle`; содержимое прокручивается
- * внутри, если выше доступной высоты, — рамка остаётся на месте. У баннера свайп к своему
- * краю закрывает попап, когда прокручивать дальше некуда.
+ * внутри, если выше доступной высоты, — рамка остаётся на месте. У баннера, боттомшита и тоста
+ * свайп к своему краю закрывает попап, когда прокручивать дальше некуда.
+ *
+ * [edgeRules] — пороги боттомшита и тоста ([PopupV3Swipe]): ось жеста фиксируется по первому
+ * сдвигу (горизонтальный — карусели, не закрытию), свайп из поля ввода не начинается, рамка
+ * идёт за пальцем только к краю и иначе пружиной возвращается.
  */
 @SuppressLint("ViewConstructor")
 internal class PopupV3FrameView(
     context: Context,
-    /** -1 — баннер сверху (свайп вверх), 1 — снизу (свайп вниз), 0 — без свайпа. */
+    /** -1 — свайп вверх, 1 — вниз, 0 — без свайпа. */
     private val swipeEdge: Int,
-    private val onSwiped: () -> Unit
+    private val onSwiped: () -> Unit,
+    private val edgeRules: Boolean = false
 ) : FrameLayout(context) {
 
     private val scroll = ScrollView(context).apply {
@@ -584,10 +807,19 @@ internal class PopupV3FrameView(
     private var minHeightPx = 0
     private var fixedHeightPx: Int? = null
     private var maxHeightPx = MAX_HEIGHT
+    private var insetPx = 0
+    private var extraBottomPx = 0
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private var downX = 0f
     private var downY = 0f
+    private var downTime = 0L
     private var dragging = false
+    /** Жест этого касания уже решён: не свайп-закрытие (горизонтальный, из поля ввода, не к краю). */
+    private var declined = false
     private var velocity: VelocityTracker? = null
+
+    /** Палец на рамке: `true` на касании, `false` на отпускании. */
+    var onTouched: ((Boolean) -> Unit)? = null
 
     init {
         addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -600,13 +832,37 @@ internal class PopupV3FrameView(
         scroll.addView(content, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
 
-    fun applyFrame(frame: PopupV3Frame.Resolved, fullscreen: Boolean) {
+    /** [topCorners] — скруглены только верхние углы (боттомшит). */
+    fun applyFrame(frame: PopupV3Frame.Resolved, fullscreen: Boolean, topCorners: Boolean = false) {
         val border = if (fullscreen) 0.0 else frame.borderWidth
         val radius = if (fullscreen) 0.0 else frame.radius
-        background = popupBackground(context, frame.background, radius, border, frame.borderColor)
-        val inset = context.popupDp(frame.padding) + if (border > 0) context.popupDp(border).coerceAtLeast(1) else 0
-        setPadding(inset, inset, inset, inset)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) clipToOutline = radius > 0
+        background = popupBackground(context, frame.background, radius, border, frame.borderColor).apply {
+            if (topCorners) {
+                val r = context.popupDpF(radius)
+                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+            }
+        }
+        insetPx = context.popupDp(frame.padding) + if (border > 0) context.popupDp(border).coerceAtLeast(1) else 0
+        setPadding(insetPx, insetPx, insetPx, insetPx + extraBottomPx)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            if (topCorners && radius > 0) {
+                val r = context.popupDpF(radius)
+                outlineProvider = object : android.view.ViewOutlineProvider() {
+                    override fun getOutline(view: View, outline: android.graphics.Outline) {
+                        // Нижние углы прямые: скруглённый контур уходит за низ рамки.
+                        outline.setRoundRect(0, 0, view.width, view.height + r.toInt(), r)
+                    }
+                }
+            }
+            clipToOutline = radius > 0
+        }
+    }
+
+    /** Добавка к нижнему отступу содержимого — безопасная зона под боттомшитом. */
+    fun setExtraBottom(px: Int) {
+        if (px == extraBottomPx) return
+        extraBottomPx = px
+        setPadding(insetPx, insetPx, insetPx, insetPx + extraBottomPx)
     }
 
     val frameWidth: Int get() = widthPx
@@ -635,33 +891,65 @@ internal class PopupV3FrameView(
         setMeasuredDimension(widthPx, height)
     }
 
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> onTouched?.invoke(true)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> onTouched?.invoke(false)
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
     /** Свайп к краю, когда содержимое дальше в эту сторону не прокручивается. */
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
         if (swipeEdge == 0) return super.onInterceptTouchEvent(event)
+        return track(event) || super.onInterceptTouchEvent(event)
+    }
+
+    /**
+     * Начало свайпа: касание запоминается, на сдвиге решается, свайп ли это к краю. Зовётся и из
+     * [onTouchEvent]: касание мимо дочерних вью (по отступу рамки) достаётся самой рамке, и
+     * перехвата у неё тогда не бывает. `true` — свайп пошёл.
+     */
+    private fun track(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                downX = event.rawX
                 downY = event.rawY
+                downTime = event.eventTime
                 dragging = false
+                // Поле ввода: там свой жест (выделение, курсор).
+                declined = edgeRules && inInput(this, event.rawX, event.rawY)
                 velocity?.recycle()
                 velocity = VelocityTracker.obtain().also { it.addMovement(event) }
             }
             MotionEvent.ACTION_MOVE -> {
+                if (dragging) return true
                 velocity?.addMovement(event)
+                if (declined) return false
+                val dx = event.rawX - downX
                 val dy = event.rawY - downY
+                if (edgeRules && abs(dx) > touchSlop && abs(dx) >= abs(dy)) {
+                    // Ось — по первому сдвигу: горизонтальный жест (карусель) закрытие не начинает.
+                    declined = true
+                    return false
+                }
                 val towardEdge = if (swipeEdge < 0) dy < -touchSlop else dy > touchSlop
                 val canScroll = scroll.canScrollVertically(if (swipeEdge < 0) 1 else -1)
                 if (towardEdge && !canScroll) {
                     dragging = true
+                    animate().cancel()
                     parent?.requestDisallowInterceptTouchEvent(true)
                     return true
                 }
+                if (edgeRules && abs(dy) > touchSlop) declined = true
             }
         }
-        return super.onInterceptTouchEvent(event)
+        return false
     }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (swipeEdge != 0 && !dragging && event.actionMasked == MotionEvent.ACTION_MOVE) track(event)
         if (!dragging) return super.onTouchEvent(event)
         velocity?.addMovement(event)
         val dy = event.rawY - downY
@@ -674,8 +962,17 @@ internal class PopupV3FrameView(
                 val speed = (tracker?.yVelocity ?: 0f) * swipeEdge
                 velocity?.recycle()
                 velocity = null
-                if (abs(translationY) > height / 3f || speed > FLING_DP * resources.displayMetrics.density) {
+                val density = resources.displayMetrics.density.toDouble()
+                val closes = if (edgeRules) {
+                    event.actionMasked == MotionEvent.ACTION_UP &&
+                        PopupV3Swipe.closes(abs(translationY) / density, height / density, event.eventTime - downTime)
+                } else {
+                    abs(translationY) > height / 3f || speed > FLING_DP * resources.displayMetrics.density
+                }
+                if (closes) {
                     onSwiped()
+                } else if (edgeRules) {
+                    animate().translationY(0f).setDuration(SPRING_MS).setInterpolator(android.view.animation.OvershootInterpolator(SPRING_TENSION)).start()
                 } else {
                     animate().translationY(0f).setDuration(150).start()
                 }
@@ -684,8 +981,21 @@ internal class PopupV3FrameView(
         return true
     }
 
+    /** Точка экрана ([x], [y]) попадает в поле ввода внутри [view]. */
+    private fun inInput(view: View, x: Float, y: Float): Boolean {
+        if (!view.isShown) return false
+        val location = IntArray(2)
+        view.getLocationOnScreen(location)
+        if (x < location[0] || y < location[1] || x > location[0] + view.width || y > location[1] + view.height) return false
+        if (view is EditText) return true
+        val group = view as? ViewGroup ?: return false
+        return (0 until group.childCount).any { inInput(group.getChildAt(it), x, y) }
+    }
+
     private companion object {
         const val FLING_DP = 800f
+        const val SPRING_MS = 200L
+        const val SPRING_TENSION = 1.2f
         /** Без предела: верхняя граница размера в `MeasureSpec`. */
         const val MAX_HEIGHT = (1 shl 30) - 1
     }

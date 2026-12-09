@@ -83,11 +83,11 @@ internal class PopupV3Design private constructor(
         private val BACKGROUND_POSITIONS = setOf("center", "top", "bottom", "left", "right")
         private val BACKGROUND_REPEATS = setOf("no-repeat", "repeat", "repeat-x", "repeat-y")
 
-        /** [inline] — встроенный баннер группы: свои умолчания рамки ([PopupV3Frame]). */
-        fun parse(json: JSONObject?, inline: Boolean = false, log: (String) -> Unit = {}): PopupV3Design {
+        /** [layout] — макет попапа: у встроенного баннера, боттомшита и тоста свои умолчания рамки ([PopupV3Frame]). */
+        fun parse(json: JSONObject?, layout: PopupV3.Layout? = null, log: (String) -> Unit = {}): PopupV3Design {
             val design = json ?: JSONObject()
             val variables = PopupV3Variables.parse(design.opt("variables"))
-            val frame = PopupV3Frame(design.optJSONObject("frameStyle") ?: JSONObject(), inline)
+            val frame = PopupV3Frame(design.optJSONObject("frameStyle") ?: JSONObject(), layout)
             val rowsJson = objects(design.opt("rows"))
             var elementsJson = objects(design.opt("elements"))
             if (elementsJson.size > MAX_ELEMENTS) {
@@ -197,10 +197,23 @@ internal class PopupV3Design private constructor(
  * рамка 1 `#e5e7eb`, радиус 16, отступ 20.
  */
 /**
- * [inline] — рамка встроенного баннера группы (DEV-4957): по умолчанию радиус 12 и отступ 16,
- * ширина и её предел не действуют — баннер шириной группы.
+ * [layout] — макет попапа, у части макетов свои умолчания рамки:
+ * - встроенный баннер группы (DEV-4957): радиус 12 и отступ 16, ширина и её предел не действуют —
+ *   баннер шириной группы;
+ * - боттомшит и тост (DEV-4952) — `LAYOUT_FRAME_DEFAULTS` ЛК для ключей, которых нет или они `null`
+ *   (умолчания попадают в дизайн только с первым сохранением в редакторе): боттомшит 100 %, не
+ *   шире 640, без рамки, радиус 16, `offsetY` 0; тост 360 px без предела ширины, радиус 12,
+ *   отступ 16, `offsetY` 20 (как у компилятора), `autoHideSeconds` 5.
  */
-internal class PopupV3Frame(private val json: JSONObject, private val inline: Boolean = false) {
+internal class PopupV3Frame(json: JSONObject, private val layout: PopupV3.Layout? = null) {
+
+    private val inline: Boolean get() = layout == PopupV3.Layout.INLINE
+
+    private val json: JSONObject = LAYOUT_DEFAULTS[layout]?.let { defaults ->
+        JSONObject(json.toString()).also { merged ->
+            defaults.forEach { (key, value) -> if (merged.opt(key) == null || merged.isNull(key)) merged.put(key, value) }
+        }
+    } ?: json
 
     class Resolved(
         val width: Double,
@@ -222,7 +235,11 @@ internal class PopupV3Frame(private val json: JSONObject, private val inline: Bo
         val overlayOpacity: Double,
         val lockBackgroundScroll: Boolean,
         val offsetX: Double,
-        val offsetY: Double
+        val offsetY: Double,
+        /** `lockBackgroundScroll` как задан в дизайне; `null` — не задан (у боттомшита тогда — как затемнение). */
+        val lockBackgroundScrollOwn: Boolean? = null,
+        /** Тост: секунды до автоскрытия, 0–60, 0 — не скрывать; у остальных макетов 0. */
+        val autoHideSeconds: Int = 0
     ) {
         /** Ширина рамки на экране [screenWidth] (логические px): режим ширины и предел. */
         fun frameWidth(screenWidth: Double): Double {
@@ -298,21 +315,41 @@ internal class PopupV3Frame(private val json: JSONObject, private val inline: Bo
             overlayOpacity = PopupV3Values.num(style.opt("overlayOpacity"), 0.5).coerceIn(0.0, 1.0),
             lockBackgroundScroll = PopupV3Values.bool(style.opt("lockBackgroundScroll")) == true,
             offsetX = PopupV3Values.num(style.opt("offsetX"), 0.0).coerceAtLeast(0.0),
-            offsetY = PopupV3Values.num(style.opt("offsetY"), 0.0).coerceAtLeast(0.0)
+            offsetY = PopupV3Values.num(style.opt("offsetY"), 0.0).coerceAtLeast(0.0),
+            lockBackgroundScrollOwn = PopupV3Values.bool(style.opt("lockBackgroundScroll")),
+            autoHideSeconds = if (layout == PopupV3.Layout.TOAST) autoHide(style.opt("autoHideSeconds")) else 0
         )
     }
 
-    private companion object {
-        val OVERRIDABLE = listOf("width", "widthMode", "height", "heightMode", "maxWidth", "maxWidthMode", "minHeight", "padding", "borderRadius")
-        val WIDTH_MODES = setOf("px", "%", "vw")
-        val HEIGHT_MODES = setOf("auto", "px", "%", "vh")
-        val MIN_HEIGHT_MODES = setOf("px", "%", "vh")
-        val MAX_WIDTH_MODES = setOf("none", "px", "%", "vw")
-        const val WHITE = 0xFFFFFFFF.toInt()
-        const val BLACK = 0xFF000000.toInt()
-        const val BORDER = 0xFFE5E7EB.toInt()
-        const val INLINE_RADIUS = 12.0
-        const val INLINE_PADDING = 16.0
+    /** `autoHideSeconds`: целое 0–60; нет, `null` или мусор — 5. */
+    private fun autoHide(raw: Any?): Int =
+        PopupV3Values.num(raw, AUTO_HIDE_DEFAULT.toDouble()).toInt().coerceIn(0, AUTO_HIDE_MAX)
+
+    companion object {
+        const val AUTO_HIDE_DEFAULT = 5
+        const val AUTO_HIDE_MAX = 60
+
+        private val LAYOUT_DEFAULTS: Map<PopupV3.Layout, Map<String, Any>> = mapOf(
+            PopupV3.Layout.BOTTOM_SHEET to mapOf(
+                "width" to 100, "widthMode" to "%", "maxWidth" to 640, "maxWidthMode" to "px",
+                "borderWidth" to 0, "borderRadius" to 16, "offsetY" to 0
+            ),
+            PopupV3.Layout.TOAST to mapOf(
+                "width" to 360, "widthMode" to "px", "maxWidthMode" to "none", "borderRadius" to 12, "padding" to 16,
+                "offsetY" to 20, "autoHideSeconds" to AUTO_HIDE_DEFAULT
+            )
+        )
+
+        private val OVERRIDABLE = listOf("width", "widthMode", "height", "heightMode", "maxWidth", "maxWidthMode", "minHeight", "padding", "borderRadius")
+        private val WIDTH_MODES = setOf("px", "%", "vw")
+        private val HEIGHT_MODES = setOf("auto", "px", "%", "vh")
+        private val MIN_HEIGHT_MODES = setOf("px", "%", "vh")
+        private val MAX_WIDTH_MODES = setOf("none", "px", "%", "vw")
+        private const val WHITE = 0xFFFFFFFF.toInt()
+        private const val BLACK = 0xFF000000.toInt()
+        private const val BORDER = 0xFFE5E7EB.toInt()
+        private const val INLINE_RADIUS = 12.0
+        private const val INLINE_PADDING = 16.0
     }
 }
 

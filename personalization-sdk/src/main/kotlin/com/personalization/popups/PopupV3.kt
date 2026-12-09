@@ -28,7 +28,18 @@ internal class PopupV3(
     /** `priority` баннера в группе, 0–1000; у остальных макетов 0. */
     val priority: Int = 0
 ) {
-    enum class Layout(val code: String) { BANNER("banner"), MODAL("modal"), FULLSCREEN("fullscreen"), INLINE("inline") }
+    enum class Layout(val code: String) {
+        BANNER("banner"),
+        MODAL("modal"),
+        FULLSCREEN("fullscreen"),
+        INLINE("inline"),
+
+        /** Боттомшит (DEV-4952): прижат к низу, слот модалки. */
+        BOTTOM_SHEET("bottom_sheet"),
+
+        /** Тост (DEV-4952): у края `placement`, свой слот на один, поверх модалок; автоскрытие. */
+        TOAST("toast")
+    }
 
     /** [SLOT] — место в группе баннеров на экране приложения (`inline`). */
     enum class Placement { TOP, BOTTOM, CENTER, SLOT }
@@ -51,13 +62,16 @@ internal class PopupV3(
         MANUAL("manual")
     }
 
-    /** Модалка и фуллскрин — один слот на процесс; баннеры живут рядом с ними. */
-    val isModal: Boolean get() = layout == Layout.MODAL || layout == Layout.FULLSCREEN
+    /** Модалка, фуллскрин и боттомшит — один слот на процесс; баннеры и тост живут рядом с ними. */
+    val isModal: Boolean get() = layout == Layout.MODAL || layout == Layout.FULLSCREEN || layout == Layout.BOTTOM_SHEET
+
+    /** Тост: свой слот на один тост, лежит поверх модалок и баннеров. */
+    val isToast: Boolean get() = layout == Layout.TOAST
 
     /** Встроенный баннер группы: показывает [com.personalization.ui.popups.PersonalizationBannerGroupView], не триггер. */
     val isInline: Boolean get() = layout == Layout.INLINE
 
-    val design: PopupV3Design by lazy { PopupV3Design.parse(designJson, inline = isInline) }
+    val design: PopupV3Design by lazy { PopupV3Design.parse(designJson, layout = layout) }
 
     /** Экран подходит: список пуст или в нём есть [screen]. */
     fun matchesScreen(screen: String?): Boolean = targetScreens.isEmpty() || (screen != null && screen in targetScreens)
@@ -97,7 +111,8 @@ internal class PopupV3(
                     ?: if (manual) Trigger.MANUAL else return Parsed.Skipped(rawId, "trigger $triggerCode is not supported on mobile")
             }
             val placement = when (layout) {
-                Layout.BANNER -> if (PopupV3Values.string(json.opt("placement")) == "bottom") Placement.BOTTOM else Placement.TOP
+                Layout.BANNER, Layout.TOAST -> if (PopupV3Values.string(json.opt("placement")) == "bottom") Placement.BOTTOM else Placement.TOP
+                Layout.BOTTOM_SHEET -> Placement.BOTTOM
                 Layout.INLINE -> Placement.SLOT
                 else -> Placement.CENTER
             }
