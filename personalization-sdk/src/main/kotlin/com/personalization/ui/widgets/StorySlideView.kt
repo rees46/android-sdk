@@ -22,6 +22,8 @@ import com.personalization.R
 import com.personalization.stories.models.Slide
 import com.personalization.stories.models.elements.ButtonElement
 import com.personalization.stories.models.elements.HeaderElement
+import com.personalization.stories.models.elements.ProductsElement
+import com.personalization.stories.models.elements.TextBlockElement
 import com.personalization.ui.PersonalizationTheme
 import com.personalization.ui.components.PersonalizationButton
 import com.personalization.ui.components.PersonalizationStoryNavigation
@@ -176,6 +178,19 @@ internal class StorySlideView(
     private val padding = resources.getDimensionPixelSize(R.dimen.personalization_spacing_xl)
 
     /**
+     * Свободная раскладка (DEV-4949): API v3, `layout: 2` и хоть один элемент с рамкой; товарный слайд рисуется своей
+     * карточкой и холста не имеет.
+     */
+    val freeLayout: Boolean = host.v3 && slide.isFreeLayout && slide.layers.isNotEmpty() && StoriesMapping.product(slide)?.item == null
+
+    /** Холст 9:16 свободной раскладки; без неё — `null`. */
+    var canvas: StoryCanvasView? = null
+        private set
+
+    /** Кнопка «Товары» на холсте: открывает шторку товаров. */
+    private var canvasProducts: PersonalizationButton? = null
+
+    /**
      * Анимации появления текстовых блоков, кнопок и опросов (DEV-4948): идут с часами слайда ([advanceAppearance]).
      * Системные анимации выключены — элементы сразу на месте.
      */
@@ -193,6 +208,8 @@ internal class StorySlideView(
         }
         addView(View(context).apply { background = scrim(StoriesMapping.scrimAlpha(slide, host.v3)) }, matchParent())
         addView(StoryTouchLayer(context, host::onTap, host::onHold), matchParent())
+        // Холст — над фоном, затемнением и скримом на всё окно, под шапкой, элементами без рамки и шторкой товаров.
+        if (freeLayout) canvas = StoryCanvasView(context).also { addView(it, matchParent()) }
 
         column.orientation = LinearLayout.VERTICAL
         navigation.closeContentDescription = host.texts.closeLabel
@@ -216,6 +233,7 @@ internal class StorySlideView(
         }
         buildContent()
         addView(column, matchParent())
+        buildCanvas()
         // Опросы — над содержимым слайда и его кнопками, как в веб-SDK; навигация — над ними.
         buildPolls()?.let { layer -> addView(layer, matchParent()) }
         addView(navigationBar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.TOP))
@@ -327,7 +345,7 @@ internal class StorySlideView(
         val middle: View = if (productElement != null && product != null) {
             StoryProductCard.build(context, productElement, product, host, StoriesMapping.slidePromocode(slide))
         } else {
-            StoryTextBlocks.build(context, slide, host, appearance)
+            StoryTextBlocks.build(context, slide, host, appearance, ::placed)
         }
         // Кнопки плеера — справа внизу над содержимым, прямо над кнопками и строкой товаров слайда.
         val actionViews = host.actions.map { action ->
@@ -346,7 +364,7 @@ internal class StorySlideView(
         }
 
         val buttons = StoriesMapping.buttons(slide)
-        buttons.forEach { element -> addButton(element.title, element) { host.onButton(element, product) } }
+        buttons.filterNot(::placed).forEach { element -> addButton(element.title, element) { host.onButton(element, product) } }
         // Без своих кнопок товар открывает кнопка хоста — «More info» (C11); на API v3 её нет, как в веб-SDK.
         if (buttons.isEmpty() && product != null && !host.v3) addButton(host.texts.productButtonText) { host.onProduct(product) }
 
@@ -354,31 +372,80 @@ internal class StorySlideView(
         if (products != null || isVideo) addUsedProducts(products?.first, products?.second.orEmpty())
     }
 
+    /** Элемент стоит на холсте свободной раскладки: у него есть рамка. */
+    private fun placed(element: Any): Boolean = freeLayout && slide.frameOf(element) != null
+
+    /**
+     * Холст свободной раскладки (DEV-4949): элементы с рамкой в порядке слоёв. Текст — шириной рамки, высота по
+     * содержимому; кнопка — размером с рамку; «Товары» — кнопка по рамке, открывает шторку снизу, как раньше; картинка;
+     * опрос — карточкой шириной `w`. Анимации появления — те же, что у элементов вне холста.
+     */
+    private fun buildCanvas() {
+        val layer = canvas?.layer ?: return
+        val products = StoriesMapping.products(slide)
+        slide.layers.forEach { item ->
+            when (val element = item.element) {
+                is TextBlockElement -> if (element.textInput.isNotBlank()) {
+                    val block = StoryTextBlocks.block(context, element, host)
+                    layer.add(block, item.frame)
+                    appearance.add(block, element.animation)
+                }
+                is ButtonElement -> if (element.title.isNotBlank()) {
+                    val button = button(element.title, element) { host.onButton(element, null) }
+                    layer.add(button, item.frame)
+                }
+                is ProductsElement -> if (element === products && usedProducts != null) {
+                    val button = PersonalizationButton(context).apply {
+                        size = PersonalizationButton.Size.SM
+                        buttonView = PersonalizationButton.ButtonView.SECONDARY
+                        rounded = true
+                        text = element.labelShow.takeIf { it.isNotBlank() } ?: host.texts.showProductsText
+                        iconEnd = R.drawable.personalization_ic_angle_up
+                        setOnClickListener { usedProducts?.expanded = true }
+                    }
+                    canvasProducts = button
+                    layer.add(button, item.frame)
+                }
+                is StoryImageElement -> {
+                    val image = StoryLayerImageView(context, element)
+                    host.loadImage(image, element.src)
+                    layer.add(image, item.frame)
+                    appearance.add(image, element.animation)
+                }
+                is StoryPoll -> pollCard(element)?.let { card -> layer.add(card, item.frame, card = true) }
+            }
+        }
+    }
+
     /**
      * Опросы — слой во весь слайд, карточки по `y_offset` слайда, как в веб-SDK ([StoryPollLayer]); под
      * навигацией. Без транспорта (не API v3) их нет.
      */
     private fun buildPolls(): StoryPollLayer? {
-        val polls = host.polls ?: return null
-        if (slide.polls.isEmpty()) return null
+        val free = slide.polls.filterNot(::placed)
+        if (host.polls == null || free.isEmpty()) return null
         val layer = StoryPollLayer(context, ::bottomRowTop)
-        slide.polls.forEach { poll ->
-            lateinit var controller: StoryPollController
-            controller = StoryPollController(poll, storyId, slide.id, polls.transport, polls.texts, onHold = { hold ->
-                val before = pollHolds.isNotEmpty()
-                if (hold) pollHolds.add(controller) else pollHolds.remove(controller)
-                if (before != pollHolds.isNotEmpty()) host.onPollHold(this, pollHolds.isNotEmpty())
-            }, answers = polls.answers, did = polls.did)
-            val card = StoryPollView(context, controller)
-            layer.add(card)
-            appearance.add(card, poll.animation)
-        }
+        free.forEach { poll -> pollCard(poll)?.let(layer::add) }
         pollLayer = layer
         return layer
     }
 
-    /** Карточки опросов слайда. */
-    val pollCards: List<StoryPollView> get() = pollLayer?.cards.orEmpty()
+    /** Карточка опроса [poll] с анимацией появления; без транспорта опросов — `null`. */
+    private fun pollCard(poll: StoryPoll): StoryPollView? {
+        val polls = host.polls ?: return null
+        lateinit var controller: StoryPollController
+        controller = StoryPollController(poll, storyId, slide.id, polls.transport, polls.texts, onHold = { hold ->
+            val before = pollHolds.isNotEmpty()
+            if (hold) pollHolds.add(controller) else pollHolds.remove(controller)
+            if (before != pollHolds.isNotEmpty()) host.onPollHold(this, pollHolds.isNotEmpty())
+        }, answers = polls.answers, did = polls.did)
+        val card = StoryPollView(context, controller)
+        appearance.add(card, poll.animation)
+        return card
+    }
+
+    /** Карточки опросов слайда: вне холста и на нём. */
+    val pollCards: List<StoryPollView> get() = pollLayer?.cards.orEmpty() + canvas?.layer?.cards.orEmpty()
 
     /**
      * Верх ряда низа (кнопка звука, «Используемые товары») в слайде высотой [slideHeight], пока он виден:
@@ -393,14 +460,21 @@ internal class StorySlideView(
     /** Клавиатура окна: [bottom] — сколько она закрывает снизу. Слайд не сжимается — поднимается карточка. */
     fun applyIme(bottom: Int) {
         pollLayer?.setIme(bottom)
+        canvas?.setIme(bottom)
     }
 
     /** Убрать клавиатуру опроса — сворачивание, закрытие просмотра. */
     fun hidePollKeyboard() {
         pollLayer?.hideKeyboard()
+        canvas?.hideKeyboard()
     }
 
     private fun addButton(title: CharSequence, element: ButtonElement? = null, onClick: () -> Unit) {
+        column.addView(button(title, element, onClick), columnParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+    }
+
+    /** Кнопка слайда: вид кита, скругление и рамка DEV-4948, анимация появления. */
+    private fun button(title: CharSequence, element: ButtonElement?, onClick: () -> Unit): PersonalizationButton {
         val button = PersonalizationButton(context).apply {
             size = PersonalizationButton.Size.LG
             buttonView = PersonalizationButton.ButtonView.PRIMARY
@@ -415,7 +489,7 @@ internal class StorySlideView(
             setOnClickListener { onClick() }
         }
         appearance.add(button, element?.animation)
-        column.addView(button, columnParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        return button
     }
 
     private fun addUsedProducts(
@@ -428,7 +502,12 @@ internal class StorySlideView(
             hideText = element?.labelHide?.takeIf { it.isNotBlank() } ?: host.texts.hideProductsText
             imageLoader = { view, item -> item.imageUrl?.let { host.loadImage(view, it) } }
             onProductClick = { item -> products.firstOrNull { it.id == item.id }?.let(host::onCarouselProduct) }
-            onExpandedChange = { open -> host.onSheet(open) }
+            onExpandedChange = { open ->
+                canvasProducts?.visibility = if (open) View.INVISIBLE else View.VISIBLE
+                host.onSheet(open)
+            }
+            // На холсте свёрнутую шторку открывает кнопка «Товары» по рамке (DEV-4949).
+            toggleWhenCollapsed = element == null || !placed(element)
             // На API v3 кнопку звука спрячет [setSoundAvailable], если у ролика точно нет звуковой дорожки.
             showSoundButton = isVideo
             soundOnDescription = host.texts.soundOnLabel
@@ -533,7 +612,7 @@ internal class StorySlideView(
      */
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
         // Клавиатура опроса открыта: тап мимо карточки только прячет её, слайд не листается.
-        val typing = pollLayer?.focusedCard
+        val typing = pollLayer?.focusedCard ?: canvas?.focusedCard
         if (event.actionMasked == MotionEvent.ACTION_DOWN && typing != null && !inside(typing, event) &&
             !inside(navigation.closeButton, event) && !inside(navigation.shareButton, event)
         ) {
@@ -578,8 +657,21 @@ internal class StorySlideView(
         if (view == null || view.visibility != View.VISIBLE) return false
         val location = IntArray(2)
         view.getLocationOnScreen(location)
-        return event.rawX >= location[0] && event.rawX <= location[0] + view.width &&
-            event.rawY >= location[1] && event.rawY <= location[1] + view.height
+        // A card on the canvas is scaled with it.
+        val scale = visualScale(view)
+        return event.rawX >= location[0] && event.rawX <= location[0] + view.width * scale &&
+            event.rawY >= location[1] && event.rawY <= location[1] + view.height * scale
+    }
+
+    /** Масштаб [view] на экране: произведение масштабов его и родителей до слайда. */
+    private fun visualScale(view: View): Float {
+        var scale = 1f
+        var node: View? = view
+        while (node != null && node !== this) {
+            scale *= node.scaleX
+            node = node.parent as? View
+        }
+        return scale
     }
 
     private fun matchParent() = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)

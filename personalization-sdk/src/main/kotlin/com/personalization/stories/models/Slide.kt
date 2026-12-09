@@ -6,6 +6,10 @@ import com.personalization.stories.models.elements.HeaderElement
 import com.personalization.stories.models.elements.ProductElement
 import com.personalization.stories.models.elements.ProductsElement
 import com.personalization.stories.models.elements.TextBlockElement
+import com.personalization.ui.widgets.StoriesLayout
+import com.personalization.ui.widgets.StoryFrame
+import com.personalization.ui.widgets.StoryImageElement
+import com.personalization.ui.widgets.StoryLayer
 import com.personalization.ui.widgets.StoryPoll
 import java.io.Serializable
 import java.util.Objects
@@ -39,7 +43,19 @@ class Slide(json: JSONObject) : Serializable {
      * Stories V2, API v3 only: polls of the slide (`poll` elements). Kept apart from [getElements],
      * so V1 never sees them; not part of equals. Serialized with the slide; no polls — an empty list.
      */
-    internal val polls: List<StoryPoll> = StoryPoll.parseAll(json.optJSONArray("elements"))
+    internal val polls: List<StoryPoll>
+
+    /**
+     * API v3 (DEV-4949): слайд в свободной раскладке (`layout: 2`) — элементы с рамкой стоят на холсте 9:16 ([layers]).
+     * Без ключа — как раньше. Not part of equals.
+     */
+    internal val isFreeLayout: Boolean = StoriesLayout.isFreeLayout(json)
+
+    /**
+     * Слои холста свободной раскладки в порядке `elements` (первый снизу): элементы с рамкой, в том числе `image`.
+     * Элементы без рамки и незнакомых типов сюда не входят и рисуются как раньше. Без свободной раскладки — пусто.
+     */
+    internal val layers: List<StoryLayer>
     /**
      * API v3 (DEV-4948): цвет слоя затемнения `overlay` с прозрачностью `opacity / 100` — над фоном, под элементами;
      * `null` — слоя нет. Not part of equals.
@@ -50,15 +66,28 @@ class Slide(json: JSONObject) : Serializable {
 
     init {
         val elementsJsonArray = json.optJSONArray("elements")
+        val polls = ArrayList<StoryPoll>()
+        val layers = ArrayList<StoryLayer>()
         if (elementsJsonArray != null) {
             for (i in 0 until elementsJsonArray.length()) {
-                val element = createElement(elementsJsonArray.optJSONObject(i))
-                if (element != null) {
-                    elements.add(element)
+                val elementJson = elementsJsonArray.optJSONObject(i) ?: continue
+                val type = elementJson.optString("type", "")
+                // One pass: the layers keep the order of the elements, polls are kept apart from V1 as before.
+                val element: Any? = when (type) {
+                    StoryPoll.ELEMENT_TYPE -> StoryPoll.parse(elementJson)?.also(polls::add)
+                    StoryImageElement.ELEMENT_TYPE -> if (isFreeLayout) StoryImageElement.parse(elementJson) else null
+                    else -> createElement(elementJson)?.also(elements::add)
                 }
+                if (element == null || !isFreeLayout) continue
+                StoriesLayout.frameOf(elementJson, StoriesLayout.autoHeight(type))?.let { frame -> layers += StoryLayer(element, frame) }
             }
         }
+        this.polls = polls
+        this.layers = layers
     }
+
+    /** Рамка элемента [element] слайда на холсте свободной раскладки; нет — `null`. */
+    internal fun frameOf(element: Any): StoryFrame? = layers.firstOrNull { it.element === element }?.frame
 
     fun getElements(): List<Element> {
         return elements
@@ -98,7 +127,8 @@ class Slide(json: JSONObject) : Serializable {
         private const val DEFAULT_DURATION_SECONDS = 5
         private const val DEFAULT_BACKGROUND_COLOR = "#000000"
 
-        private fun createElement(json: JSONObject): Element? {
+        private fun createElement(json: JSONObject?): Element? {
+            if (json == null) return null
             val type = json.optString("type", "")
 
             return when (type) {

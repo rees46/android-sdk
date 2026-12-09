@@ -20,6 +20,7 @@ import com.personalization.ui.PersonalizationTheme
 import com.personalization.Product
 import com.personalization.stories.models.Slide
 import com.personalization.stories.models.elements.ProductElement
+import com.personalization.stories.models.elements.TextBlockElement
 import com.personalization.ui.components.PersonalizationStoryCard
 import com.personalization.ui.components.PersonalizationStoryTextBlock
 import com.personalization.ui.components.PersonalizationToast
@@ -116,44 +117,59 @@ internal object StoryHeader {
  */
 internal object StoryTextBlocks {
 
-    /** [appearance] — анимации появления слайда (DEV-4948). */
-    fun build(context: Context, slide: Slide, host: StorySlideHost, appearance: StoryAppearanceAnimator? = null): View {
+    /**
+     * [appearance] — анимации появления слайда (DEV-4948); [placed] — блок стоит на холсте свободной раскладки
+     * (DEV-4949), здесь его нет.
+     */
+    fun build(
+        context: Context,
+        slide: Slide,
+        host: StorySlideHost,
+        appearance: StoryAppearanceAnimator? = null,
+        placed: (TextBlockElement) -> Boolean = { false }
+    ): View {
         val layer = StoryTextBlockLayer(context)
-        StoriesMapping.textBlocks(slide).forEach { element ->
-            val block = PersonalizationStoryTextBlock(context).apply {
-                text = element.textInput
-                if (host.v3) {
-                    // R4, одно правило на всех платформах: без `font_size` — основной кегль кита.
-                    val size = element.ownFontSize ?: bodyTextSp(context)
-                    textSizeSp = size
-                    lineHeightSp = if (element.textLineSpacing > 0) (size * element.textLineSpacing).toFloat() else null
-                    blockColor = StoriesMapping.textBlockColorV3(element)
-                    bold = element.boldV3
-                    italic = element.italicV3
-                    fontFamily = element.fontType.trim().lowercase().takeIf { it.isNotEmpty() }
-                    // DEV-4947: шрифт проекта по имени, без него — `font_type` того же кегля.
-                    StoriesFonts.resolve(context, element.fontFamily, element.boldV3, element.italicV3)?.let { font ->
-                        fontTypeface = font.typeface
-                        fontStyle = font.style
-                    }
-                } else {
-                    textSizeSp = element.fontSize.toFloat()
-                    lineHeightSp = StoriesMapping.lineHeightSp(element)
-                    blockColor = StoriesMapping.textBlockColor(element)
-                    bold = element.isBold
-                    italic = element.isItalic
-                    fontFamily = element.fontType.takeIf { it.isNotEmpty() }
-                }
-                textColorOverride = if (host.v3) StoriesColor.parse(element.textColor) else StoriesMapping.parseColor(element.textColor)
-                align = StoriesMapping.textAlign(element)
-            }
-            StoriesMapping.textPromocode(element)?.let { code ->
-                block.setOnClickListener { copy(it, code, host) }
-            }
+        StoriesMapping.textBlocks(slide).filterNot(placed).forEach { element ->
+            val block = block(context, element, host)
             layer.add(block, element.offset)
             appearance?.add(block, element.animation)
         }
         return layer
+    }
+
+    /** Текстовый блок [element]: вид по правилам ленты; с промокодом — копирует его по тапу. */
+    fun block(context: Context, element: TextBlockElement, host: StorySlideHost): PersonalizationStoryTextBlock {
+        val block = PersonalizationStoryTextBlock(context).apply {
+            text = element.textInput
+            if (host.v3) {
+                // R4, одно правило на всех платформах: без `font_size` — основной кегль кита.
+                val size = element.ownFontSize ?: bodyTextSp(context)
+                textSizeSp = size
+                lineHeightSp = if (element.textLineSpacing > 0) (size * element.textLineSpacing).toFloat() else null
+                blockColor = StoriesMapping.textBlockColorV3(element)
+                bold = element.boldV3
+                italic = element.italicV3
+                fontFamily = element.fontType.trim().lowercase().takeIf { it.isNotEmpty() }
+                // DEV-4947: шрифт проекта по имени, без него — `font_type` того же кегля.
+                StoriesFonts.resolve(context, element.fontFamily, element.boldV3, element.italicV3)?.let { font ->
+                    fontTypeface = font.typeface
+                    fontStyle = font.style
+                }
+            } else {
+                textSizeSp = element.fontSize.toFloat()
+                lineHeightSp = StoriesMapping.lineHeightSp(element)
+                blockColor = StoriesMapping.textBlockColor(element)
+                bold = element.isBold
+                italic = element.isItalic
+                fontFamily = element.fontType.takeIf { it.isNotEmpty() }
+            }
+            textColorOverride = if (host.v3) StoriesColor.parse(element.textColor) else StoriesMapping.parseColor(element.textColor)
+            align = StoriesMapping.textAlign(element)
+        }
+        StoriesMapping.textPromocode(element)?.let { code ->
+            block.setOnClickListener { copy(it, code, host) }
+        }
+        return block
     }
 
     /** Основной кегль кита (`font_size_base`) в sp. */
