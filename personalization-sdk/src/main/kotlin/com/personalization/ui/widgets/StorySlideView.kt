@@ -112,13 +112,18 @@ internal class StorySlideView(
     /** Ссылка «Поделиться» слайда (API v3); `null` — кнопки нет. */
     val shareUrl: String? = null,
     /** Id сторис — для ответов на опросы. */
-    private val storyId: Int = 0
+    private val storyId: Int = 0,
+    /**
+     * Видео-слайд показывается постером (`preview`, DEV-4951): медленная сеть или видео не стартовало. Слайд тогда —
+     * картинка: таймер идёт по времени слайда, кнопки звука нет, видео не грузится.
+     */
+    val videoPoster: Boolean = false
 ) : FrameLayout(StoriesMapping.slideContext(baseContext, slide, host.v3)) {
 
     enum class ImageState { LOADING, READY, FAILED }
 
     val isMedia = StoriesMapping.isMedia(slide, host.v3)
-    val isVideo = StoriesMapping.isVideo(slide, host.v3)
+    val isVideo = !videoPoster && StoriesMapping.isVideo(slide, host.v3)
 
     /** Слайд в тёмных токенах: медиа или `background_color`, на котором светлый текст контрастнее (API v3) — значки панелей светлые. */
     val isDark = StoriesMapping.isDark(baseContext, slide, host.v3)
@@ -229,7 +234,7 @@ internal class StorySlideView(
 
     /** Картинка слайда или превью видео; у видео готовность решает плеер. */
     fun loadImage() {
-        val url = if (isVideo) slide.preview else slide.background
+        val url = if (isVideo || videoPoster) slide.preview else slide.background
         imageState = ImageState.LOADING
         animation?.stop()
         animation = null

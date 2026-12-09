@@ -172,6 +172,27 @@ class PersonalizationStoriesViewer(
     private val readyTimer = StoryTimer(handler) { onReadyTimeout() }
     private val videoRetryTimer = StoryTimer(handler) { currentSlideView()?.let(::retry) }
     private val shareTimer = StoryTimer(handler) { endShare() }
+
+    /** Старт видео-слайда, который можно показать постером (DEV-4951). */
+    private val videoWatch = StoryVideoWatch(handler) { noData -> giveUpVideo(noData) }
+
+    /** Адрес видео под наблюдением [videoWatch]: байты из сети приходят по нему. */
+    @Volatile
+    private var watchedVideo: String? = null
+    private val videoBytesPending = java.util.concurrent.atomic.AtomicBoolean(false)
+    private var videoBytesSubscription: (() -> Unit)? = null
+
+    /**
+     * Видео этого открытия плеера не получало данных — следующие видео-слайды сразу постером. Новое открытие —
+     * новый просмотр, признак сбрасывается.
+     */
+    private var slowNetwork = false
+
+    /** Слайды (`сторис:слайд`), чьё видео шло, но не началось за 10 с: только они — постером. */
+    private val posterSlides = HashSet<String>()
+
+    /** Медленная сеть, известная заранее (Data Saver, 2G); подменяется в тестах. */
+    internal var networkSlow: () -> Boolean = { StoriesNetwork.isSlow(hostContext) }
     private var player: ExoPlayer? = null
     private var playerSlide: StorySlideView? = null
     private var audioFocus: StoriesAudioFocus? = null
@@ -319,7 +340,8 @@ class PersonalizationStoriesViewer(
         if (!nothingToShow) setupWindow()
 
         root = StoryDismissLayout(hostContext).apply {
-            canDrag = { !state.sheetOpen }
+            // Направление свайпа закрытия — из темы (`close_swipe`, DEV-4951): `any` — оба, как было.
+            canDrag = { !state.sheetOpen && StoriesPlayerBehavior.closesDown(feedSettings) }
             onDragChange = { dragging ->
                 dismissDragging = dragging
                 updateDrag()
@@ -331,7 +353,7 @@ class PersonalizationStoriesViewer(
             onSwipeBack = { dismiss() }
             canSwipeForward = { swipeable() && state.storyIndex == stories.lastIndex && pager.currentItem == stories.lastIndex }
             onSwipeForward = { apply(state.leaveLast()) }
-            canSwipeUp = { swipeable() }
+            canSwipeUp = { swipeable() && StoriesPlayerBehavior.closesUp(feedSettings) }
             onSwipeUp = { dismiss() }
             verticalAsWeb = { v3 }
         }
@@ -433,6 +455,7 @@ class PersonalizationStoriesViewer(
         // Ожидание готовности и автоповтор видео в фоне стоят и потом идут с остатка (F5).
         readyTimer.freeze(background)
         videoRetryTimer.freeze(background)
+        videoWatch.freeze(background)
         sync()
     }
 
@@ -485,6 +508,8 @@ class PersonalizationStoriesViewer(
             stopMedia()
             player?.release()
             player = null
+            videoBytesSubscription?.invoke()
+            videoBytesSubscription = null
             audioFocus?.abandon()
             hostLifecycle?.removeObserver(hostObserver)
             pages.clear()
@@ -955,7 +980,8 @@ class PersonalizationStoriesViewer(
             }
             else -> onMediaReady(view, null)
         }
-        if (view.isMedia) readyTimer.start(READY_TIMEOUT_MS)
+        // Видео, которое может уступить постеру, ждёт [videoWatch]: без данных 3 с, не началось за 10 с.
+        if (view.isMedia && !videoWatch.isWatching) readyTimer.start(READY_TIMEOUT_MS)
     }
 
     private fun onImageState(view: StorySlideView) {
@@ -1006,6 +1032,49 @@ class PersonalizationStoriesViewer(
     private fun cancelMediaTimers() {
         readyTimer.cancel()
         videoRetryTimer.cancel()
+        stopVideoWatch()
+    }
+
+    private fun stopVideoWatch() {
+        videoWatch.stop()
+        watchedVideo = null
+    }
+
+    /**
+     * Видео-слайд уступает постеру (DEV-4951): данных нет 3 с ([noData]) — и следующие видео этого открытия сразу
+     * постером; данные шли, но видео не началось за 10 с — только этот слайд. Слайд строится заново картинкой
+     * `preview` и идёт по своему времени.
+     */
+    internal fun giveUpVideo(noData: Boolean) {
+        if (!created || dismissed) return
+        val view = currentSlideView()?.takeIf { it.isVideo } ?: return
+        if (noData) slowNetwork = true else posterSlides += slideKey(view.storyIndex, view.slideIndex)
+        SdkLogs.log(LogLevel.DEBUG, LogCodes.STORIES, "PersonalizationStoriesViewer: video ${if (noData) "got no data" else "did not start"}, the poster is shown", sdk?.logShopId ?: shopId)
+        cancelMediaTimers()
+        detachPlayer()
+        view.showRetry(false)
+        state.retry()
+        currentPage()?.showSlide(state.slideIndex, force = true)
+        currentSlideView()?.let(::startMedia)
+        sync()
+    }
+
+    private fun slideKey(storyIndex: Int, slideIndex: Int) = "$storyIndex:$slideIndex"
+
+    /** Видео-слайд [slideIndex] сторис [storyIndex] — постером: сеть медленная или этот ролик не стартовал. */
+    private fun posterFor(storyIndex: Int, slideIndex: Int): Boolean {
+        val slide = stories.getOrNull(storyIndex)?.takeIf { slideIndex in 0 until it.slidesCount }?.getSlide(slideIndex) ?: return false
+        if (!StoriesPlayerBehavior.canUsePoster(feedSettings, slide, v3)) return false
+        return slowNetwork || slideKey(storyIndex, slideIndex) in posterSlides || networkSlow()
+    }
+
+    /** Байты видео под наблюдением пришли из сети (поток загрузки): на главном — новое ожидание данных. */
+    private fun onVideoBytes(url: String) {
+        if (url != watchedVideo || !videoBytesPending.compareAndSet(false, true)) return
+        handler.post {
+            videoBytesPending.set(false)
+            if (!dismissed && watchedVideo == url) videoWatch.data()
+        }
     }
 
     /** Уход со слайда: таймеры и повторы отменяются, плеер отдан, GIF стоит. */
@@ -1032,11 +1101,18 @@ class PersonalizationStoriesViewer(
         playerSlide = view
         view.playerView?.player = exo
         exo.setMediaItem(androidx.media3.common.MediaItem.fromUri(view.slide.background))
+        if (StoriesPlayerBehavior.canUsePoster(feedSettings, view.slide, v3)) {
+            if (videoBytesSubscription == null) videoBytesSubscription = StoriesMediaCache.addBytesListener(::onVideoBytes)
+            watchedVideo = android.net.Uri.parse(view.slide.background).toString()
+            videoWatch.start()
+            videoWatch.freeze(hostStopped || !windowFocused)
+        }
         exo.prepare()
         exo.playWhenReady = state.playerShouldPlay
     }
 
     private fun detachPlayer() {
+        stopVideoWatch()
         val view = playerSlide ?: return
         playerSlide = null
         player?.let { exo ->
@@ -1139,7 +1215,8 @@ class PersonalizationStoriesViewer(
         val (storyIndex, slideIndex) = state.upcoming() ?: return
         val next = stories.getOrNull(storyIndex)?.takeIf { slideIndex in 0 until it.slidesCount }?.getSlide(slideIndex) ?: return
         if (StoriesMapping.isVideo(next, v3)) {
-            StoriesMediaCache.preloadVideo(hostContext, next.background)
+            // Постер на медленной сети: видео не грузится вовсе.
+            if (!posterFor(storyIndex, slideIndex)) StoriesMediaCache.preloadVideo(hostContext, next.background)
             preloadImage(next.preview)
         } else if (StoriesMapping.isMedia(next, v3)) {
             preloadImage(next.background)
@@ -1196,13 +1273,14 @@ class PersonalizationStoriesViewer(
             val story = stories.getOrNull(storyIndex) ?: return
             if (index !in 0 until story.slidesCount) return
             val current = slideView
-            if (!force && current != null && current.slideIndex == index && !current.mediaStarted) return
+            val poster = posterFor(storyIndex, index)
+            if (!force && current != null && current.slideIndex == index && !current.mediaStarted && current.videoPoster == poster) return
             if (current != null && current === playerSlide) stopMedia()
             removeAllViews()
             val slide = story.getSlide(index)
             // «Поделиться» — только на API v3, как в веб-SDK: событие `share` есть только там.
             val shareUrl = if (apiV3Domain != null) StoriesShare.slideShareUrl(story, slide) else null
-            val view = StorySlideView(context, storyIndex, index, slide, story.slidesCount, slideHost, shareUrl, story.id)
+            val view = StorySlideView(context, storyIndex, index, slide, story.slidesCount, slideHost, shareUrl, story.id, poster)
             slideView = view
             addView(view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
             // Текущий слайд построен заново — у новой карточки опроса паузы нет.

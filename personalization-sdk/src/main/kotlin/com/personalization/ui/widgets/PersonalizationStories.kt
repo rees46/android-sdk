@@ -98,7 +98,11 @@ class PersonalizationStories @JvmOverloads constructor(
 
     var pollSubmitText: CharSequence
 
-    /** Загруженные сторис — в порядке сервера, без пустых; кампании-ссылки (API v3) — только со ссылкой для Android. */
+    /**
+     * Загруженные сторис — в порядке сервера, без пустых; кампании-ссылки (API v3) — только со ссылкой для Android. При
+     * `viewed_order: end` темы просмотренные — в конце (закреплённые первыми), порядок пересобирается при загрузке и
+     * после закрытия просмотра.
+     */
     var stories: List<Story> = emptyList()
         private set
 
@@ -117,6 +121,9 @@ class PersonalizationStories @JvmOverloads constructor(
     /** Папка «Сохранённые» в конце ленты; строится, когда понадобилась. */
     private var savedFolder: PersonalizationStoryPreview? = null
     private var savedSeq = 0
+
+    /** Просмотренные кампании при прошлой перестановке ленты (`viewed_order: end`): позже просмотренные — в самый конец. */
+    private var viewedBefore: Set<Int> = emptySet()
 
     private var sdk: SDK? = null
     private var instanceHandle: Cancellable? = null
@@ -185,7 +192,9 @@ class PersonalizationStories @JvmOverloads constructor(
         val onLoaded = { feed: StoriesFeed ->
             if (seq == requestSeq) {
                 removeCallbacks(giveUp)
-                stories = feed.stories
+                // Просмотренные — в конец ленты, если тема просит (DEV-4951); при `keep` порядок сервера.
+                stories = StoriesPlayerBehavior.orderViewed(feed.settings, feed.stories)
+                viewedBefore = StoriesPlayerBehavior.viewedIds(stories)
                 feedSettings = feed.settings
                 savedCount = feed.savedCount
                 storiesDomain = domain
@@ -264,7 +273,18 @@ class PersonalizationStories @JvmOverloads constructor(
             story.isFavorite = saved.isFavorite
             story.isViewed = story.isViewed || saved.isViewed
         }
+        reorderFeed()
         render()
+    }
+
+    /**
+     * `viewed_order: end` (DEV-4951): после закрытия просмотра просмотренные уходят в конец, только что просмотренные —
+     * в самый конец. Пока просмотр открыт, порядок не меняется.
+     */
+    private fun reorderFeed() {
+        if (feedSettings.viewedOrder != StoriesFeedSettings.ViewedOrder.END) return
+        stories = StoriesPlayerBehavior.orderViewed(feedSettings, stories, viewedBefore)
+        viewedBefore = StoriesPlayerBehavior.viewedIds(stories)
     }
 
     /**
