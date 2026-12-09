@@ -43,7 +43,9 @@ internal class StoryPoll(
      */
     @Volatile var answer: StoriesPollAnswer?,
     @Volatile var results: StoriesPollResults?,
-    val labels: Labels
+    val labels: Labels,
+    /** Анимация появления карточки (DEV-4948); `null` — видна сразу. */
+    val animation: StoryAnimation? = null
 ) : Serializable {
 
     /** Тон ячейки шкалы: плохо, средне, хорошо. */
@@ -155,7 +157,8 @@ internal class StoryPoll(
                 results = (json.value("results") as? JSONObject)?.let(::results),
                 labels = (json.value("labels") as? JSONObject)?.let { labels ->
                     Labels(labels.string("reanswer"), labels.string("error"), labels.string("submit"))
-                } ?: Labels()
+                } ?: Labels(),
+                animation = StoryAnimation.of(json)
             )
         }
 

@@ -116,7 +116,8 @@ internal object StoryHeader {
  */
 internal object StoryTextBlocks {
 
-    fun build(context: Context, slide: Slide, host: StorySlideHost): View {
+    /** [appearance] — анимации появления слайда (DEV-4948). */
+    fun build(context: Context, slide: Slide, host: StorySlideHost, appearance: StoryAppearanceAnimator? = null): View {
         val layer = StoryTextBlockLayer(context)
         StoriesMapping.textBlocks(slide).forEach { element ->
             val block = PersonalizationStoryTextBlock(context).apply {
@@ -150,6 +151,7 @@ internal object StoryTextBlocks {
                 block.setOnClickListener { copy(it, code, host) }
             }
             layer.add(block, element.offset)
+            appearance?.add(block, element.animation)
         }
         return layer
     }

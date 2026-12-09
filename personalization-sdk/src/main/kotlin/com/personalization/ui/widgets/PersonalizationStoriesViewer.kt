@@ -656,6 +656,8 @@ class PersonalizationStoriesViewer(
             state.videoPosition(exo.currentPosition)
         }
         val move = state.tick(deltaMs)
+        // Анимации появления идут с часами слайда: стоят на паузе и до готовности фона (DEV-4948).
+        if (state.isRunning) view?.advanceAppearance(deltaMs)
         view?.setProgress(state.progress)
         if (move != StoriesViewerState.Move.None) apply(move)
     }

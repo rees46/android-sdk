@@ -1,5 +1,6 @@
 package com.personalization.stories.models.elements
 
+import com.personalization.ui.widgets.StoryAnimation
 import com.personalization.ui.widgets.StorySlidePlacement
 import java.util.Objects
 import org.json.JSONObject
@@ -37,6 +38,9 @@ class TextBlockElement(json: JSONObject) : Element {
     internal val ownBackgroundOpacity: String? = raw(json, "text_background_color_opacity")
         ?.takeUnless { (json.opt("text_background_color_opacity") as? Number)?.toDouble()?.let { number -> number == 0.0 } == true }
     val fontType: String = json.optString("font_type", "")
+
+    /** API v3 (DEV-4948): анимация появления; `null` — блок виден сразу. Not part of equals. */
+    internal val animation: StoryAnimation? = StoryAnimation.of(json)
 
     /**
      * API v3 (DEV-4947): `font_family` — шрифт проекта, встроенный в приложение; `null` — не выбран. Без такого шрифта

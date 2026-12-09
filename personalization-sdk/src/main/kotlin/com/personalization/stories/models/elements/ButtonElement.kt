@@ -1,5 +1,7 @@
 package com.personalization.stories.models.elements
 
+import com.personalization.ui.widgets.StoriesAppearance
+import com.personalization.ui.widgets.StoryAnimation
 import java.util.Objects
 import org.json.JSONObject
 
@@ -9,6 +11,21 @@ class ButtonElement(json: JSONObject) : LinkElement {
     val color: String = json.optString("color", DEFAULT_COLOR)
     val textBold: Boolean = json.optBoolean("text_bold", false)
     override val link: String = getLink(json)
+
+    /** API v3 (DEV-4948): анимация появления; `null` — кнопка видна сразу. Not part of equals. */
+    internal val animation: StoryAnimation? = StoryAnimation.of(json)
+
+    /** API v3 (DEV-4948): скругление, dp, 0–28; `null` — как у кнопки кита. Not part of equals. */
+    internal val borderRadius: Int? = (json.opt("border_radius") as? Number)
+        ?.let { StoriesAppearance.clamp(it, 0, StoriesAppearance.BUTTON_BORDER_RADIUS_MAX.toLong())?.toInt() }
+
+    /** API v3 (DEV-4948): толщина рамки, dp, 1–4; 0 — рамки нет (нет ключа или цвета). Not part of equals. */
+    internal val borderWidth: Int =
+        if (StoriesAppearance.hex(json.opt("border_color")) == null) 0
+        else StoriesAppearance.clamp(json.opt("border_width"), 0, StoriesAppearance.BUTTON_BORDER_WIDTH_MAX.toLong())?.toInt() ?: 0
+
+    /** Цвет рамки, есть при [borderWidth] больше 0. */
+    internal val borderColor: Int? = StoriesAppearance.hex(json.opt("border_color")).takeIf { borderWidth > 0 }
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true

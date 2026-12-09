@@ -40,6 +40,11 @@ class Slide(json: JSONObject) : Serializable {
      * so V1 never sees them; not part of equals. Serialized with the slide; no polls — an empty list.
      */
     internal val polls: List<StoryPoll> = StoryPoll.parseAll(json.optJSONArray("elements"))
+    /**
+     * API v3 (DEV-4948): цвет слоя затемнения `overlay` с прозрачностью `opacity / 100` — над фоном, под элементами;
+     * `null` — слоя нет. Not part of equals.
+     */
+    internal val overlayColor: Int? = com.personalization.ui.widgets.StoriesAppearance.overlayColor(json.opt("overlay"))
     private val elements: MutableList<Element> = ArrayList()
     var isPrepared: Boolean = false
 

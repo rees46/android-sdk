@@ -26,6 +26,7 @@ import com.personalization.ui.PersonalizationTheme
 import com.personalization.ui.components.PersonalizationButton
 import com.personalization.ui.components.PersonalizationStoryNavigation
 import com.personalization.ui.components.PersonalizationStoryUsedProducts
+import kotlin.math.roundToInt
 
 /** Что слайд просит у просмотра: загрузку картинок, навигацию, клики. */
 internal interface StorySlideHost {
@@ -174,12 +175,22 @@ internal class StorySlideView(
     private var keyboardTapPending = false
     private val padding = resources.getDimensionPixelSize(R.dimen.personalization_spacing_xl)
 
+    /**
+     * Анимации появления текстовых блоков, кнопок и опросов (DEV-4948): идут с часами слайда ([advanceAppearance]).
+     * Системные анимации выключены — элементы сразу на месте.
+     */
+    val appearance = StoryAppearanceAnimator(StoriesAppearance.reducedMotion(context))
+
     /** Последние отступы системных панелей — ряд низа может пропасть позже ([setSoundAvailable]). */
     private var appliedInsets: Insets = Insets.NONE
 
     init {
         setBackgroundColor(StoriesMapping.slideColor(slide, host.v3, PersonalizationTheme.color(context, R.color.personalization_background_card)))
         if (isMedia) addMedia()
+        // Затемнение фона (DEV-4948): над картинкой, видео и цветом слайда, под элементами; касаний не берёт.
+        slide.overlayColor?.let { color ->
+            addView(StoryOverlayView(context).apply { setBackgroundColor(color) }, matchParent())
+        }
         addView(View(context).apply { background = scrim(StoriesMapping.scrimAlpha(slide, host.v3)) }, matchParent())
         addView(StoryTouchLayer(context, host::onTap, host::onHold), matchParent())
 
@@ -281,15 +292,22 @@ internal class StorySlideView(
         }
     }
 
-    /** Слайд начат заново (B3): GIF пойдёт с первого кадра, без новой загрузки (F3). */
+    /** Слайд начат заново (B3): GIF пойдёт с первого кадра, без новой загрузки (F3); анимации появления — с начала. */
     fun restartAnimation() {
         animationFromStart = true
+        appearance.reset()
     }
 
-    /** Слайд ушёл с экрана — GIF стоит. */
+    /** Слайд ушёл с экрана — GIF стоит, анимации появления вернутся к началу. */
     fun stopAnimation() {
         animation?.stop()
         animationFromStart = true
+        appearance.reset()
+    }
+
+    /** Часы слайда прошли [deltaMs]: анимации появления идут вместе с ними (DEV-4948). */
+    fun advanceAppearance(deltaMs: Long) {
+        appearance.advance(deltaMs)
     }
 
     private fun setImageState(state: ImageState) {
@@ -309,7 +327,7 @@ internal class StorySlideView(
         val middle: View = if (productElement != null && product != null) {
             StoryProductCard.build(context, productElement, product, host, StoriesMapping.slidePromocode(slide))
         } else {
-            StoryTextBlocks.build(context, slide, host)
+            StoryTextBlocks.build(context, slide, host, appearance)
         }
         // Кнопки плеера — справа внизу над содержимым, прямо над кнопками и строкой товаров слайда.
         val actionViews = host.actions.map { action ->
@@ -328,7 +346,7 @@ internal class StorySlideView(
         }
 
         val buttons = StoriesMapping.buttons(slide)
-        buttons.forEach { element -> addButton(element.title) { host.onButton(element, product) } }
+        buttons.forEach { element -> addButton(element.title, element) { host.onButton(element, product) } }
         // Без своих кнопок товар открывает кнопка хоста — «More info» (C11); на API v3 её нет, как в веб-SDK.
         if (buttons.isEmpty() && product != null && !host.v3) addButton(host.texts.productButtonText) { host.onProduct(product) }
 
@@ -351,7 +369,9 @@ internal class StorySlideView(
                 if (hold) pollHolds.add(controller) else pollHolds.remove(controller)
                 if (before != pollHolds.isNotEmpty()) host.onPollHold(this, pollHolds.isNotEmpty())
             }, answers = polls.answers, did = polls.did)
-            layer.add(StoryPollView(context, controller))
+            val card = StoryPollView(context, controller)
+            layer.add(card)
+            appearance.add(card, poll.animation)
         }
         pollLayer = layer
         return layer
@@ -380,13 +400,21 @@ internal class StorySlideView(
         pollLayer?.hideKeyboard()
     }
 
-    private fun addButton(title: CharSequence, onClick: () -> Unit) {
+    private fun addButton(title: CharSequence, element: ButtonElement? = null, onClick: () -> Unit) {
         val button = PersonalizationButton(context).apply {
             size = PersonalizationButton.Size.LG
             buttonView = PersonalizationButton.ButtonView.PRIMARY
             text = title
+            // DEV-4948: скругление и рамка кнопки; без ключей — вид кита.
+            val density = resources.displayMetrics.density
+            element?.borderRadius?.let { cornerRadiusPx = it * density }
+            element?.borderColor?.let { color ->
+                borderColor = color
+                borderWidthPx = (element.borderWidth * density).roundToInt().coerceAtLeast(1)
+            }
             setOnClickListener { onClick() }
         }
+        appearance.add(button, element?.animation)
         column.addView(button, columnParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
     }
 
@@ -562,6 +590,15 @@ internal class StorySlideView(
             GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(dark, Color.TRANSPARENT, Color.TRANSPARENT, Color.TRANSPARENT, Color.TRANSPARENT, dark)
         )
+    }
+}
+
+/** Слой затемнения слайда (DEV-4948): только цвет, касания и TalkBack проходят сквозь. */
+internal class StoryOverlayView(context: Context) : View(context) {
+    init {
+        isClickable = false
+        isFocusable = false
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 }
 
