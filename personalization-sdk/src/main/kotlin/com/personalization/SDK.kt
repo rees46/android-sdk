@@ -597,6 +597,14 @@ open class SDK {
     internal val requestStream: String
         get() = if (::userSettingsRepository.isInitialized) userSettingsRepository.getStream() else ""
 
+    /** [Rees46Config.apiDomain] of the last initialization: the CDN of the cluster follows it (games). */
+    @Volatile
+    internal var configApiDomain: String? = null
+
+    /** [Rees46Config.appDomain] of the last initialization: the dashboard host of API v3. */
+    @Volatile
+    internal var configAppDomain: String? = null
+
     /** `popups_v3` of the last `/init` answer; null while `/init` has not answered. */
     @Volatile
     internal var popupsV3InitFlag: Boolean? = null
@@ -912,6 +920,8 @@ open class SDK {
 
         initNetworkUseCase(url = baseUrl)
         networkRepository.appDomain = config.appDomain
+        configApiDomain = config.apiDomain
+        configAppDomain = config.appDomain
         released = false
         val coreV2 = CoreSelection.resolve(coreV2Requested, shopId)
         if (coreV2) {

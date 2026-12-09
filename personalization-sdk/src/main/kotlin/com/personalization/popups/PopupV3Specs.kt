@@ -121,6 +121,7 @@ internal object PopupV3Specs {
     }
 
     data class Button(
+        /** `link`, `close`, `copy` или `game` (DEV-4968: только с [gameCode]). */
         val action: String,
         val label: String,
         val href: String?,
@@ -132,14 +133,21 @@ internal object PopupV3Specs {
         val radius: Double,
         val paddingX: Double,
         val paddingY: Double,
-        val fontFamily: String?
+        val fontFamily: String?,
+        /** Код игры кнопки `game`; [href] — запасная ссылка. */
+        val gameCode: String? = null
     )
 
-    /** Кнопка: `link` (и неизвестное действие), `close`, `copy`; у старых документов `buttonHref`. */
+    /** Кнопка: `link` (и неизвестное действие), `close`, `copy`, `game` с `gameCode`; у старых документов `buttonHref`. */
     fun button(element: PopupV3Element, texts: PopupV3Texts): Button {
         val style = element.style
         val close = element.type == PopupV3Element.CLOSE
-        val action = if (close) "close" else style.enum("buttonAction", setOf("link", "close", "copy"), "link")
+        val gameCode = style.string("gameCode")?.trim()?.takeIf { it.isNotEmpty() }
+        val action = if (close) {
+            "close"
+        } else {
+            style.enum("buttonAction", setOf("link", "close", "copy", "game"), "link").let { if (it == "game" && gameCode == null) "link" else it }
+        }
         val label = style.text("buttonText") ?: if (close) "×" else texts.detail
         return Button(
             action = action,
@@ -153,7 +161,8 @@ internal object PopupV3Specs {
             radius = style.num("buttonRadius", if (close) 999.0 else 0.0).coerceAtLeast(0.0),
             paddingX = style.num("buttonPaddingX", if (close) 8.0 else 0.0).coerceAtLeast(0.0),
             paddingY = style.num("buttonPaddingY", if (close) 2.0 else 0.0).coerceAtLeast(0.0),
-            fontFamily = style.string("fontFamily")
+            fontFamily = style.string("fontFamily"),
+            gameCode = gameCode.takeIf { action == "game" }
         )
     }
 

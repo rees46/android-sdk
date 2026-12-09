@@ -60,6 +60,9 @@ internal interface PopupV3Actions {
     fun saveProfile(spec: PopupV3Specs.Form, values: Map<String, String>, consent: Boolean, callback: (String?) -> Unit)
     fun review(spec: PopupV3Specs.Survey, rate: Int, comment: String?, callback: (String?) -> Unit)
     fun product(product: PersonalizationProduct)
+
+    /** Кнопка «Игра» (DEV-4968): открыть игру [code]; не вышло — запасная ссылка [fallback]. */
+    fun game(code: String, fallback: String?) = openLink(fallback)
 }
 
 /** Состояние элементов, которое переживает пересоздание окна (поворот): поля, галочки, оценки. */
@@ -235,6 +238,10 @@ internal object PopupV3Renderer {
         view.setOnClickListener {
             when (spec.action) {
                 "close" -> ctx.actions.close()
+                "game" -> {
+                    ctx.actions.click()
+                    ctx.actions.game(spec.gameCode.orEmpty(), ctx.runtime(spec.href))
+                }
                 "copy" -> {
                     ctx.actions.click()
                     ctx.actions.copy(ctx.runtime(spec.copyText).orEmpty())

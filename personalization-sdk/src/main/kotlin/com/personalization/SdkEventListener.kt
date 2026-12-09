@@ -11,7 +11,7 @@ enum class SdkEventSource(val value: String) {
     STORIES("stories"),
     POPUP("popup"),
 
-    /** Reserved: games send no events yet. */
+    /** Games (DEV-4968): `game_open`, `game_start`, `game_finish`, `game_close`; `campaign_id` is the code of the game. */
     GAME("game");
 
     companion object {

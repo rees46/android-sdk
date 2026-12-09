@@ -706,8 +706,28 @@ internal class PopupV3ActionHandler(
     private val context: () -> Context,
     private val onClose: () -> Unit,
     /** Хост открыл ссылку или товар у себя: попап уходит, как со страницы web при переходе, — без `close`. */
-    private val onNavigate: () -> Unit = {}
+    private val onNavigate: () -> Unit = {},
+    /** Игра открылась: окно попапа закрывается с `close`, как `closePopup()` web; баннер группы остаётся. */
+    private val onGame: () -> Unit = onClose
 ) : PopupV3Actions {
+
+    /** Открытие игры; в тестах — подмена. */
+    internal var games: (context: Context, code: String, sdk: SDK, popupId: String, host: String) -> Boolean = { context, code, sdk, popupId, host ->
+        com.personalization.games.PersonalizationGames.open(
+            context, code, sdk, null, com.personalization.games.PersonalizationGameSource.POPUP, popupId, host, null
+        )
+    }
+
+    /** Игра с `source=popup` и id попапа на хосте попапов; не открылась — запасная ссылка. */
+    override fun game(code: String, fallback: String?) {
+        val opened = code.isNotBlank() && try {
+            games(context(), code, sdk, popupId.toString(), appHost())
+        } catch (throwable: Throwable) {
+            popupsV3Log(sdk, LogLevel.ERROR, "popups v3: the game could not be opened", throwable = throwable)
+            false
+        }
+        if (opened) onGame() else openLink(fallback)
+    }
 
     /** Транспорт опросов; в тестах — подмена. */
     internal var reviews: com.personalization.ui.widgets.StoriesPollsTransport? = null

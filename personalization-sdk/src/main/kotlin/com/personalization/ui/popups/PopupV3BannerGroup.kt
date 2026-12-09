@@ -283,7 +283,9 @@ class PersonalizationBannerGroupView @JvmOverloads constructor(
             context = { context },
             onClose = { closeBanner(popup) },
             // Ссылка, открытая хостом, баннер не убирает: он часть экрана.
-            onNavigate = {}
+            onNavigate = {},
+            // Игра поверх экрана: баннер остаётся в группе.
+            onGame = {}
         )
         return PopupV3BannerView(context, popup, variables, actions, host.sdk)
     }

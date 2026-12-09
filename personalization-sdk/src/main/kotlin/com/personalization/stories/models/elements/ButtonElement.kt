@@ -12,6 +12,18 @@ class ButtonElement(json: JSONObject) : LinkElement {
     val textBold: Boolean = json.optBoolean("text_bold", false)
     override val link: String = getLink(json)
 
+    /**
+     * API v3 (DEV-4968): действие кнопки — `link` (по умолчанию) или `game`; `game` без [gameCode]
+     * работает как ссылка. Not part of equals.
+     */
+    val action: String = if (json.optString("action") == ACTION_GAME && json.optString("game_code").isNotBlank()) ACTION_GAME else ACTION_LINK
+
+    /** Код игры кнопки `action: game`; ссылки кнопки — запасные. Not part of equals. */
+    val gameCode: String? = json.optString("game_code").trim().takeIf { it.isNotEmpty() && action == ACTION_GAME }
+
+    /** Кнопка открывает игру. */
+    val isGame: Boolean get() = action == ACTION_GAME
+
     /** API v3 (DEV-4948): анимация появления; `null` — кнопка видна сразу. Not part of equals. */
     internal val animation: StoryAnimation? = StoryAnimation.of(json)
 
@@ -48,5 +60,7 @@ class ButtonElement(json: JSONObject) : LinkElement {
     companion object {
         private const val DEFAULT_BACKGROUND = "#FFFFFF"
         private const val DEFAULT_COLOR = "#000000"
+        const val ACTION_LINK = "link"
+        const val ACTION_GAME = "game"
     }
 }

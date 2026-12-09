@@ -717,6 +717,7 @@ class PersonalizationStoriesViewer(
         }
 
         override fun onButton(button: com.personalization.stories.models.elements.ButtonElement, product: com.personalization.Product?) {
+            if (button.isGame && v3 && openGame(button)) return
             val link = button.link
             val opensProduct = link.isEmpty() && product != null && !v3
             track("click", clickParams(if (opensProduct) StoriesMapping.productLink(product!!) else link, product?.takeIf { opensProduct }))
@@ -923,6 +924,53 @@ class PersonalizationStoriesViewer(
         if (!created || dismissed) return
         state.setPaused(Pause.SHARE, false)
         sync()
+    }
+
+    /**
+     * Кнопка «Игра» (DEV-4968, как `gameButtonClick` веб-SDK): плеер на паузе, `click` (с запасной
+     * ссылкой, если она есть), игра поверх плеера с `source=story` и id кампании; закрыли игру —
+     * снимается только её пауза. Игра не открылась — `false`, кнопка работает как ссылка.
+     */
+    private fun openGame(button: com.personalization.stories.models.elements.ButtonElement): Boolean {
+        val code = button.gameCode ?: return false
+        if (!created || dismissed) return false
+        val story = stories.getOrNull(state.storyIndex) ?: return false
+        val instance = sdk ?: return false
+        state.setPaused(Pause.GAME, true)
+        sync()
+        track("click", if (button.link.isNotEmpty()) clickParams(button.link) else emptyMap())
+        val opened = games.open(
+            hostContext, code, instance, null, com.personalization.games.PersonalizationGameSource.STORY,
+            story.id.toString(), apiV3Domain
+        ) {
+            if (created && !dismissed) {
+                state.setPaused(Pause.GAME, false)
+                sync()
+            }
+        }
+        if (!opened) {
+            state.setPaused(Pause.GAME, false)
+            sync()
+        }
+        return opened
+    }
+
+    /** Открытие игры; в тестах — подмена. */
+    internal var games: StoryGames = StoryGames { context, code, sdk, shopId, source, sourceId, host, onClose ->
+        com.personalization.games.PersonalizationGames.open(context, code, sdk, shopId, source, sourceId, host, onClose)
+    }
+
+    internal fun interface StoryGames {
+        fun open(
+            context: android.content.Context,
+            code: String,
+            sdk: SDK?,
+            shopId: String?,
+            source: com.personalization.games.PersonalizationGameSource,
+            sourceId: String?,
+            sourceHost: String?,
+            onClose: (() -> Unit)?
+        ): Boolean
     }
 
     /** API v3: считать время текущего слайда; прогресс — его показа ([StoriesViewerState.progressOf]). */
