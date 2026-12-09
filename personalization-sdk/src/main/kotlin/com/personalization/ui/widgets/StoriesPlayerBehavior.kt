@@ -68,6 +68,9 @@ internal object StoriesPlayerBehavior {
  * Медленная сеть, известная заранее (DEV-4951): режим экономии трафика (Data Saver) на тарифицируемой сети или
  * сотовая 2G — GPRS, EDGE, CDMA, 1xRTT, iDEN, GSM. 3G не считается: на нём видео обычно играет. Видео тогда не
  * грузится вовсе. Ошибка системы — не медленная: ложное срабатывание отключило бы видео у всех.
+ *
+ * Видео-превью ленты (DEV-4943, как `effectiveType` `3g` веб-SDK) медленной считают и 3G ([isSlow] с `threeG`): UMTS,
+ * EVDO, HSPA, HSPA+, eHRPD, TD-SCDMA.
  */
 internal object StoriesNetwork {
 
@@ -81,7 +84,21 @@ internal object StoriesNetwork {
         TelephonyManager.NETWORK_TYPE_GSM
     )
 
-    fun isSlow(context: Context): Boolean = runCatching {
+    @SuppressLint("InlinedApi")
+    private val THREE_G_TYPES = setOf(
+        TelephonyManager.NETWORK_TYPE_UMTS,
+        TelephonyManager.NETWORK_TYPE_EVDO_0,
+        TelephonyManager.NETWORK_TYPE_EVDO_A,
+        TelephonyManager.NETWORK_TYPE_EVDO_B,
+        TelephonyManager.NETWORK_TYPE_HSDPA,
+        TelephonyManager.NETWORK_TYPE_HSUPA,
+        TelephonyManager.NETWORK_TYPE_HSPA,
+        TelephonyManager.NETWORK_TYPE_HSPAP,
+        TelephonyManager.NETWORK_TYPE_EHRPD,
+        TelephonyManager.NETWORK_TYPE_TD_SCDMA
+    )
+
+    fun isSlow(context: Context, threeG: Boolean = false): Boolean = runCatching {
         val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && connectivity.isActiveNetworkMetered &&
             connectivity.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
@@ -90,7 +107,8 @@ internal object StoriesNetwork {
         @Suppress("DEPRECATION")
         val network = connectivity.activeNetworkInfo
         @Suppress("DEPRECATION")
-        network != null && network.isConnected && network.type == ConnectivityManager.TYPE_MOBILE && network.subtype in SLOW_TYPES
+        network != null && network.isConnected && network.type == ConnectivityManager.TYPE_MOBILE &&
+            (network.subtype in SLOW_TYPES || threeG && network.subtype in THREE_G_TYPES)
     }.getOrDefault(false)
 }
 

@@ -128,6 +128,16 @@ class PersonalizationStories @JvmOverloads constructor(
     private var sdk: SDK? = null
     private var instanceHandle: Cancellable? = null
     private var viewer: PersonalizationStoriesViewer? = null
+        set(value) {
+            field = value
+            // The player covers the feed: its video previews wait.
+            avatarVideos.suspended = value != null
+        }
+
+    /** Видео-превью кампаний (`avatar_video`, API v3, DEV-4943). */
+    internal val avatarVideos = StoryAvatarVideos(bar) { index ->
+        if (storiesDomain == null) "" else stories.getOrNull(index)?.avatarVideo.orEmpty()
+    }
     private var requestSeq = 0
     private var pendingOpen: (() -> Unit)? = null
 
@@ -198,6 +208,7 @@ class PersonalizationStories @JvmOverloads constructor(
                 feedSettings = feed.settings
                 savedCount = feed.savedCount
                 storiesDomain = domain
+                avatarVideos.reset()
                 render()
                 pendingOpen?.also { pendingOpen = null }?.invoke()
             }
@@ -360,6 +371,7 @@ class PersonalizationStories @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        avatarVideos.attach()
         if (sdk != null || stories.isNotEmpty()) return
         startGiveUp()
         instanceHandle = try {
@@ -374,7 +386,14 @@ class PersonalizationStories @JvmOverloads constructor(
         }
     }
 
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        // The app goes to the background or comes back: the video previews pause or play.
+        avatarVideos.windowVisible = visibility == View.VISIBLE
+    }
+
     override fun onDetachedFromWindow() {
+        avatarVideos.detach()
         // A late answer of the "Saved" folder opens nothing.
         savedSeq++
         instanceHandle?.cancel()

@@ -77,6 +77,10 @@ class PersonalizationStoryCover @JvmOverloads constructor(
     /** Круглая картинка обложки. */
     val imageView: ImageView = StoryCircleImageView(context)
 
+    /** Видео-превью кампании под картинкой (DEV-4943); `null` — только картинка. */
+    internal var videoView: View? = null
+        private set
+
     private val pinBadge = FrameLayout(context)
     private val star = AppCompatImageView(context)
     private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -107,10 +111,32 @@ class PersonalizationStoryCover @JvmOverloads constructor(
         applyState()
     }
 
+    /**
+     * Видео-превью (DEV-4943) — на месте картинки и под ней: картинка остаётся постером, пока [showPoster] не уберёт
+     * её с первым кадром. `null` — убрать видео, картинка снова видна.
+     */
+    internal fun setVideoView(view: View?) {
+        if (videoView === view) return
+        videoView?.let(::removeView)
+        videoView = view
+        if (view != null) {
+            (view.parent as? android.view.ViewGroup)?.removeView(view)
+            addView(view, 0, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        } else {
+            showPoster(true)
+        }
+    }
+
+    /** Картинка-постер над видео видна или нет (первый кадр видео показан). */
+    internal fun showPoster(show: Boolean) {
+        imageView.visibility = if (show || videoView == null) View.VISIBLE else View.INVISIBLE
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val inset = dp(RING_DP + GAP_DP)
         val image = MeasureSpec.makeMeasureSpec(coverSize - inset * 2, MeasureSpec.EXACTLY)
         imageView.measure(image, image)
+        videoView?.measure(image, image)
         val badge = MeasureSpec.makeMeasureSpec(dp(PIN_BADGE_DP), MeasureSpec.EXACTLY)
         pinBadge.measure(badge, badge)
         setMeasuredDimension(coverSize, coverSize)
@@ -119,6 +145,7 @@ class PersonalizationStoryCover @JvmOverloads constructor(
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         val inset = dp(RING_DP + GAP_DP)
         imageView.layout(inset, inset, coverSize - inset, coverSize - inset)
+        videoView?.layout(inset, inset, coverSize - inset, coverSize - inset)
         // В макете звезда стоит в 62,62 при обложке 88 — прижата к правому нижнему углу
         // с отступом 2 от края.
         val badgeEnd = coverSize - dp(PIN_BADGE_INSET_DP)
@@ -327,6 +354,20 @@ class PersonalizationStoriesBar @JvmOverloads constructor(
 
     private var skeletonCount = 0
 
+    /** Превью кампаний после последней отрисовки [items], по индексу (видео-превью, DEV-4943). */
+    internal val previews = ArrayList<PersonalizationStoryPreview>()
+
+    /** Лента перерисована: превью новые. */
+    internal var onRendered: (() -> Unit)? = null
+
+    /** Ленту прокрутили. */
+    internal var onScrolled: (() -> Unit)? = null
+
+    override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
+        super.onScrollChanged(l, t, oldl, oldt)
+        onScrolled?.invoke()
+    }
+
     init {
         isHorizontalScrollBarEnabled = false
         clipToPadding = false
@@ -340,6 +381,8 @@ class PersonalizationStoriesBar @JvmOverloads constructor(
     fun showSkeleton(count: Int = 4) {
         skeletonCount = count
         row.removeAllViews()
+        previews.clear()
+        onRendered?.invoke()
         repeat(count) { index ->
             row.addView(
                 PersonalizationStoryPreview(context).apply {
@@ -354,6 +397,7 @@ class PersonalizationStoriesBar @JvmOverloads constructor(
     private fun render() {
         skeletonCount = 0
         row.removeAllViews()
+        previews.clear()
         items.forEachIndexed { index, item ->
             val preview = PersonalizationStoryPreview(context).apply {
                 cover.coverSize = coverSize
@@ -368,11 +412,13 @@ class PersonalizationStoriesBar @JvmOverloads constructor(
                 imageLoader?.invoke(preview.cover.imageView, url)
             }
             row.addView(preview, itemParams(index))
+            previews += preview
         }
         footer?.let { view ->
             (view.parent as? android.view.ViewGroup)?.removeView(view)
             row.addView(view, itemParams(items.size))
         }
+        onRendered?.invoke()
     }
 
     private fun itemParams(index: Int) =

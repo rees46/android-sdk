@@ -6,6 +6,13 @@ import org.json.JSONObject
 class Story(json: JSONObject) {
     val id: Int = json.optInt("id", 0)
     val avatar: String = json.optString("avatar", "")
+
+    /**
+     * API v3 (DEV-4943): видео-превью кампании в ленте — http(s)-ссылка на mp4 (`avatar_video`), пусто — нет. Играет
+     * в превью без звука и по кругу, [avatar] — его постер. Плеер и папка «Сохранённые» показывают [avatar]. Not part
+     * of equals.
+     */
+    val avatarVideo: String = (json.opt("avatar_video") as? String)?.trim()?.takeIf { it.matches(HTTP_URL) }.orEmpty()
     val name: String = json.optString("name", "")
     var isViewed: Boolean = json.optBoolean("viewed", false)
     /** Pinned in the feed by the block rules (`pinned`, the "Pinned" star of the cover); not the "Save" button. */
@@ -68,6 +75,8 @@ class Story(json: JSONObject) {
     companion object {
         const val TYPE_DEFAULT = "default"
         const val TYPE_LINK = "link"
+
+        private val HTTP_URL = Regex("^https?://.+", RegexOption.IGNORE_CASE)
     }
 
     override fun equals(other: Any?): Boolean {
