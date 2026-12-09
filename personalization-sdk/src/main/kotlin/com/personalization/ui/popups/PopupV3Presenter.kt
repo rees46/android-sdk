@@ -85,7 +85,10 @@ internal fun popupTexts(context: Context): PopupV3Texts = with(context) {
         thanks = getString(R.string.personalization_popups_thanks),
         genderMale = getString(R.string.personalization_popups_gender_male),
         genderFemale = getString(R.string.personalization_popups_gender_female),
-        sendFailed = getString(R.string.personalization_popups_send_failed)
+        sendFailed = getString(R.string.personalization_popups_send_failed),
+        previous = getString(R.string.personalization_popups_previous),
+        next = getString(R.string.personalization_popups_next),
+        slide = getString(R.string.personalization_popups_slide, 0).replace("0", "%d")
     )
 }
 

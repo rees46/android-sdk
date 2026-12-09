@@ -127,7 +127,8 @@ internal object PopupV3Renderer {
         PopupV3Element.FORM to ElementRenderer(::form),
         PopupV3Element.PROMO_CODE to ElementRenderer(::promo),
         PopupV3Element.SURVEY to ElementRenderer(::survey),
-        PopupV3Element.RECOMMENDATION to ElementRenderer(::recommendation)
+        PopupV3Element.RECOMMENDATION to ElementRenderer(::recommendation),
+        PopupV3Element.SLIDE to ElementRenderer(::slide)
     )
 
     /** Содержимое рамки: строки сетки или, у старого дизайна, элементы в потоке. */
@@ -843,6 +844,16 @@ internal object PopupV3Renderer {
             addView(block, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             ctx.sdk?.let(block::attach)
         }
+    }
+
+    /** Карусель (DEV-4953); без слайдов не рисуется. */
+    private fun slide(element: PopupV3Element, ctx: PopupV3RenderContext): View? {
+        val spec = PopupV3Specs.carousel(element, ctx.texts)
+        if (spec.slides.isEmpty()) {
+            ctx.log("popups v3: carousel ${element.id} has no slides")
+            return null
+        }
+        return PopupV3SlideView(ctx.context, spec, ctx)
     }
 
     fun isEmail(value: String): Boolean = Patterns.EMAIL_ADDRESS.matcher(value).matches()

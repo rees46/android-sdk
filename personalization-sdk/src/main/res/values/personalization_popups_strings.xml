@@ -16,4 +16,7 @@
     <string name="personalization_popups_gender_male">Male</string>
     <string name="personalization_popups_gender_female">Female</string>
     <string name="personalization_popups_send_failed">Could not send. Try again</string>
+    <string name="personalization_popups_previous">Previous</string>
+    <string name="personalization_popups_next">Next</string>
+    <string name="personalization_popups_slide">Slide %1$d</string>
 </resources>

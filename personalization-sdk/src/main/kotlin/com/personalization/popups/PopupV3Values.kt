@@ -271,11 +271,11 @@ internal object PopupV3Variables {
 /** Ссылки и адреса картинок из дизайна. */
 internal object PopupV3Links {
 
-    private val BLOCKED = Regex("^\\s*(javascript|data|vbscript):", RegexOption.IGNORE_CASE)
+    private val BLOCKED = Regex("^\\s*(javascript|data|vbscript|file):", RegexOption.IGNORE_CASE)
     private val IMAGE = Regex("^https?://", RegexOption.IGNORE_CASE)
 
     /**
-     * Ссылка, которую можно открыть: непустая, без `javascript:`/`data:`. Deep link приложения
+     * Ссылка, которую можно открыть: непустая, без `javascript:`, `data:`, `vbscript:`, `file:`. Deep link приложения
      * (`myapp://…`) разрешён — в отличие от web, где компилятор оставляет только http/https/mailto/tel.
      */
     fun safe(url: String?): String? {

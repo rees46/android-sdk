@@ -19,7 +19,11 @@ internal data class PopupV3Texts(
     val thanks: String = "Thank you!",
     val genderMale: String = "Male",
     val genderFemale: String = "Female",
-    val sendFailed: String = "Could not send. Try again"
+    val sendFailed: String = "Could not send. Try again",
+    val previous: String = "Previous",
+    val next: String = "Next",
+    /** Подпись точки карусели: `%d` — номер слайда. */
+    val slide: String = "Slide %d"
 )
 
 /**
@@ -83,7 +87,8 @@ internal object PopupV3Specs {
                 paddingX = style.num("paddingX", 12.0).coerceAtLeast(0.0),
                 paddingY = style.num("paddingY", 12.0).coerceAtLeast(0.0)
             )
-            PopupV3Element.RECOMMENDATION -> base.copy(
+            // Карусель рисует фон и рамку сама: коробка прозрачная, как `box_declarations` компилятора.
+            PopupV3Element.RECOMMENDATION, PopupV3Element.SLIDE -> base.copy(
                 background = TRANSPARENT, borderWidth = 0.0, paddingX = 0.0, paddingY = 0.0,
                 shadowY = 0.0, shadowBlur = 0.0
             )
@@ -506,6 +511,97 @@ internal object PopupV3Specs {
             button = formButton(style)
         )
     }
+
+    data class Slide(
+        /** Картинка: только http(s); `null` — слайд без картинки, подпись по центру. */
+        val imageUrl: String?,
+        val imageAlt: String,
+        val message: String?,
+        /** Ссылка слайда (тап по слайду): безопасная, `null` — нет. */
+        val href: String?,
+        val buttonText: String?,
+        /** `link`, `next` или `close`; кнопки нет, если нет текста или у `link` нет адреса. */
+        val buttonAction: String,
+        /** Адрес кнопки `link`: `buttonHref`, иначе ссылка слайда. */
+        val buttonHref: String?
+    ) {
+        val hasButton: Boolean get() = buttonText != null && (buttonAction != "link" || buttonHref != null)
+    }
+
+    data class Carousel(
+        val slides: List<Slide>,
+        val height: Double,
+        val autoplay: Boolean,
+        val intervalMs: Long,
+        val showArrows: Boolean,
+        val showDots: Boolean,
+        val fit: String,
+        val background: Int,
+        val textColor: Int,
+        val radius: Double,
+        val borderWidth: Double,
+        val borderColor: Int,
+        val align: String,
+        val fontSize: Double,
+        val fontWeight: Double,
+        val lineHeight: Double,
+        val fontFamily: String?,
+        val buttonBackground: Int,
+        val buttonTextColor: Int,
+        val buttonRadius: Double
+    )
+
+    const val MAX_SLIDES = 12
+
+    /**
+     * Карусель (`slide`, DEV-4953) — как `Elements::Slide` компилятора: до 12 слайдов-объектов в порядке
+     * массива; высота не меньше 80 (220); интервал не меньше 1000 (4000); стрелки, точки и автопрокрутка —
+     * только при двух слайдах и больше. Ссылки — со статическими и платформенными переменными, только
+     * безопасные ([PopupV3Links.safe]); кнопка-ссылка без адреса не выводится.
+     */
+    fun carousel(element: PopupV3Element, texts: PopupV3Texts): Carousel {
+        val style = element.style
+        val vars = style.variables
+        fun link(raw: Any?): String? = PopupV3Values.present(raw)?.let { PopupV3Links.safe(PopupV3Variables.applyStatic(it.trim(), vars, link = true)) }
+        val slides = objects(style.own("slides")).take(MAX_SLIDES).map { slide ->
+            val href = link(slide.opt("linkHref"))
+            val action = PopupV3Values.string(slide.opt("buttonAction")).takeIf { it in SLIDE_ACTIONS } ?: "link"
+            Slide(
+                imageUrl = PopupV3Values.present(slide.opt("imageUrl"))?.let { PopupV3Links.image(PopupV3Variables.applyStatic(it, vars, link = true)) },
+                imageAlt = PopupV3Values.present(slide.opt("imageAlt")) ?: texts.image,
+                message = PopupV3Values.present(slide.opt("message"))?.trim()?.let { PopupV3Variables.applyStatic(it, vars) },
+                href = href,
+                buttonText = PopupV3Values.present(slide.opt("buttonText"))?.trim()?.let { PopupV3Variables.applyStatic(it, vars) },
+                buttonAction = action,
+                buttonHref = if (action == "link") link(slide.opt("buttonHref")) ?: href else null
+            )
+        }
+        val many = slides.size > 1
+        return Carousel(
+            slides = slides,
+            height = maxOf(style.num("slideHeight", 220.0), 80.0),
+            autoplay = PopupV3Values.bool(style.raw("slideAutoplay")) != false && many,
+            intervalMs = maxOf(style.num("slideIntervalMs", 4000.0), 1000.0).toLong(),
+            showArrows = PopupV3Values.bool(style.raw("slideShowArrows")) != false && many,
+            showDots = PopupV3Values.bool(style.raw("slideShowDots")) != false && many,
+            fit = style.enum("imageObjectFit", setOf("cover", "contain", "fill", "none"), "cover"),
+            background = style.color("bgColor", 0xFF0F172A.toInt()),
+            textColor = style.color("textColor", WHITE),
+            radius = style.num("borderRadius", 12.0).coerceAtLeast(0.0),
+            borderWidth = style.num("borderWidth", 0.0).coerceAtLeast(0.0),
+            borderColor = style.color("borderColor", 0xFFE2E8F0.toInt()),
+            align = style.enum("messageAlign", ALIGNS, "center"),
+            fontSize = style.num("messageFontSize", style.num("fontSize", 16.0)),
+            fontWeight = style.num("messageFontWeight", style.num("fontWeight", 600.0)),
+            lineHeight = style.num("lineHeight", 1.35),
+            fontFamily = style.string("fontFamily"),
+            buttonBackground = style.color("slideButtonBgColor", WHITE),
+            buttonTextColor = style.color("slideButtonTextColor", 0xFF0F172A.toInt()),
+            buttonRadius = style.num("slideButtonRadius", 10.0).coerceAtLeast(0.0)
+        )
+    }
+
+    private val SLIDE_ACTIONS = setOf("link", "next", "close")
 
     /** Код блока рекомендаций; пустой — элемент не рисуется. */
     fun recommenderCode(element: PopupV3Element): String? = element.style.string("recommenderCode")?.trim()?.takeIf { it.isNotEmpty() }

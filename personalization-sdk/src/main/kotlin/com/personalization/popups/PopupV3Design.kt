@@ -48,19 +48,20 @@ internal class PopupV3Design private constructor(
     val isEmpty: Boolean get() = elements.isEmpty()
 
     /**
-     * Картинки дизайна для предзагрузки (DEV-4957): `imageUrl` картинок и крестика-картинки, фоны
-     * строк; только http(s), без `{{…}}`, без повторов, не больше [PRELOAD_LIMIT].
+     * Картинки дизайна для предзагрузки (DEV-4957): `imageUrl` картинок, крестика-картинки и слайдов
+     * карусели, фоны строк; только http(s), без `{{…}}`, без повторов, не больше [PRELOAD_LIMIT].
      */
     val imageUrls: List<String> by lazy {
         val urls = LinkedHashSet<String>()
         rows.forEach { row -> row.backgroundImage?.let(urls::add) }
         elements.forEach { element ->
-            val url = when (element.type) {
-                PopupV3Element.IMAGE -> PopupV3Specs.image(element, PopupV3Texts()).url
-                PopupV3Element.CLOSE -> PopupV3Specs.close(element, PopupV3Texts()).imageUrl
-                else -> null
+            val found = when (element.type) {
+                PopupV3Element.IMAGE -> listOf(PopupV3Specs.image(element, PopupV3Texts()).url)
+                PopupV3Element.CLOSE -> listOf(PopupV3Specs.close(element, PopupV3Texts()).imageUrl)
+                PopupV3Element.SLIDE -> PopupV3Specs.carousel(element, PopupV3Texts()).slides.map { it.imageUrl }
+                else -> emptyList()
             }
-            PopupV3Links.image(url)?.let(urls::add)
+            found.forEach { url -> PopupV3Links.image(url)?.let(urls::add) }
         }
         urls.take(PRELOAD_LIMIT)
     }
@@ -382,10 +383,11 @@ internal class PopupV3Element(
         const val PROMO_CODE = "promoCode"
         const val SURVEY = "survey"
         const val RECOMMENDATION = "recommendation"
+        const val SLIDE = "slide"
 
         /** Элементы mobile (`ELEMENTS[mobile]` бэка). */
-        val TYPES = setOf(TEXT, BOX, BUTTON, CLOSE, IMAGE, EMAIL_COLLECTOR, FORM, PROMO_CODE, SURVEY, RECOMMENDATION)
-        private val STRETCH = setOf(IMAGE, EMAIL_COLLECTOR, FORM, PROMO_CODE, SURVEY, RECOMMENDATION)
+        val TYPES = setOf(TEXT, BOX, BUTTON, CLOSE, IMAGE, EMAIL_COLLECTOR, FORM, PROMO_CODE, SURVEY, RECOMMENDATION, SLIDE)
+        private val STRETCH = setOf(IMAGE, EMAIL_COLLECTOR, FORM, PROMO_CODE, SURVEY, RECOMMENDATION, SLIDE)
         private val ALIGNS = setOf("left", "center", "right")
         private val VERTICAL_ALIGNS = setOf("top", "center", "bottom")
     }
@@ -452,7 +454,12 @@ internal class PopupV3Style(
                 "surveyScaleActiveBg" to "#2563eb", "surveyScaleActiveColor" to "#ffffff",
                 "buttonBgColor" to "#2563eb", "buttonTextColor" to "#ffffff"
             ),
-            PopupV3Element.RECOMMENDATION to mapOf("bgColor" to "transparent")
+            PopupV3Element.RECOMMENDATION to mapOf("bgColor" to "transparent"),
+            PopupV3Element.SLIDE to mapOf(
+                "slideHeight" to 220, "slideAutoplay" to true, "slideIntervalMs" to 4000, "slideShowArrows" to true, "slideShowDots" to true,
+                "imageObjectFit" to "cover", "bgColor" to "#0f172a", "textColor" to "#ffffff",
+                "slideButtonBgColor" to "#ffffff", "slideButtonTextColor" to "#0f172a", "slideButtonRadius" to 10
+            )
         )
     }
 }
