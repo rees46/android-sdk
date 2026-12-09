@@ -53,6 +53,13 @@ class Story(json: JSONObject) {
      */
     var isFavorite: Boolean = json.optBoolean("favorite", false)
         internal set
+    /**
+     * API v3 (DEV-4962): сумма баллов посетителя за ответы на виджеты кампании (`widget_score`); `null` — не отвечал
+     * или у вариантов нет баллов. Меняется ответом на виджет в плеере.
+     */
+    var widgetScore: Int? = (json.opt("widget_score") as? Number)?.toInt()
+        internal set
+
     internal val shareUrl: String = if (json.isNull("share_url")) "" else json.optString("share_url", "")
     private val slides: MutableList<Slide> = ArrayList()
 

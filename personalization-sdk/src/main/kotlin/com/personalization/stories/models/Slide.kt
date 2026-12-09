@@ -11,6 +11,7 @@ import com.personalization.ui.widgets.StoryFrame
 import com.personalization.ui.widgets.StoryImageElement
 import com.personalization.ui.widgets.StoryLayer
 import com.personalization.ui.widgets.StoryPoll
+import com.personalization.ui.widgets.StoryWidget
 import java.io.Serializable
 import java.util.Objects
 import org.json.JSONObject
@@ -76,6 +77,8 @@ class Slide(json: JSONObject) : Serializable {
                 val element: Any? = when (type) {
                     StoryPoll.ELEMENT_TYPE -> StoryPoll.parse(elementJson)?.also(polls::add)
                     StoryImageElement.ELEMENT_TYPE -> if (isFreeLayout) StoryImageElement.parse(elementJson) else null
+                    // DEV-4962: widgets exist only in the free layout and on the canvas.
+                    StoryWidget.ELEMENT_TYPE -> if (isFreeLayout) StoryWidget.parse(elementJson) else null
                     else -> createElement(elementJson)?.also(elements::add)
                 }
                 if (element == null || !isFreeLayout) continue

@@ -117,7 +117,7 @@ internal data class StoryImageElement(
 /**
  * Слой свободной раскладки: элемент слайда ([com.personalization.stories.models.elements.TextBlockElement],
  * [com.personalization.stories.models.elements.ButtonElement], [com.personalization.stories.models.elements.ProductsElement],
- * [StoryPoll], [StoryImageElement]) и его рамка. Порядок слоёв слайда — порядок `elements`.
+ * [StoryPoll], [StoryImageElement], [StoryWidget]) и его рамка. Порядок слоёв слайда — порядок `elements`.
  */
 internal class StoryLayer(val element: Any, val frame: StoryFrame) : Serializable {
     private companion object {

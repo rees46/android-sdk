@@ -69,8 +69,17 @@ internal interface StorySlideHost {
     /** Опросы (API v3 или свой транспорт); `null` — элементы `poll` не рисуются. */
     val polls: StoryPollsContext? get() = null
 
-    /** Опрос слайда [view] держит его: карточку трогают, пишут в поле или ждут ответа. */
+    /** Опрос или виджет слайда [view] держит его: карточку трогают, пишут в поле или ждут ответа. */
     fun onPollHold(view: StorySlideView, hold: Boolean) = Unit
+
+    /** Виджеты слайда (API v3, DEV-4962); `null` — элементы `widget` не рисуются. */
+    val widgets: StoryWidgetsContext? get() = null
+
+    /**
+     * Виджет [widget] слайда [view] получил ответ сервера [reply]: [fresh] — новый записанный ответ, иначе прежний (`409`).
+     * Зовётся и после ухода со слайда: ответ уже в ленте.
+     */
+    fun onWidgetAnswer(view: StorySlideView, widget: StoryWidget, reply: StoryWidgetReply, fresh: Boolean) = Unit
 
     /**
      * Сторис с API v3: слайд рисуется по правилам веб-SDK — медиа по `type`, цвет `background_color`,
@@ -173,7 +182,8 @@ internal class StorySlideView(
     /** Кнопки плеера (лайк, дизлайк, «Сохранить»); без них — пусто. */
     var actionButtons: List<StoryActionButton> = emptyList()
         private set
-    private val pollHolds = HashSet<StoryPollController>()
+    /** Карточки опросов и виджетов, которые держат слайд. */
+    private val pollHolds = HashSet<Any>()
     private var keyboardTapPending = false
     private val padding = resources.getDimensionPixelSize(R.dimen.personalization_spacing_xl)
 
@@ -413,6 +423,7 @@ internal class StorySlideView(
                     appearance.add(image, element.animation)
                 }
                 is StoryPoll -> pollCard(element)?.let { card -> layer.add(card, item.frame, card = true) }
+                is StoryWidget -> widgetCard(element)?.let { card -> layer.add(card, item.frame, card = true) }
             }
         }
     }
@@ -443,6 +454,28 @@ internal class StorySlideView(
         appearance.add(card, poll.animation)
         return card
     }
+
+    /**
+     * Карточка виджета [widget] (DEV-4962): рендер его вида, ответ через транспорт просмотра. Неизвестный вид, неполный
+     * элемент или нет транспорта — `null`, виджета нет.
+     */
+    private fun widgetCard(widget: StoryWidget): StoryWidgetView? {
+        val widgets = host.widgets ?: return null
+        val renderer = StoryWidgetRenderers.of(widget) ?: return null
+        lateinit var controller: StoryWidgetController
+        controller = StoryWidgetController(widget, storyId, slide.id, widgets.transport, widgets.texts, onHold = { hold ->
+            val before = pollHolds.isNotEmpty()
+            if (hold) pollHolds.add(controller) else pollHolds.remove(controller)
+            if (before != pollHolds.isNotEmpty()) host.onPollHold(this, pollHolds.isNotEmpty())
+        }, onAnswer = { reply, fresh -> host.onWidgetAnswer(this, widget, reply, fresh) })
+        val card = StoryWidgetView(context, controller, renderer)
+        appearance.add(card, widget.animation)
+        return card
+    }
+
+    /** Карточки виджетов на холсте. */
+    val widgetCards: List<StoryWidgetView>
+        get() = canvas?.layer?.let { layer -> (0 until layer.childCount).mapNotNull { layer.getChildAt(it) as? StoryWidgetView } }.orEmpty()
 
     /** Карточки опросов слайда: вне холста и на нём. */
     val pollCards: List<StoryPollView> get() = pollLayer?.cards.orEmpty() + canvas?.layer?.cards.orEmpty()

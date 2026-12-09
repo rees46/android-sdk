@@ -135,6 +135,9 @@ class PersonalizationStoriesViewer(
      */
     var pollsTransport: StoriesPollsTransport? = null
 
+    /** Куда уходят ответы виджетов слайда (DEV-4962); `null` — HTTP на хост API v3 ленты. Подменяется в тестах. */
+    internal var widgetsTransport: StoriesWidgetsTransport? = null
+
     /** Кнопка «Поделиться» и заголовок системного окна. */
     var shareLabel: CharSequence
 
@@ -201,6 +204,7 @@ class PersonalizationStoriesViewer(
     private var insets: Insets = Insets.NONE
     private var imeBottom = 0
     private var pollsContext: StoryPollsContext? = null
+    private var widgetsContext: StoryWidgetsContext? = null
     private var hostLifecycle: Lifecycle? = null
     private var created = false
     private var dismissed = false
@@ -230,6 +234,19 @@ class PersonalizationStoriesViewer(
     /** Окно «Поделиться» запущено; [shareLeft] — фокус уже уходил к нему. */
     private var sharing = false
     private var shareLeft = false
+
+    /**
+     * Открыть слайд [slideId] показанной кампании, как `goToSlide` веб-SDK: так переходит вариант виджета (DEV-4962).
+     * Перешагнутые слайды остаются пустыми в прогрессе, «назад» возвращает на слайд, с которого перешли. `false` — у
+     * кампании нет такого слайда, он уже на экране или просмотр не идёт.
+     */
+    fun goToSlide(slideId: String): Boolean {
+        if (!created || dismissed) return false
+        val move = state.goToSlide(slideId)
+        if (move == StoriesViewerState.Move.None) return false
+        apply(move)
+        return true
+    }
 
     /** Поставить просмотр на паузу из кода хоста (B8). */
     fun pause() = setHostPaused(true)
@@ -327,6 +344,7 @@ class PersonalizationStoriesViewer(
             pollReanswerText, pollErrorText, pollSubmitText
         )
         pollsContext = pollsContext()
+        widgetsContext = widgetsContext()
         if (v3) sound = StoriesSound.v3(hostContext, soundShopKey())
         // API v3, как веб-SDK: сторис открывается с `start_position` ленты, своих отметок увиденного нет (R8).
         val seen = if (v3) NoSeenSlides else StoriesSeenStore.forSdk(hostContext, sdk, shopId)
@@ -752,6 +770,11 @@ class PersonalizationStoriesViewer(
             sync()
         }
 
+        override val widgets: StoryWidgetsContext? get() = widgetsContext
+
+        override fun onWidgetAnswer(view: StorySlideView, widget: StoryWidget, reply: StoryWidgetReply, fresh: Boolean) =
+            this@PersonalizationStoriesViewer.onWidgetAnswer(view, widget, reply, fresh)
+
         /** Кнопки плеера — только на API v3, как в веб-SDK: их события знает только он. */
         override val actions: List<StoryAction> get() = if (v3) feedSettings.actions else emptyList()
         override val actionColor: Int get() = StoryActionButton.color(feedSettings)
@@ -791,6 +814,49 @@ class PersonalizationStoriesViewer(
         @Suppress("DEPRECATION")
         val did = sdk?.let { runCatching { it.getDid() }.getOrNull() }
         return StoryPollsContext(events, texts.pollTexts.or(PollTexts.DEFAULTS), answers, did)
+    }
+
+    /**
+     * Виджеты — только API v3 со свободной раскладкой: свой транспорт (тесты), иначе HTTP на хост ленты с SDK и кодом
+     * блока. Тексты — те же, что у опросов.
+     */
+    private fun widgetsContext(): StoryWidgetsContext? {
+        if (!v3) return null
+        val transport = widgetsTransport ?: run {
+            val sdk = sdk ?: return null
+            val domain = apiV3Domain ?: return null
+            val code = code?.takeIf { it.isNotEmpty() } ?: return null
+            StoriesWidgetsApi(sdk, domain, code)
+        }
+        return StoryWidgetsContext(transport, texts.pollTexts.or(PollTexts.DEFAULTS))
+    }
+
+    /**
+     * Ответ виджету принят ([fresh]) или сервер вернул прежний: баллы кампании, событие `widget_answer` слушателям SDK
+     * (только новый ответ, как в JS; на сервер его пишет сам `widget_answers`) и переход по `goto_slide_id` через 0,4 с
+     * (при долях 1,5 с), если зритель всё ещё на этом слайде.
+     */
+    private fun onWidgetAnswer(view: StorySlideView, widget: StoryWidget, reply: StoryWidgetReply, fresh: Boolean) {
+        val story = stories.getOrNull(view.storyIndex) ?: return
+        reply.widgetScore?.let { story.widgetScore = it }
+        if (fresh) {
+            val answer = reply.answer
+            StoriesSdkEvents.emit(code, "widget_answer", story.id, view.slide.id, mapOf(
+                "widget_type" to widget.widgetType,
+                "widget_id" to widget.id,
+                "option_ids" to answer?.optionIds,
+                "value" to answer?.value,
+                "text" to answer?.text,
+                "score" to reply.score
+            ))
+        }
+        if (!created || dismissed || view !== currentSlideView()) return
+        val target = StoryWidgetNavigation.gotoSlideOf(widget, reply) ?: return
+        val seq = state.slideSeq
+        handler.postDelayed({
+            // The visitor has left the slide meanwhile.
+            if (!dismissed && view === currentSlideView() && state.slideSeq == seq) goToSlide(target)
+        }, StoryWidgetNavigation.delayOf(widget, reply))
     }
 
     private val clicks: OnClickListener get() = onClickListener ?: DEFAULT_CLICKS
@@ -1283,6 +1349,8 @@ class PersonalizationStoriesViewer(
             // «Поделиться» — только на API v3, как в веб-SDK: событие `share` есть только там.
             val shareUrl = if (apiV3Domain != null) StoriesShare.slideShareUrl(story, slide) else null
             val view = StorySlideView(context, storyIndex, index, slide, story.slidesCount, slideHost, shareUrl, story.id, poster)
+            // Slides jumped over by widgets stay empty in the progress (DEV-4962).
+            if (created) view.navigation.progress.skipped = state.skippedSlides(storyIndex)
             slideView = view
             addView(view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
             // Текущий слайд построен заново — у новой карточки опроса паузы нет.
