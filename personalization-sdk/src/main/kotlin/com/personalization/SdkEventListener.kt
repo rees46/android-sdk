@@ -27,7 +27,8 @@ enum class SdkEventSource(val value: String) {
  *
  * Stories: `campaign_open`, `slide_view`, `slide_time` (`duration` ms, `progress` 0–100), `campaign_complete`,
  * `close`, `click` (`url`, `product_id`), `like`, `dislike`, `unlike`, `favorite`, `unfavorite`, `share`,
- * `shared_open`, `widget_answer` (`widget_type`, `widget_code`, `option_ids` / `text` / `rate` / `comment`).
+ * `shared_open`, `widget_answer` (`widget_type`, `widget_code`, `option_ids` / `text` / `rate` / `comment`),
+ * `link_open` (`url`; a tap on a link campaign, slide `{campaign_id}_0`).
  * Popups: `show`, `click`, `close`, `submit`, `subscribe` (`channel`), `prize`.
  *
  * `text` and `comment` of `widget_answer` are what the visitor typed: they may hold personal data.

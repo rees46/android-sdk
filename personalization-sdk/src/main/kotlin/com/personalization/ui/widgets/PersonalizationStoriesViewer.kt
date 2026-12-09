@@ -68,7 +68,7 @@ class PersonalizationStoriesViewer(
     /** Контекст хоста: вьюхи строятся в его теме, чтобы работал брендинг кита. */
     private val hostContext = context
 
-    /** Сторис без слайдов не показываются (C16). */
+    /** Сторис без слайдов не показываются (C16), кампании-ссылки тоже: по ним только переходят из ленты (DEV-4942). */
     private val stories: List<Story> = stories.filter { it.slidesCount > 0 }
     private var startIndex: Int = stories.getOrNull(startStory)?.let { this.stories.indexOf(it) }?.takeIf { it >= 0 } ?: 0
 
@@ -786,15 +786,7 @@ class PersonalizationStoriesViewer(
     }
 
     private fun openUrl(url: String) {
-        if (url.isEmpty()) return
-        val activity = hostContext.findActivity()
-        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
-        if (activity == null) intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-        try {
-            (activity ?: hostContext).startActivity(intent)
-        } catch (_: android.content.ActivityNotFoundException) {
-            logError("PersonalizationStoriesViewer: no app can open the link")
-        }
+        if (!hostContext.openStoriesUrl(url)) logError("PersonalizationStoriesViewer: no app can open the link")
     }
 
     /**

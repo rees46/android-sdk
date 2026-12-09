@@ -98,7 +98,7 @@ class PersonalizationStories @JvmOverloads constructor(
 
     var pollSubmitText: CharSequence
 
-    /** Загруженные сторис — в порядке сервера, без пустых. */
+    /** Загруженные сторис — в порядке сервера, без пустых; кампании-ссылки (API v3) — только со ссылкой для Android. */
     var stories: List<Story> = emptyList()
         private set
 
@@ -203,7 +203,8 @@ class PersonalizationStories @JvmOverloads constructor(
 
     /**
      * Открыть просмотр со сторис [index]. До загрузки блока — откроется, когда он придёт.
-     * Просмотр уже открыт — листает к ней в нём, не пересоздавая его (F11).
+     * Просмотр уже открыт — листает к ней в нём, не пересоздавая его (F11). Кампания-ссылка (API v3,
+     * [Story.isLink]) просмотр не открывает: это тап на её превью — переход по ссылке.
      */
     fun open(index: Int) {
         if (stories.isEmpty()) {
@@ -211,6 +212,10 @@ class PersonalizationStories @JvmOverloads constructor(
             return
         }
         val story = stories.getOrNull(index) ?: return
+        if (story.isLink) {
+            followLink(story)
+            return
+        }
         if (viewer?.showStory(story.id) == true) return
         viewer?.dismiss()
         viewer = newViewer(context, stories, index).also { viewer ->
@@ -260,6 +265,22 @@ class PersonalizationStories @JvmOverloads constructor(
             story.isViewed = story.isViewed || saved.isViewed
         }
         render()
+    }
+
+    /**
+     * Тап на превью кампании-ссылки (DEV-4942): события `preview_click`, `view`, `click` (слушателям — `link_open`),
+     * отметка просмотра, затем переход, как по ссылке кнопки слайда: [onClickListener] `onClick(url)`, `true` —
+     * открывает SDK. Открытый просмотр закрывается.
+     */
+    private fun followLink(story: Story) {
+        if (story.link.isEmpty()) return
+        StoriesActions.followLink(sdk, storiesDomain, code, story)
+        viewer?.dismiss()
+        render()
+        val clicks = onClickListener ?: object : com.personalization.OnClickListener {}
+        if (clicks.onClick(story.link) && !context.openStoriesUrl(story.link)) {
+            SDK.error("PersonalizationStories: no app can open the link")
+        }
     }
 
     /** Сохранили кампанию или убрали из сохранённых: папка появляется или пропадает без перезапроса ленты. */

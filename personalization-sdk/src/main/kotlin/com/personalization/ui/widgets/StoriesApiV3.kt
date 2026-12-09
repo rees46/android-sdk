@@ -47,6 +47,9 @@ internal object StoriesApiV3 {
     var runner: (Runnable) -> Unit = { Thread(it).start() }
 
     private const val PATH = "/api/v3/storefront/stories/"
+
+    /** Параметр ленты: SDK показывает кампании-ссылки. */
+    const val LINK_CAMPAIGNS = "campaign_types=link"
     private const val CONNECT_TIMEOUT_MS = 5_000
     private const val READ_TIMEOUT_MS = 10_000
     private val JSON = "application/json".toMediaType()
@@ -99,8 +102,12 @@ internal object StoriesApiV3 {
         testMode = runCatching { sdk.popupsV3?.testMode == true }.getOrDefault(false)
     )
 
+    /**
+     * Лента. `campaign_types=link` — SDK знает кампании-ссылки (DEV-4942): без него сервер их не отдаёт, ведь SDK,
+     * выпущенные раньше, ждут слайды у каждой кампании.
+     */
     fun feedUrl(domain: String, code: String, identity: Identity): String =
-        base(domain) + PATH + segment(code) + identity.query()
+        base(domain) + PATH + segment(code) + identity.query() + "&" + LINK_CAMPAIGNS
 
     fun storyUrl(domain: String, link: StoriesShare.Link, identity: Identity): String =
         base(domain) + PATH + segment(link.code) + "/story/" + link.storyId + identity.query() +

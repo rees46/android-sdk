@@ -18,6 +18,7 @@ internal object StoriesActions {
      * Событие [event] кампании [storyId], слайд [slideId], блок [code]. [params] — только слушателям, [fields] —
      * и слушателям, и серверу (`duration`, `progress` у `view_time`). Старый `track/stories`: id не целые
      * положительные не трекаются (A6). API v3 принимает и виртуальные слайды товарных кампаний (`39_0`).
+     * [emit] `false` — слушателям не отдавать: вызывающий отдаёт им своё событие.
      */
     fun track(
         sdk: SDK?,
@@ -27,9 +28,10 @@ internal object StoriesActions {
         storyId: Int,
         slideId: String,
         params: Map<String, Any?> = emptyMap(),
-        fields: Map<String, Any> = emptyMap()
+        fields: Map<String, Any> = emptyMap(),
+        emit: Boolean = true
     ) {
-        StoriesSdkEvents.emit(code, event, storyId, slideId, params + fields)
+        if (emit) StoriesSdkEvents.emit(code, event, storyId, slideId, params + fields)
         val blockCode = code ?: return
         sdk ?: return
         if (domain != null) {
@@ -62,6 +64,23 @@ internal object StoriesActions {
      */
     fun nextReaction(current: StoryReaction?, action: StoryAction): StoryReaction? =
         if (current == action.reaction) null else action.reaction
+
+    /**
+     * Тап на превью кампании-ссылки (DEV-4942): `preview_click`, `view` и `click` с виртуальным слайдом
+     * `"{story_id}_0"` — серверу; слушателям — одно событие `link_open` с `url`, как в веб-SDK. По `view` лента
+     * отметит кампанию просмотренной, локально она отмечается сразу.
+     */
+    fun followLink(sdk: SDK?, domain: String?, code: String?, story: Story) {
+        val slideId = linkSlideId(story)
+        story.isViewed = true
+        StoriesSdkEvents.emit(code, "link_open", story.id, slideId, mapOf("url" to story.link))
+        for (event in LINK_EVENTS) track(sdk, domain, code, event, story.id, slideId, emit = false)
+    }
+
+    /** Виртуальный слайд кампании-ссылки в событиях. */
+    fun linkSlideId(story: Story): String = "${story.id}_0"
+
+    private val LINK_EVENTS = listOf("preview_click", "view", "click")
 
     /** Слайд, с которого кампания откроется (`start_position`); без слайдов — пусто. */
     private fun startSlideId(story: Story): String =

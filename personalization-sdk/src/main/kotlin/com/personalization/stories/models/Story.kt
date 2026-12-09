@@ -13,6 +13,21 @@ class Story(json: JSONObject) {
     var startPosition: Int = json.optInt("start_position", 0)
 
     /**
+     * API v3: the type of the campaign — [TYPE_DEFAULT], `product` or [TYPE_LINK]; the old feed has none, it is
+     * [TYPE_DEFAULT]. Not part of equals.
+     */
+    val type: String = json.optString("type", "").ifEmpty { TYPE_DEFAULT }
+
+    /** API v3: a link campaign — no slides, a tap on its cover follows [link] and opens no player. */
+    val isLink: Boolean get() = type == TYPE_LINK
+
+    /**
+     * API v3, a link campaign: where a tap on its cover leads — the Android deep link (`link_android`), without it
+     * the website link (`link`); empty — no link, and the feed does not show the campaign. Other types — empty.
+     */
+    val link: String = if (type == TYPE_LINK) json.optString("link_android", "").trim().ifEmpty { json.optString("link", "").trim() } else ""
+
+    /**
      * Stories V2, API v3 only: sharing is off when the campaign says `shareable: false`, and the
      * campaign link (product campaigns have no slide links). Not part of equals: V1 ignores them.
      */
@@ -49,6 +64,11 @@ class Story(json: JSONObject) {
 
     val slidesCount: Int
         get() = slides.size
+
+    companion object {
+        const val TYPE_DEFAULT = "default"
+        const val TYPE_LINK = "link"
+    }
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true

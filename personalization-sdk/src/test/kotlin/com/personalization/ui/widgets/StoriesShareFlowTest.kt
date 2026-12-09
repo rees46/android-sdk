@@ -182,7 +182,7 @@ class StoriesShareFlowTest {
         PersonalizationStories.show(context = activity, code = "main", sdk = sdk, imageLoader = { _, _ -> })
         idle()
 
-        assertEquals("https://app.rees46.ru/api/v3/storefront/stories/main?$IDENTITY", requests[0].second)
+        assertEquals("https://app.rees46.ru/api/v3/storefront/stories/main?$IDENTITY&campaign_types=link", requests[0].second)
         verify(exactly = 0) { manager.requestStories(any(), any<OnApiCallbackListener>()) }
         assertEquals(listOf("view:39_0"), events())
     }
@@ -802,7 +802,7 @@ class StoriesShareFlowTest {
         PersonalizationStories.show(context = activity, code = "main", sdk = sdk, imageLoader = { _, _ -> })
         idle()
 
-        assertEquals("https://app.rees46.ru/api/v3/storefront/stories/main?$IDENTITY&testmode=true", requests[0].second)
+        assertEquals("https://app.rees46.ru/api/v3/storefront/stories/main?$IDENTITY&testmode=true&campaign_types=link", requests[0].second)
         assertEquals(listOf("view:39_0"), events(testMode = true))
     }
 
@@ -832,7 +832,7 @@ class StoriesShareFlowTest {
         PersonalizationStories.apiV3Domain = "global.test"
         widget(apiV3Domain = "own.test")
 
-        assertEquals("https://own.test/api/v3/storefront/stories/main?$IDENTITY", requests.single().second)
+        assertEquals("https://own.test/api/v3/storefront/stories/main?$IDENTITY&campaign_types=link", requests.single().second)
         verify(exactly = 0) { manager.requestStories(any(), any<OnApiCallbackListener>()) }
     }
 

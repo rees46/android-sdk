@@ -534,13 +534,14 @@ internal object StoriesLoader {
     }
 
     /**
-     * Сторис без слайдов выбрасываются (C16): их нечего показывать. Повтор id тоже — сервер
+     * Сторис без слайдов выбрасываются (C16): их нечего показывать. Кроме кампании-ссылки (API v3, DEV-4942):
+     * она остаётся, если у неё есть ссылка для Android ([Story.link]), иначе её тоже нет. Повтор id тоже — сервер
      * иногда отдаёт одну сторис дважды; остаётся первая, иначе просмотренность склеивается.
      */
     fun parse(response: JSONObject?): List<Story> {
         val array = response?.optJSONArray("stories") ?: return emptyList()
         return List(array.length()) { Story(array.getJSONObject(it)) }
-            .filter { it.slidesCount > 0 }
+            .filter { if (it.isLink) it.link.isNotEmpty() else it.slidesCount > 0 }
             .distinctBy { it.id }
     }
 
