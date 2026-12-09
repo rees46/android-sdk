@@ -44,6 +44,7 @@ import com.personalization.inAppNotification.view.component.dialog.bottom.BOTTOM
 import com.personalization.inAppNotification.view.component.dialog.fullScreen.FULL_SCREEN_DIALOG_TAG
 import com.personalization.inAppNotification.view.component.dialog.top.TOP_DIALOG_TAG
 import com.personalization.popups.PopupV3
+import com.personalization.popups.PopupV3Attribution
 import com.personalization.popups.PopupV3Design
 import com.personalization.popups.PopupV3Frame
 import com.personalization.popups.PopupV3Links
@@ -716,12 +717,15 @@ internal class PopupV3ActionHandler(
     override fun click() = transport.event(popupId, EVENT_CLICK)
 
     /**
-     * Ссылка попапа (кнопка, ссылка элемента, «применить» промокода, товар): сначала обработчик
+     * Ссылка попапа (кнопка, ссылка элемента, «применить» промокода, товар) — с метками и источником
+     * попапа ([PopupV3Attribution]): сначала обработчик
      * хоста — открыл сам, попап уходит без `close`, как после товара; нет обработчика, он вернул
      * `false` или упал — системно (`ACTION_VIEW`), попап остаётся.
      */
     override fun openLink(url: String?) {
-        val link = PopupV3Links.safe(url) ?: return
+        val safe = PopupV3Links.safe(url) ?: return
+        PopupV3Attribution.remember(sdk, popupId)
+        val link = PopupV3Attribution.mark(safe, popupId)
         val handler = linkHandler()
         if (handler != null) {
             val handled = try {
@@ -835,6 +839,7 @@ internal class PopupV3ActionHandler(
      */
     override fun product(product: PersonalizationProduct) {
         click()
+        PopupV3Attribution.remember(sdk, popupId)
         val handler = productHandler()
         if (handler != null) {
             val handled = try {

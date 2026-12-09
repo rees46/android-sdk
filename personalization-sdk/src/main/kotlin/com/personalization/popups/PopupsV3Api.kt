@@ -87,7 +87,7 @@ internal class PopupsV3Api(
         }
         StoriesApiV3.whenDid(sdk) {
             val url = eventsUrl(appHost(), id)
-            val body = eventBody(shopId(), did(), sid(), event, channel)
+            val body = eventBody(shopId(), did(), sid(), event, channel, stream())
             for (attempt in 0..1) {
                 val code = try {
                     StoriesApiV3.post(url, body, sdk.logShopId).code
@@ -128,6 +128,7 @@ internal class PopupsV3Api(
     private fun shopId(): String = StoriesApiV3.shopId(sdk)
     private fun did(): String = sdk.getDid().orEmpty()
     private fun sid(): String = runCatching { sdk.getSid() }.getOrNull().orEmpty()
+    private fun stream(): String = runCatching { sdk.requestStream }.getOrNull().orEmpty()
 
     companion object {
         private const val PATH = "/api/v3/storefront/popups"
@@ -147,14 +148,22 @@ internal class PopupsV3Api(
 
         fun eventsUrl(host: String, id: Int): String = StoriesApiV3.base(host) + PATH + "/" + id + "/events"
 
-        /** Тело события: `channel` — только у `subscribe` (канал подписки). */
-        fun eventBody(shopId: String, did: String, sid: String, event: String, channel: String?): JSONObject =
+        /** Предел `stream` на сервере: длиннее — 400. */
+        const val STREAM_MAX_LENGTH = 64
+
+        /**
+         * Тело события: `channel` — только у `subscribe` (канал подписки); `stream` — платформа, то же,
+         * что уходит в `/push` (`android`), для фильтра «Платформа» отчёта (DEV-4970). Пустой или длиннее
+         * 64 символов не шлётся: сервер ответил бы 400.
+         */
+        fun eventBody(shopId: String, did: String, sid: String, event: String, channel: String?, stream: String? = null): JSONObject =
             JSONObject()
                 .put("shop_id", shopId)
                 .put("did", did)
                 .put("sid", sid)
                 .put("event", event)
                 .apply { if (!channel.isNullOrEmpty()) put("channel", channel) }
+                .apply { if (!stream.isNullOrEmpty() && stream.length <= STREAM_MAX_LENGTH) put("stream", stream) }
 
         private fun identity(shopId: String, did: String, sid: String): String =
             "?shop_id=" + query(shopId) + "&did=" + query(did) + "&sid=" + query(sid)
