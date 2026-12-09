@@ -66,6 +66,14 @@ internal class PopupV3Design private constructor(
         urls.take(PRELOAD_LIMIT)
     }
 
+    /**
+     * Обратный отсчёт с `countdownCloseOnEnd` уже кончился к [now] (DEV-4954): такой попап не
+     * показывается и `show` не шлёт. С выключенным флагом попап показывается с нулями.
+     */
+    fun countdownEnded(now: Long): Boolean = elements.any { element ->
+        element.type == PopupV3Element.COUNTDOWN && PopupV3Specs.countdown(element).let { it.closeOnEnd && it.endsAt != null && it.endsAt <= now }
+    }
+
     /** В дизайне есть токен `{{promo_code}}` или элемент персонального промокода. */
     val usesPromoCode: Boolean
         get() = PopupV3Variables.hasPromoToken(source) ||
@@ -384,9 +392,10 @@ internal class PopupV3Element(
         const val SURVEY = "survey"
         const val RECOMMENDATION = "recommendation"
         const val SLIDE = "slide"
+        const val COUNTDOWN = "countdown"
 
         /** Элементы mobile (`ELEMENTS[mobile]` бэка). */
-        val TYPES = setOf(TEXT, BOX, BUTTON, CLOSE, IMAGE, EMAIL_COLLECTOR, FORM, PROMO_CODE, SURVEY, RECOMMENDATION, SLIDE)
+        val TYPES = setOf(TEXT, BOX, BUTTON, CLOSE, IMAGE, EMAIL_COLLECTOR, FORM, PROMO_CODE, SURVEY, RECOMMENDATION, SLIDE, COUNTDOWN)
         private val STRETCH = setOf(IMAGE, EMAIL_COLLECTOR, FORM, PROMO_CODE, SURVEY, RECOMMENDATION, SLIDE)
         private val ALIGNS = setOf("left", "center", "right")
         private val VERTICAL_ALIGNS = setOf("top", "center", "bottom")
@@ -455,6 +464,10 @@ internal class PopupV3Style(
                 "buttonBgColor" to "#2563eb", "buttonTextColor" to "#ffffff"
             ),
             PopupV3Element.RECOMMENDATION to mapOf("bgColor" to "transparent"),
+            PopupV3Element.COUNTDOWN to mapOf(
+                "countdownFormat" to "dhms", "countdownCloseOnEnd" to true, "countdownShowLabels" to false,
+                "fontSize" to 24, "messageAlign" to "center", "bgColor" to "transparent"
+            ),
             PopupV3Element.SLIDE to mapOf(
                 "slideHeight" to 220, "slideAutoplay" to true, "slideIntervalMs" to 4000, "slideShowArrows" to true, "slideShowDots" to true,
                 "imageObjectFit" to "cover", "bgColor" to "#0f172a", "textColor" to "#ffffff",

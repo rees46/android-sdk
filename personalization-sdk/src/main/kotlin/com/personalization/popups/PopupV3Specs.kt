@@ -108,7 +108,7 @@ internal object PopupV3Specs {
 
     /** Ссылка на всём элементе: только у text, box и image. */
     fun elementLink(element: PopupV3Element): String? = when (element.type) {
-        PopupV3Element.TEXT, PopupV3Element.BOX, PopupV3Element.IMAGE -> element.style.link("linkHref")
+        PopupV3Element.TEXT, PopupV3Element.BOX, PopupV3Element.IMAGE, PopupV3Element.COUNTDOWN -> element.style.link("linkHref")
         else -> null
     }
 
@@ -602,6 +602,107 @@ internal object PopupV3Specs {
     }
 
     private val SLIDE_ACTIONS = setOf("link", "next", "close")
+
+    data class Countdown(
+        /** Конец отсчёта, мс UTC; `null` — отсчёта нет (`--:--:--`). */
+        val endsAt: Long?,
+        /** `dhms`, `dhm`, `hms` или `ms`. */
+        val format: String,
+        val closeOnEnd: Boolean,
+        val showLabels: Boolean,
+        val labelDay: String?,
+        val labelHour: String?,
+        val labelMinute: String?,
+        val labelSecond: String?,
+        /** Шаблон `message` со статическими переменными; пустой — `{{campaign_end}}`. */
+        val template: String
+    ) {
+        /** Оставшееся время в [now] — как `formatCountdown` скрипта сайта; без конца — `--:--:--`. */
+        fun remaining(now: Long): String {
+            val end = endsAt ?: return NO_END
+            val total = maxOf(0L, Math.floorDiv(end - now, 1000L))
+            val days = total / 86400
+            val hours = (total % 86400) / 3600
+            val minutes = (total % 3600) / 60
+            val seconds = total % 60
+            fun pad(value: Long) = if (value < 10) "0$value" else value.toString()
+            fun part(value: Long, label: String?) = if (label.isNullOrEmpty()) value.toString() else "$value $label"
+            if (showLabels) {
+                return when (format) {
+                    "ms" -> "${part(minutes, labelMinute)} ${part(seconds, labelSecond)}"
+                    "hms" -> "${part(hours, labelHour)} ${part(minutes, labelMinute)} ${part(seconds, labelSecond)}"
+                    "dhm" -> "${part(days, labelDay)} ${part(hours, labelHour)} ${part(minutes, labelMinute)}"
+                    else -> "${part(days, labelDay)} ${part(hours, labelHour)} ${part(minutes, labelMinute)} ${part(seconds, labelSecond)}"
+                }
+            }
+            return when (format) {
+                "ms" -> "${pad(minutes)}:${pad(seconds)}"
+                "hms" -> "${pad(hours)}:${pad(minutes)}:${pad(seconds)}"
+                "dhm" -> "${pad(days)}:${pad(hours)}:${pad(minutes)}"
+                else -> "${pad(days)}:${pad(hours)}:${pad(minutes)}:${pad(seconds)}"
+            }
+        }
+
+        /**
+         * Текст в [now]: `{{campaign_end}}` → оставшееся время; без плейсхолдера время дописывается
+         * через пробел (если конец есть), как у сайта. Остальные переменные — у показа.
+         */
+        fun text(now: Long): String {
+            val remaining = remaining(now)
+            val replaced = template.replace(CAMPAIGN_END, Regex.escapeReplacement(remaining))
+            return if (!CAMPAIGN_END.containsMatchIn(template) && endsAt != null) "$replaced $remaining" else replaced
+        }
+
+        /** Отсчёт кончился к [now]. */
+        fun ended(now: Long): Boolean = endsAt != null && now >= endsAt
+
+        companion object {
+            const val NO_END = "--:--:--"
+            private val CAMPAIGN_END = Regex("""\{\{\s*campaign_end\s*\}\}""")
+        }
+    }
+
+    /**
+     * Обратный отсчёт (`countdown`, DEV-4954). Конец — только `countdownEndsAt` ленты (ISO 8601 UTC,
+     * сервер учёл пояс проекта); сырое `countdownEndAt` редактора не читается. `countdownLiquidHtml`
+     * не поддерживается: шаблон — всегда текст.
+     */
+    fun countdown(element: PopupV3Element): Countdown {
+        val style = element.style
+        return Countdown(
+            endsAt = PopupV3Values.string(style.own("countdownEndsAt"))?.let(::isoTime),
+            format = style.enum("countdownFormat", setOf("dhms", "dhm", "hms", "ms"), "dhms"),
+            closeOnEnd = PopupV3Values.bool(style.raw("countdownCloseOnEnd")) != false,
+            showLabels = PopupV3Values.bool(style.raw("countdownShowLabels")) == true,
+            labelDay = style.text("countdownLabelDay"),
+            labelHour = style.text("countdownLabelHour"),
+            labelMinute = style.text("countdownLabelMinute"),
+            labelSecond = style.text("countdownLabelSecond"),
+            template = style.text("message") ?: "{{campaign_end}}"
+        )
+    }
+
+    private val ISO = Regex("""^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(Z|[+-]\d{2}:?\d{2})$""", RegexOption.IGNORE_CASE)
+
+    /** ISO 8601 с поясом (`Z`, `+03:00`), с долями секунды и без; иначе `null`. */
+    fun isoTime(raw: String): Long? {
+        val match = ISO.matchEntire(raw.trim()) ?: return null
+        val g = match.groupValues
+        val calendar = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+            clear()
+            set(g[1].toInt(), g[2].toInt() - 1, g[3].toInt(), g[4].toInt(), g[5].toInt(), g[6].ifEmpty { "0" }.toInt())
+        }
+        val millis = g[7].takeIf { it.isNotEmpty() }?.padEnd(3, '0')?.take(3)?.toLong() ?: 0L
+        val zone = g[8].uppercase()
+        val offset = if (zone == "Z") {
+            0L
+        } else {
+            val digits = zone.substring(1).replace(":", "")
+            val minutes = digits.substring(0, 2).toLong() * 60 + digits.substring(2, 4).toLong()
+            (if (zone[0] == '-') -1 else 1) * minutes * 60_000L
+        }
+        return calendar.timeInMillis + millis - offset
+    }
 
     /** Код блока рекомендаций; пустой — элемент не рисуется. */
     fun recommenderCode(element: PopupV3Element): String? = element.style.string("recommenderCode")?.trim()?.takeIf { it.isNotEmpty() }

@@ -93,7 +93,9 @@ internal class PopupV3RenderContext(
     /** Строка попапов v3 под магазином [sdk]; с `PopupsV3.debug` — при любом уровне лога. */
     val log: (String) -> Unit = { message ->
         if (sdk != null) popupsV3Log(sdk, LogLevel.DEBUG, message) else SdkLogs.log(LogLevel.DEBUG, LogCodes.POPUPS_V3, message)
-    }
+    },
+    /** Часы обратного отсчёта (мс UTC): системные, как на сайте; в тестах — свои. */
+    val clock: () -> Long = System::currentTimeMillis
 ) {
     fun dp(value: Double): Int = context.popupDp(value)
     fun dpF(value: Double): Float = context.popupDpF(value)
@@ -128,7 +130,8 @@ internal object PopupV3Renderer {
         PopupV3Element.PROMO_CODE to ElementRenderer(::promo),
         PopupV3Element.SURVEY to ElementRenderer(::survey),
         PopupV3Element.RECOMMENDATION to ElementRenderer(::recommendation),
-        PopupV3Element.SLIDE to ElementRenderer(::slide)
+        PopupV3Element.SLIDE to ElementRenderer(::slide),
+        PopupV3Element.COUNTDOWN to ElementRenderer(::countdown)
     )
 
     /** Содержимое рамки: строки сетки или, у старого дизайна, элементы в потоке. */
@@ -843,6 +846,17 @@ internal object PopupV3Renderer {
             }
             addView(block, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             ctx.sdk?.let(block::attach)
+        }
+    }
+
+    /** Обратный отсчёт (DEV-4954): оформление как у `text`. */
+    private fun countdown(element: PopupV3Element, ctx: PopupV3RenderContext): View {
+        val spec = PopupV3Specs.countdown(element)
+        val text = PopupV3Specs.text(element)
+        val box = PopupV3Specs.box(element)
+        return PopupV3CountdownView(ctx.context, spec, ctx).apply {
+            PopupV3Text.style(this, box.fontFamily, text.fontSize, text.fontWeight, box.textColor, box.lineHeight, box.letterSpacing)
+            gravity = PopupV3Text.gravity(text.align)
         }
     }
 

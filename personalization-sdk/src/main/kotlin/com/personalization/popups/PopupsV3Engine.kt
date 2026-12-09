@@ -505,6 +505,10 @@ internal class PopupsV3Engine(
             debugLog("popup $id skipped: empty design")
             return
         }
+        if (popup.design.countdownEnded(clock())) {
+            debugLog("popup $id skipped: its countdown is over")
+            return
+        }
         presenter.canOpen(popup)?.let { reason ->
             debugLog("popup $id postponed: $reason")
             if (!manual) enqueue(id)
@@ -558,6 +562,12 @@ internal class PopupsV3Engine(
 
     private fun present(popup: PopupV3, manual: Boolean, variables: Map<String, String>) {
         val id = popup.id
+        // Пока ждали промокод и картинки, мог кончиться отсчёт.
+        if (popup.design.countdownEnded(clock())) {
+            showing -= id
+            debugLog("popup $id skipped: its countdown is over")
+            return
+        }
         // Пока ждали промокод, могла открыться другая модалка.
         presenter.canOpen(popup)?.let { reason ->
             showing -= id
@@ -649,6 +659,7 @@ internal class PopupsV3Engine(
         }
         return popups.values.filter { popup ->
             popup.isInline && popup.bannerGroup?.code == code && popup.id !in closedBanners && !popup.design.isEmpty &&
+                !popup.design.countdownEnded(clock()) &&
                 (popup.id in keep || frequency.canShow(popup, anyScreen = true).also { reason ->
                     if (reason != null) debugLog("banner ${popup.id} of group $code skipped: $reason")
                 } == null)

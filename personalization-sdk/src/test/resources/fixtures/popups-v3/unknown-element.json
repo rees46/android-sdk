@@ -8,7 +8,7 @@
       ],
       "skipped_logged": [
         "wheel",
-        "countdown",
+        "scratch",
         "no-type"
       ]
     }
@@ -74,8 +74,8 @@
         }
       },
       {
-        "id": "countdown",
-        "type": "countdown",
+        "id": "scratch",
+        "type": "scratch",
         "rowId": "row-1",
         "partIndex": 0,
         "style": {}
