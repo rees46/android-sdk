@@ -1,6 +1,7 @@
 package com.personalization.ui.widgets
 
 import com.personalization.stories.models.Story
+import com.personalization.stories.models.StoryReaction
 import org.json.JSONObject
 
 /**
@@ -42,6 +43,17 @@ internal data class StoriesFeedSettings(
 
     enum class ViewedOrder(val value: String) { KEEP("keep"), END("end") }
 
+    /** Кнопки плеера, включённые в теме, в порядке показа (сверху вниз), как `enabledActions` веб-SDK. */
+    val actions: List<StoryAction>
+        get() = listOfNotNull(
+            StoryAction.LIKE.takeIf { likeButton },
+            StoryAction.DISLIKE.takeIf { dislikeButton },
+            StoryAction.SAVE.takeIf { saveButton }
+        )
+
+    /** Папка «Сохранённые» в конце ленты: кнопка «Сохранить» включена и сохранённые есть ([savedCount]). */
+    fun savedFolderShown(savedCount: Int): Boolean = saveButton && savedCount > 0
+
     companion object {
         val DEFAULT = StoriesFeedSettings()
 
@@ -66,4 +78,14 @@ internal data class StoriesFeedSettings(
             )
         }
     }
+}
+
+/**
+ * Кнопка плеера (DEV-4937): «Нравится», «Не нравится», «Сохранить». Состояние — из кампании ленты:
+ * [StoryReaction] у первых двух, `favorite` у «Сохранить».
+ */
+internal enum class StoryAction(val reaction: StoryReaction?) {
+    LIKE(StoryReaction.LIKE),
+    DISLIKE(StoryReaction.DISLIKE),
+    SAVE(null)
 }

@@ -30,7 +30,11 @@ class StoriesApiV3CookiesTest {
     private val defaultCookies: CookieHandler? = CookieHandler.getDefault()
 
     @Before
-    fun setUp() = server.start()
+    fun setUp() {
+        // Other tests replace the client: this one needs the real one.
+        StoriesApiV3.http = StoriesApiV3.defaultHttp
+        server.start()
+    }
 
     @After
     fun tearDown() {

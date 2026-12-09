@@ -78,6 +78,19 @@ internal interface StorySlideHost {
 
     /** Нажата шапка слайда (`header`, API v3). */
     fun onHeader(header: HeaderElement) = Unit
+
+    /** Кнопки плеера, включённые в теме блока (API v3, DEV-4937); пусто — их нет. */
+    val actions: List<StoryAction> get() = emptyList()
+
+    /** Цвета кнопок плеера: обычной и нажатой. */
+    val actionColor: Int get() = StoryActionButton.DEFAULT_COLOR
+    val actionActiveColor: Int get() = StoryActionButton.DEFAULT_ACTIVE_COLOR
+
+    /** Кнопка [action] нажата у кампании слайда [view]. */
+    fun isActionActive(view: StorySlideView, action: StoryAction): Boolean = false
+
+    /** Нажата кнопка плеера [action] на слайде [view]. */
+    fun onAction(view: StorySlideView, action: StoryAction) = Unit
 }
 
 /**
@@ -148,6 +161,10 @@ internal class StorySlideView(
     private var usedHost: View? = null
     private var sheetTapPending = false
     private var pollLayer: StoryPollLayer? = null
+
+    /** Кнопки плеера (лайк, дизлайк, «Сохранить»); без них — пусто. */
+    var actionButtons: List<StoryActionButton> = emptyList()
+        private set
     private val pollHolds = HashSet<StoryPollController>()
     private var keyboardTapPending = false
     private val padding = resources.getDimensionPixelSize(R.dimen.personalization_spacing_xl)
@@ -289,7 +306,21 @@ internal class StorySlideView(
         } else {
             StoryTextBlocks.build(context, slide, host)
         }
-        column.addView(middle, columnParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        // Кнопки плеера — справа внизу над содержимым, прямо над кнопками и строкой товаров слайда.
+        val actionViews = host.actions.map { action ->
+            StoryActionButton(context, action, host.actionColor, host.actionActiveColor, host.isActionActive(this, action)).apply {
+                setOnClickListener { host.onAction(this@StorySlideView, action) }
+            }
+        }
+        actionButtons = actionViews
+        if (actionViews.isEmpty()) {
+            column.addView(middle, columnParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        } else {
+            val area = FrameLayout(context)
+            area.addView(middle, matchParent())
+            area.addView(StoryActionButton.bar(context, actionViews), LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END))
+            column.addView(area, columnParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        }
 
         val buttons = StoriesMapping.buttons(slide)
         buttons.forEach { element -> addButton(element.title) { host.onButton(element, product) } }
@@ -421,6 +452,11 @@ internal class StorySlideView(
         wrapper.visibility = visibility
         applyInsets(appliedInsets)
         pollLayer?.requestLayout()
+    }
+
+    /** Состояние кнопок плеера — заново из кампании: реакцию могли поменять кодом хоста. */
+    fun updateActions() {
+        actionButtons.forEach { it.active = host.isActionActive(this, it.action) }
     }
 
     fun closeSheet() {

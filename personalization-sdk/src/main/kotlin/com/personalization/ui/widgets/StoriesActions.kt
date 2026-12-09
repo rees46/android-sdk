@@ -52,6 +52,17 @@ internal object StoriesActions {
         track(sdk, domain, code, if (favorite) "favorite" else "unfavorite", story.id, slideId)
     }
 
+    /** Кнопка [action] нажата у кампании [story]: стоит эта реакция или кампания сохранена. */
+    fun isActive(action: StoryAction, story: Story): Boolean =
+        if (action == StoryAction.SAVE) story.isFavorite else story.reaction == action.reaction
+
+    /**
+     * Реакция после нажатия [action] (лайк или дизлайк) при реакции [current]: повторное нажатие снимает её
+     * (`null` — `unlike`), нажатие другой — переключает, как `nextReaction` веб-SDK.
+     */
+    fun nextReaction(current: StoryReaction?, action: StoryAction): StoryReaction? =
+        if (current == action.reaction) null else action.reaction
+
     /** Слайд, с которого кампания откроется (`start_position`); без слайдов — пусто. */
     private fun startSlideId(story: Story): String =
         if (story.slidesCount == 0) "" else story.getSlide(story.startPosition.coerceIn(0, story.slidesCount - 1)).id

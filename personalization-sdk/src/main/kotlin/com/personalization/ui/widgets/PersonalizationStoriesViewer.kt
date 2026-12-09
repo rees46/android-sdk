@@ -116,6 +116,12 @@ class PersonalizationStoriesViewer(
     internal var feedSettings: StoriesFeedSettings = StoriesFeedSettings.DEFAULT
 
     /**
+     * Кампанию сохранили (`true`) или убрали из сохранённых — кнопкой «Сохранить» или [setFavorite]: лента
+     * пересчитывает папку «Сохранённые».
+     */
+    internal var onSavedChange: ((Boolean) -> Unit)? = null
+
+    /**
      * Открытие кампании — `preview_click` с первым показанным слайдом (тап по ленте, `open`, `show`).
      * Кампания по ссылке «Поделиться» его не шлёт: у неё `shared_open`.
      */
@@ -237,14 +243,27 @@ class PersonalizationStoriesViewer(
     fun setReaction(storyId: Int, reaction: StoryReaction?): Boolean {
         val index = openIndexOf(storyId) ?: return false
         StoriesActions.react(sdk, apiV3Domain, code, stories[index], reaction, slideIdOf(index))
+        updateActions()
         return true
     }
 
-    /** Кампания [storyId] в избранном или нет: [Story.isFavorite] и `favorite` / `unfavorite`, как [setReaction]. */
+    /**
+     * Кампания [storyId] сохранена или нет: [Story.isFavorite] и `favorite` / `unfavorite`, как [setReaction].
+     * Лента с папкой «Сохранённые» пересчитывает её.
+     */
     fun setFavorite(storyId: Int, favorite: Boolean): Boolean {
         val index = openIndexOf(storyId) ?: return false
-        StoriesActions.favorite(sdk, apiV3Domain, code, stories[index], favorite, slideIdOf(index))
+        val story = stories[index]
+        val changed = story.isFavorite != favorite
+        StoriesActions.favorite(sdk, apiV3Domain, code, story, favorite, slideIdOf(index))
+        if (changed) onSavedChange?.invoke(favorite)
+        updateActions()
         return true
+    }
+
+    /** Кнопки плеера на построенных слайдах — по кампаниям. */
+    private fun updateActions() {
+        pages.values.forEach { it.slideView?.updateActions() }
     }
 
     private fun openIndexOf(storyId: Int): Int? = if (dismissed) null else stories.indexOfFirst { it.id == storyId }.takeIf { it >= 0 }
@@ -704,6 +723,30 @@ class PersonalizationStoriesViewer(
             if (!created || dismissed || view !== currentSlideView()) return
             state.setPaused(Pause.POLL, hold)
             sync()
+        }
+
+        /** Кнопки плеера — только на API v3, как в веб-SDK: их события знает только он. */
+        override val actions: List<StoryAction> get() = if (v3) feedSettings.actions else emptyList()
+        override val actionColor: Int get() = StoryActionButton.color(feedSettings)
+        override val actionActiveColor: Int get() = StoryActionButton.activeColor(feedSettings)
+
+        override fun isActionActive(view: StorySlideView, action: StoryAction): Boolean =
+            stories.getOrNull(view.storyIndex)?.let { StoriesActions.isActive(action, it) } ?: false
+
+        /**
+         * Лайк и дизлайк: повторное нажатие снимает реакцию, другая — переключает; «Сохранить» — сохраняет или
+         * убирает. Событие — со слайдом кнопки, состояние меняется сразу. Слайд при этом идёт дальше.
+         */
+        override fun onAction(view: StorySlideView, action: StoryAction) {
+            if (!created || dismissed) return
+            val story = stories.getOrNull(view.storyIndex) ?: return
+            if (action == StoryAction.SAVE) {
+                StoriesActions.favorite(sdk, apiV3Domain, code, story, !story.isFavorite, view.slide.id)
+                onSavedChange?.invoke(story.isFavorite)
+            } else {
+                StoriesActions.react(sdk, apiV3Domain, code, story, StoriesActions.nextReaction(story.reaction, action), view.slide.id)
+            }
+            updateActions()
         }
     }
 

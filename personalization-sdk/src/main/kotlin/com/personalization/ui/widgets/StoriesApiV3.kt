@@ -38,7 +38,10 @@ internal object StoriesApiV3 {
 
     data class Response(val code: Int, val body: String)
 
-    var http: Http = Http(::sendHttp)
+    /** Настоящий клиент: тесты возвращают его после подмены [http]. */
+    val defaultHttp: Http = Http(::sendHttp)
+
+    var http: Http = defaultHttp
 
     /** Где идёт запрос: свой поток. Подменяется в тестах. */
     var runner: (Runnable) -> Unit = { Thread(it).start() }
@@ -102,6 +105,10 @@ internal object StoriesApiV3 {
     fun storyUrl(domain: String, link: StoriesShare.Link, identity: Identity): String =
         base(domain) + PATH + segment(link.code) + "/story/" + link.storyId + identity.query() +
             (link.slideId?.let { "&slide_id=" + query(it) } ?: "")
+
+    /** Папка «Сохранённые» (DEV-4937): те же поля, что у ленты. */
+    fun savedUrl(domain: String, code: String, identity: Identity): String =
+        base(domain) + PATH + segment(code) + "/saved" + identity.query()
 
     fun eventsUrl(domain: String, code: String): String = base(domain) + PATH + segment(code) + "/events"
 
@@ -169,6 +176,10 @@ internal object StoriesApiV3 {
 
     fun story(sdk: SDK, domain: String, link: StoriesShare.Link, onLoaded: (StoriesFeed) -> Unit, onFailed: (Int, String?) -> Unit) =
         load(sdk, { identity -> storyUrl(domain, link, identity) }, onLoaded, onFailed)
+
+    /** Сохранённые кампании блока в формате ленты, последние сохранённые первыми. */
+    fun saved(sdk: SDK, domain: String, code: String, onLoaded: (StoriesFeed) -> Unit, onFailed: (Int, String?) -> Unit) =
+        load(sdk, { identity -> savedUrl(domain, code, identity) }, onLoaded, onFailed)
 
     /** Событие сторис; источник трекинга ставится, как у старого `track/stories`. Ошибки — только в лог. */
     fun track(sdk: SDK, domain: String, code: String, event: String, storyId: Int, slideId: String, fields: Map<String, Any> = emptyMap()) {

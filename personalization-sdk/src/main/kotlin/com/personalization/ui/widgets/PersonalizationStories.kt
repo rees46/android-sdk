@@ -11,7 +11,10 @@ import com.personalization.Rees46
 import com.personalization.SDK
 import com.personalization.stories.models.Story
 import com.personalization.stories.models.StoryReaction
+import com.personalization.ui.PersonalizationTheme
 import com.personalization.ui.components.PersonalizationStoriesBar
+import com.personalization.ui.components.PersonalizationStoryCover
+import com.personalization.ui.components.PersonalizationStoryPreview
 
 /**
  * Сторис (V2) с данными SDK: лента обложек и полноэкранный просмотр на компонентах кита.
@@ -103,6 +106,18 @@ class PersonalizationStories @JvmOverloads constructor(
     internal var feedSettings: StoriesFeedSettings = StoriesFeedSettings.DEFAULT
         private set
 
+    /**
+     * Сколько сохранённых кампаний блока (API v3, `saved_count` ленты): больше 0 и кнопка «Сохранить» включена
+     * в теме — в конце ленты папка «Сохранённые» ([openSaved]). Кнопка «Сохранить» и [setFavorite] меняют его
+     * на ±1 без перезапроса ленты.
+     */
+    var savedCount: Int = 0
+        private set
+
+    /** Папка «Сохранённые» в конце ленты; строится, когда понадобилась. */
+    private var savedFolder: PersonalizationStoryPreview? = null
+    private var savedSeq = 0
+
     private var sdk: SDK? = null
     private var instanceHandle: Cancellable? = null
     private var viewer: PersonalizationStoriesViewer? = null
@@ -172,6 +187,7 @@ class PersonalizationStories @JvmOverloads constructor(
                 removeCallbacks(giveUp)
                 stories = feed.stories
                 feedSettings = feed.settings
+                savedCount = feed.savedCount
                 storiesDomain = domain
                 render()
                 pendingOpen?.also { pendingOpen = null }?.invoke()
@@ -198,12 +214,58 @@ class PersonalizationStories @JvmOverloads constructor(
         if (viewer?.showStory(story.id) == true) return
         viewer?.dismiss()
         viewer = newViewer(context, stories, index).also { viewer ->
-            viewer.setOnDismissListener {
-                if (this.viewer === viewer) this.viewer = null
-                render()
-            }
+            viewer.setOnDismissListener { onViewerClosed(viewer, null) }
             viewer.show()
         }
+    }
+
+    /**
+     * Открыть папку «Сохранённые» (API v3): запросить сохранённые кампании блока и показать их в том же просмотре,
+     * последние сохранённые первыми. Закрытие переносит реакции, сохранение и просмотр в кампании ленты. Папка
+     * пришла пустой — она пропадает из ленты. Без API v3 — ничего.
+     */
+    fun openSaved() {
+        val sdk = sdk ?: return
+        val domain = storiesDomain ?: return
+        val blockCode = code?.takeIf { it.isNotBlank() } ?: return
+        val seq = ++savedSeq
+        StoriesApiV3.saved(sdk, domain, blockCode, { feed ->
+            if (seq != savedSeq) return@saved
+            if (feed.stories.isEmpty()) {
+                savedCount = 0
+                render()
+                return@saved
+            }
+            viewer?.dismiss()
+            viewer = newViewer(context, feed.stories, 0).also { viewer ->
+                viewer.setOnDismissListener { onViewerClosed(viewer, feed.stories) }
+                viewer.show()
+            }
+        }, { code, _ ->
+            // The code only: the message of a failed request is the answer's body.
+            SDK.error("PersonalizationStories: saved request failed ($code)")
+        })
+    }
+
+    /**
+     * Просмотр закрыт. Из папки «Сохранённые» ([folder]) реакции, сохранение и просмотр переносятся в те же
+     * кампании ленты, как `closeSavedFolder` веб-SDK.
+     */
+    private fun onViewerClosed(closed: PersonalizationStoriesViewer, folder: List<Story>?) {
+        if (viewer === closed) viewer = null
+        folder?.forEach { saved ->
+            val story = stories.firstOrNull { it.id == saved.id } ?: return@forEach
+            story.reaction = saved.reaction
+            story.isFavorite = saved.isFavorite
+            story.isViewed = story.isViewed || saved.isViewed
+        }
+        render()
+    }
+
+    /** Сохранили кампанию или убрали из сохранённых: папка появляется или пропадает без перезапроса ленты. */
+    private fun changeSaved(saved: Boolean) {
+        savedCount = (savedCount + if (saved) 1 else -1).coerceAtLeast(0)
+        render()
     }
 
     /** Открыть просмотр со сторис с id [storyId]. */
@@ -233,12 +295,16 @@ class PersonalizationStories @JvmOverloads constructor(
     }
 
     /**
-     * Кампания [storyId] в избранном посетителя или нет (API v3): меняет [Story.isFavorite] и отправляет
-     * `favorite` или `unfavorite`, как [setReaction]. `false` — такой кампании в ленте нет.
+     * Кампания [storyId] сохранена посетителем или нет (API v3, кнопка «Сохранить»): меняет [Story.isFavorite],
+     * отправляет `favorite` или `unfavorite`, как [setReaction], и пересчитывает [savedCount]. `false` — такой
+     * кампании в ленте нет.
      */
     fun setFavorite(storyId: Int, favorite: Boolean): Boolean {
         val story = stories.firstOrNull { it.id == storyId } ?: return false
-        if (viewer?.setFavorite(storyId, favorite) != true) StoriesActions.favorite(sdk, storiesDomain, code, story, favorite)
+        if (viewer?.setFavorite(storyId, favorite) == true) return true
+        val changed = story.isFavorite != favorite
+        StoriesActions.favorite(sdk, storiesDomain, code, story, favorite)
+        if (changed) changeSaved(favorite)
         return true
     }
 
@@ -268,6 +334,8 @@ class PersonalizationStories @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
+        // A late answer of the "Saved" folder opens nothing.
+        savedSeq++
         instanceHandle?.cancel()
         instanceHandle = null
         removeCallbacks(giveUp)
@@ -298,11 +366,33 @@ class PersonalizationStories @JvmOverloads constructor(
         visibility = if (stories.isEmpty()) View.GONE else View.VISIBLE
         // API v3, как веб-SDK: просмотренность — `viewed` ленты и уход вперёд в этой сессии (R8).
         if (storiesDomain != null) {
+            bar.footer = if (sharedLink == null && feedSettings.savedFolderShown(savedCount)) savedFolder() else null
             bar.items = stories.map(StoriesMapping::itemV3)
             return
         }
+        bar.footer = null
         val seen = StoriesSeenStore.forSdk(context, sdk, shopId)
         bar.items = stories.map { StoriesMapping.item(it, seen.seen(it.id)) }
+    }
+
+    /** Папка «Сохранённые»: закладка цвета нажатой кнопки темы на круге, подпись из ресурсов SDK. */
+    private fun savedFolder(): PersonalizationStoryPreview {
+        val folder = savedFolder ?: PersonalizationStoryPreview(context).also { folder ->
+            val label = context.getString(R.string.personalization_stories_saved)
+            folder.title = label
+            folder.contentDescription = label
+            folder.state = PersonalizationStoryCover.State.VIEWED
+            folder.cover.imageView.background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(PersonalizationTheme.color(context, R.color.personalization_background_input))
+            }
+            folder.cover.imageView.setImageDrawable(StoryActionIcon(StoryAction.SAVE, 0, filled = true, fraction = SAVED_ICON_FRACTION))
+            folder.setOnClickListener { openSaved() }
+            savedFolder = folder
+        }
+        folder.cover.coverSize = bar.coverSize
+        (folder.cover.imageView.drawable as? StoryActionIcon)?.color = StoryActionButton.activeColor(feedSettings)
+        return folder
     }
 
     private fun texts() = StoriesTexts(
@@ -321,6 +411,7 @@ class PersonalizationStories @JvmOverloads constructor(
             viewer.onClickListener = this@PersonalizationStories.onClickListener
             viewer.apiV3Domain = storiesDomain
             viewer.feedSettings = feedSettings
+            viewer.onSavedChange = ::changeSaved
             // Кампания по ссылке «Поделиться» открывается с `shared_open`, без `preview_click`.
             viewer.trackOpen = sharedLink == null
             viewer.pollsTransport = pollsTransport.takeIf { storiesDomain != null }
@@ -330,6 +421,9 @@ class PersonalizationStories @JvmOverloads constructor(
     companion object {
         /** Сколько ждать блок, прежде чем сдаться и спрятать виджет. */
         internal const val LOAD_TIMEOUT_MS = 15_000L
+
+        /** Закладка папки «Сохранённые» — доля круга обложки, как в веб-SDK. */
+        private const val SAVED_ICON_FRACTION = 0.45f
 
         /** Хост ЛК, на котором живёт API v3 сторис, если у магазина нет своего домена ЛК. */
         const val DEFAULT_API_V3_DOMAIN = "app.rees46.ru"

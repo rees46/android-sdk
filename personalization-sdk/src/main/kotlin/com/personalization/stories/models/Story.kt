@@ -8,6 +8,7 @@ class Story(json: JSONObject) {
     val avatar: String = json.optString("avatar", "")
     val name: String = json.optString("name", "")
     var isViewed: Boolean = json.optBoolean("viewed", false)
+    /** Pinned in the feed by the block rules (`pinned`, the "Pinned" star of the cover); not the "Save" button. */
     val isPinned: Boolean = json.optBoolean("pinned", false)
     var startPosition: Int = json.optInt("start_position", 0)
 
@@ -24,7 +25,10 @@ class Story(json: JSONObject) {
     var reaction: StoryReaction? = StoryReaction.of(json.optString("reaction", ""))
         internal set
 
-    /** API v3: the campaign is in the visitor's favorites (`favorite` of the feed). Not part of equals. */
+    /**
+     * API v3: the visitor saved the campaign (`favorite` of the feed) — the "Save" button of the player and the
+     * "Saved" folder of the feed. Not the same as [isPinned]. Not part of equals.
+     */
     var isFavorite: Boolean = json.optBoolean("favorite", false)
         internal set
     internal val shareUrl: String = if (json.isNull("share_url")) "" else json.optString("share_url", "")
