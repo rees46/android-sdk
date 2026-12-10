@@ -44,6 +44,7 @@ import com.personalization.ui.widgets.MainThread
 import com.personalization.ui.widgets.PersonalizationStories
 import com.personalization.ui.widgets.StoriesApiV3
 import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Игры (DEV-4968): HTML5-страница игры на CDN кластера во весь экран поверх приложения, в WebView.
@@ -78,6 +79,8 @@ object PersonalizationGames {
     val isOpen: Boolean get() = current != null
 
     private var current: GameSession? = null
+    private val generation = AtomicLong()
+    private var currentGeneration = 0L
 
     /**
      * Открыть игру [code] (`source=sdk`) поверх активности на экране. [sdk] — инстанс (иначе по
@@ -89,10 +92,11 @@ object PersonalizationGames {
     fun open(context: Context, code: String, sdk: SDK? = null, shopId: String? = null, onClose: (() -> Unit)? = null): Boolean =
         open(context, code, sdk, shopId, PersonalizationGameSource.SDK, null, null, onClose)
 
-    /** Закрыть открытую игру. */
+    /** Закрыть открытую игру и отменить ожидающее открытие. */
     @JvmStatic
     fun close() {
-        MainThread.run { current?.close() }
+        val closedGeneration = generation.incrementAndGet()
+        MainThread.run { if (currentGeneration < closedGeneration) current?.close() }
     }
 
     /** Открытие с источником: кнопки сторис и попапов. [sourceHost] — хост ЛК ленты, откуда открыта игра. */
@@ -108,7 +112,8 @@ object PersonalizationGames {
     ): Boolean {
         val game = code.trim()
         if (game.isEmpty()) return false
-        val start = { instance: SDK -> prepare(context, instance, game, source, sourceId, sourceHost, onClose) }
+        val openingGeneration = generation.incrementAndGet()
+        val start = { instance: SDK -> prepare(context, instance, game, source, sourceId, sourceHost, onClose, openingGeneration) }
         if (sdk != null) {
             start(sdk)
             return true
@@ -161,14 +166,19 @@ object PersonalizationGames {
         source: PersonalizationGameSource,
         sourceId: String?,
         sourceHost: String?,
-        onClose: (() -> Unit)?
+        onClose: (() -> Unit)?,
+        openingGeneration: Long
     ) {
         whenDid(sdk) {
             val url = pageUrl(sdk, code, source, sourceId, sourceHost)
             MainThread.run {
+                if (generation.get() != openingGeneration) return@run
                 current?.close()
+                // onClose прежней игры может синхронно открыть другую игру или вызвать close().
+                if (generation.get() != openingGeneration) return@run
                 val session = GameSession(code, source, sourceId, url, onClose)
                 current = session
+                currentGeneration = openingGeneration
                 session.onFinished = { if (current === session) current = null }
                 presenter(context, sdk, session)
             }
@@ -176,6 +186,7 @@ object PersonalizationGames {
     }
 
     internal fun resetForTests() {
+        generation.incrementAndGet()
         current = null
         cdnHost = null
         apiHost = null

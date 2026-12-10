@@ -284,6 +284,34 @@ class GamesTest {
     }
 
     @Test
+    fun `close before did is ready prevents a delayed game from opening`() {
+        val pending = mutableListOf<() -> Unit>()
+        PersonalizationGames.whenDid = { _, task -> pending += task }
+        assertTrue(Games.open(activity, "wheel", sdk))
+        Games.close()
+        pending.single().invoke()
+        idle()
+        assertTrue(sessions.isEmpty())
+        assertFalse(Games.isOpen)
+    }
+
+    @Test
+    fun `the latest opening wins when did callbacks complete in reverse order`() {
+        val pending = mutableListOf<() -> Unit>()
+        PersonalizationGames.whenDid = { _, task -> pending += task }
+        assertTrue(Games.open(activity, "first", sdk))
+        assertTrue(Games.open(activity, "second", sdk))
+        pending[1].invoke()
+        idle()
+        val second = sessions.single()
+        pending[0].invoke()
+        idle()
+        assertEquals(listOf("second"), sessions.map { it.code })
+        assertFalse(second.isClosed)
+        assertTrue(Games.isOpen)
+    }
+
+    @Test
     fun `the test mode of popups opens test games`() {
         val popups = mockk<com.personalization.popups.PopupsV3>(relaxed = true)
         every { popups.testMode } returns true
