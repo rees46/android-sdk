@@ -165,6 +165,19 @@ class PopupsV3ApiTest {
     }
 
     @Test
+    fun `form event completion runs on failure and paused transport`() {
+        var completed = 0
+        replies += StoriesApiV3.Response(429, "{}")
+        api.event(512, "submit", null) { completed++ }
+        idle()
+        assertEquals(1, completed)
+        api.event(512, "subscribe", "email") { completed++ }
+        idle()
+        assertEquals(2, completed)
+        assertEquals(1, requests.size)
+    }
+
+    @Test
     fun `the promo code goes through the sdk network to promo_codes fetch`() {
         val network = mockk<com.personalization.sdk.domain.usecases.network.SendNetworkMethodUseCase>(relaxed = true)
         every { sdk.sendNetworkMethodUseCase } returns network

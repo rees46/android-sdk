@@ -1026,18 +1026,18 @@ internal class PopupV3ActionHandler(
     private val onGame: () -> Unit = onClose
 ) : PopupV3Actions {
 
-    override var formSubmitted: Boolean = false
-        private set
+    private val formEvents = PopupV3FormEvents()
+    override val formSubmitted: Boolean get() = formEvents.submitted
 
     private fun formEvent(event: String, channel: String? = null) {
         MainThread.run {
-            formSubmitted = true
-            transport.event(popupId, event, channel)
+            formEvents.send { done -> transport.event(popupId, event, channel, done) }
         }
     }
 
     override fun wheelSpin(elementId: String, requireForm: Boolean, callback: (com.personalization.popups.PopupV3WheelReply) -> Unit) {
-        transport.wheelSpin(popupId, elementId, sdk.popups.testMode, callback)
+        val spin = { transport.wheelSpin(popupId, elementId, sdk.popups.testMode, callback) }
+        if (requireForm) formEvents.await(spin) else spin()
     }
 
     override fun prize() = transport.event(popupId, "prize")

@@ -5,6 +5,7 @@ import android.os.Looper
 import android.widget.TextView
 import com.personalization.ui.components.PersonalizationProduct
 import com.personalization.ui.popups.PopupV3Actions
+import com.personalization.ui.popups.PopupV3FormEvents
 import com.personalization.ui.popups.PopupV3RenderContext
 import com.personalization.ui.popups.PopupV3State
 import com.personalization.ui.popups.PopupV3WheelView
@@ -45,6 +46,30 @@ class PopupsV3WheelTest {
         assertEquals(PopupV3WheelReply.Error("error"), PopupV3WheelReply.parse(429, "{}"))
         assertTrue(PopupsV3Api.wheelBody("shop", "did", "sid", "wheel1", true).getBoolean("testmode"))
         assertFalse(PopupsV3Api.wheelBody("shop", "did", "sid", "wheel1", false).has("testmode"))
+    }
+
+    @Test fun `form events settle or time out once`() {
+        val events = PopupV3FormEvents()
+        val done = mutableListOf<() -> Unit>()
+        var spins = 0
+        events.send { done.add(it) }
+        events.send { done.add(it) }
+        assertTrue(events.submitted)
+        events.await { spins++ }
+        done[0]()
+        idle(2999)
+        assertEquals(0, spins)
+        done[1]()
+        assertEquals(1, spins)
+        idle(1)
+        assertEquals(1, spins)
+        events.send { done.add(it) }
+        events.await { spins++ }
+        idle(3000)
+        assertEquals(2, spins)
+        done[2]()
+        assertEquals(2, spins)
+        assertTrue(events.submitted)
     }
 
     private class Actions : PopupV3Actions {

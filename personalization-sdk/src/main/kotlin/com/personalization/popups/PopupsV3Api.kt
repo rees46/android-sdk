@@ -80,30 +80,35 @@ internal class PopupsV3Api(
      * Событие: один повтор при сбое сети или 5xx, 4xx не повторяется; 429 — пауза отправки
      * на минуту. Своего дедупа нет — 5-секундный делает сервер.
      */
-    override fun event(id: Int, event: String, channel: String?) {
+    override fun event(id: Int, event: String, channel: String?) = event(id, event, channel) {}
+
+    override fun event(id: Int, event: String, channel: String?, done: () -> Unit) {
         if (System.currentTimeMillis() < eventsPausedUntil) {
             popupsV3Log(sdk, LogLevel.DEBUG, "popups v3: event $event of popup $id dropped: too many requests")
+            MainThread.run(done)
             return
         }
         StoriesApiV3.whenDid(sdk) {
-            val url = eventsUrl(appHost(), id)
-            val body = eventBody(shopId(), did(), sid(), event, channel, stream())
-            for (attempt in 0..1) {
-                val code = try {
-                    StoriesApiV3.post(url, body, sdk.logShopId).code
-                } catch (throwable: Throwable) {
-                    -1
-                }
-                when {
-                    code in 200..299 -> return@whenDid
-                    code == 429 -> {
-                        eventsPausedUntil = System.currentTimeMillis() + EVENTS_PAUSE_MS
-                        return@whenDid
+            try {
+                val url = eventsUrl(appHost(), id)
+                val body = eventBody(shopId(), did(), sid(), event, channel, stream())
+                for (attempt in 0..1) {
+                    val code = try {
+                        StoriesApiV3.post(url, body, sdk.logShopId).code
+                    } catch (throwable: Throwable) {
+                        -1
                     }
-                    code in 400..499 -> return@whenDid
+                    when {
+                        code in 200..299 -> return@whenDid
+                        code == 429 -> {
+                            eventsPausedUntil = System.currentTimeMillis() + EVENTS_PAUSE_MS
+                            return@whenDid
+                        }
+                        code in 400..499 -> return@whenDid
+                    }
+                    if (attempt == 0 && retryDelayMs > 0) Thread.sleep(retryDelayMs)
                 }
-                if (attempt == 0 && retryDelayMs > 0) Thread.sleep(retryDelayMs)
-            }
+            } finally { MainThread.run(done) }
         }
     }
 
@@ -218,6 +223,11 @@ internal class PopupsV3Preferences(private val preferences: SharedPreferences) :
  * как `sendEvent` веб-SDK: `source: popup`, `campaign_id` — id попапа, `params.channel` — только у `subscribe`.
  */
 internal class PopupsV3Events(private val transport: PopupsV3Transport) : PopupsV3Transport by transport {
+
+    override fun event(id: Int, event: String, channel: String?, done: () -> Unit) {
+        transport.event(id, event, channel, done)
+        SdkEvents.emit(SdkEventSource.POPUP, event, campaignId = id, params = mapOf("channel" to channel))
+    }
 
     override fun event(id: Int, event: String, channel: String?) {
         transport.event(id, event, channel)
