@@ -287,11 +287,16 @@ class GamesTest {
     fun `close before did is ready prevents a delayed game from opening`() {
         val pending = mutableListOf<() -> Unit>()
         PersonalizationGames.whenDid = { _, task -> pending += task }
-        assertTrue(Games.open(activity, "wheel", sdk))
+        var closed = 0
+        assertTrue(Games.open(activity, "wheel", sdk, onClose = { closed++ }))
         Games.close()
+        assertEquals(1, closed)
         pending.single().invoke()
         idle()
+        Games.close()
+        assertEquals(1, closed)
         assertTrue(sessions.isEmpty())
+        assertTrue(heard.isEmpty())
         assertFalse(Games.isOpen)
     }
 
@@ -299,8 +304,10 @@ class GamesTest {
     fun `the latest opening wins when did callbacks complete in reverse order`() {
         val pending = mutableListOf<() -> Unit>()
         PersonalizationGames.whenDid = { _, task -> pending += task }
-        assertTrue(Games.open(activity, "first", sdk))
-        assertTrue(Games.open(activity, "second", sdk))
+        val closed = mutableListOf<String>()
+        assertTrue(Games.open(activity, "first", sdk, onClose = { closed += "first" }))
+        assertTrue(Games.open(activity, "second", sdk, onClose = { closed += "second" }))
+        assertEquals(listOf("first"), closed)
         pending[1].invoke()
         idle()
         val second = sessions.single()
@@ -309,6 +316,43 @@ class GamesTest {
         assertEquals(listOf("second"), sessions.map { it.code })
         assertFalse(second.isClosed)
         assertTrue(Games.isOpen)
+        assertEquals(listOf("first"), closed)
+        assertTrue(heard.isEmpty())
+        Games.close()
+        Games.close()
+        assertEquals(listOf("first", "second"), closed)
+    }
+
+    @Test
+    fun `a cancelled request callback can replace the replacing request`() {
+        val pending = mutableListOf<() -> Unit>()
+        val closed = mutableListOf<String>()
+        PersonalizationGames.whenDid = { _, task -> pending += task }
+        Games.open(activity, "first", sdk, onClose = {
+            closed += "first"
+            Games.open(activity, "third", sdk, onClose = { closed += "third" })
+        })
+        Games.open(activity, "second", sdk, onClose = { closed += "second" })
+        assertEquals(listOf("first", "second"), closed)
+        assertEquals(2, pending.size)
+        pending[1].invoke()
+        pending[0].invoke()
+        assertEquals("third", sessions.single().code)
+        Games.close()
+        assertEquals(listOf("first", "second", "third"), closed)
+    }
+
+    @Test
+    fun `closing the previous game can cancel the pending replacement`() {
+        val closed = mutableListOf<String>()
+        Games.open(activity, "first", sdk, onClose = {
+            closed += "first"
+            Games.close()
+        })
+        Games.open(activity, "second", sdk, onClose = { closed += "second" })
+        assertEquals(listOf("first", "second"), closed)
+        assertEquals(listOf("first"), sessions.map { it.code })
+        assertFalse(Games.isOpen)
     }
 
     @Test
@@ -396,6 +440,22 @@ class GamesTest {
         session.close()
         idle()
         assertFalse(state(viewer).isPaused(StoriesViewerState.Pause.GAME))
+    }
+
+    @Test
+    fun `cancelling a story game before did resumes the player immediately`() {
+        val viewer = viewer(storyJson("""{"type":"button","title":"Играть","action":"game","game_code":"wheel"}"""))
+        val pending = mutableListOf<() -> Unit>()
+        PersonalizationGames.whenDid = { _, task -> pending += task }
+        viewer.button("Играть").performClick()
+        assertTrue(state(viewer).isPaused(StoriesViewerState.Pause.GAME))
+        Games.close()
+        assertFalse(state(viewer).isPaused(StoriesViewerState.Pause.GAME))
+        pending.single().invoke()
+        idle()
+        assertTrue(sessions.isEmpty())
+        assertFalse(state(viewer).isPaused(StoriesViewerState.Pause.GAME))
+        assertTrue(heard.none { it.source == SdkEventSource.GAME })
     }
 
     @Test

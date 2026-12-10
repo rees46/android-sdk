@@ -44,7 +44,6 @@ import com.personalization.ui.widgets.MainThread
 import com.personalization.ui.widgets.PersonalizationStories
 import com.personalization.ui.widgets.StoriesApiV3
 import org.json.JSONObject
-import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Игры (DEV-4968): HTML5-страница игры на CDN кластера во весь экран поверх приложения, в WebView.
@@ -79,12 +78,32 @@ object PersonalizationGames {
     val isOpen: Boolean get() = current != null
 
     private var current: GameSession? = null
-    private val generation = AtomicLong()
+    private val requestLock = Any()
+    private var generation = 0L
+    private var pending: OpenRequest? = null
     private var currentGeneration = 0L
+
+    /** Запрос принадлежит pending до показа; затем его callback принадлежит сессии. */
+    private class OpenRequest(val generation: Long, onClose: (() -> Unit)?) {
+        private var callback = onClose
+
+        // Только на main, обнуляем до вызова пользовательского кода (возможен повторный open/close).
+        fun finish() {
+            val onClose = callback
+            callback = null
+            try {
+                onClose?.invoke()
+            } catch (throwable: Throwable) {
+                SdkLogs.log(LogLevel.ERROR, LogCodes.CALLBACK_FAILED, "games: onClose threw", throwable = throwable)
+            }
+        }
+    }
+
+    private fun isPending(request: OpenRequest): Boolean = synchronized(requestLock) { pending === request }
 
     /**
      * Открыть игру [code] (`source=sdk`) поверх активности на экране. [sdk] — инстанс (иначе по
-     * [shopId] или единственный зарегистрированный); показ ждёт did. [onClose] — игру закрыли.
+     * [shopId] или единственный зарегистрированный); показ ждёт did. [onClose] — игру закрыли или отменили ожидающее открытие.
      * `false` — пустой код или инстанса нет.
      */
     @JvmStatic
@@ -95,8 +114,15 @@ object PersonalizationGames {
     /** Закрыть открытую игру и отменить ожидающее открытие. */
     @JvmStatic
     fun close() {
-        val closedGeneration = generation.incrementAndGet()
-        MainThread.run { if (currentGeneration < closedGeneration) current?.close() }
+        val (closedGeneration, cancelled) = synchronized(requestLock) {
+            val cancelled = pending
+            pending = null
+            ++generation to cancelled
+        }
+        MainThread.run {
+            cancelled?.finish()
+            if (currentGeneration < closedGeneration) current?.close()
+        }
     }
 
     /** Открытие с источником: кнопки сторис и попапов. [sourceHost] — хост ЛК ленты, откуда открыта игра. */
@@ -112,8 +138,16 @@ object PersonalizationGames {
     ): Boolean {
         val game = code.trim()
         if (game.isEmpty()) return false
-        val openingGeneration = generation.incrementAndGet()
-        val start = { instance: SDK -> prepare(context, instance, game, source, sourceId, sourceHost, onClose, openingGeneration) }
+        val (request, replaced) = synchronized(requestLock) {
+            val replaced = pending
+            val request = OpenRequest(++generation, onClose)
+            pending = request
+            request to replaced
+        }
+        MainThread.run { replaced?.finish() }
+        // Callback отменённого запроса мог уже заменить или закрыть новый запрос.
+        if (!isPending(request)) return true
+        val start = { instance: SDK -> prepare(context, instance, game, source, sourceId, sourceHost, request) }
         if (sdk != null) {
             start(sdk)
             return true
@@ -122,6 +156,7 @@ object PersonalizationGames {
             Rees46.awaitInstance(shopId) { start(it) }
             true
         } catch (throwable: Throwable) {
+            synchronized(requestLock) { if (pending === request) pending = null }
             SdkLogs.log(LogLevel.ERROR, LogCodes.UI, "games: no SDK instance for shopId=$shopId: ${throwable.message}")
             false
         }
@@ -166,19 +201,24 @@ object PersonalizationGames {
         source: PersonalizationGameSource,
         sourceId: String?,
         sourceHost: String?,
-        onClose: (() -> Unit)?,
-        openingGeneration: Long
+        request: OpenRequest
     ) {
+        if (!isPending(request)) return
         whenDid(sdk) {
+            if (!isPending(request)) return@whenDid
             val url = pageUrl(sdk, code, source, sourceId, sourceHost)
             MainThread.run {
-                if (generation.get() != openingGeneration) return@run
+                if (!isPending(request)) return@run
                 current?.close()
                 // onClose прежней игры может синхронно открыть другую игру или вызвать close().
-                if (generation.get() != openingGeneration) return@run
-                val session = GameSession(code, source, sourceId, url, onClose)
-                current = session
-                currentGeneration = openingGeneration
+                val session = synchronized(requestLock) {
+                    if (pending !== request) return@run
+                    pending = null
+                    GameSession(code, source, sourceId, url, request::finish).also {
+                        current = it
+                        currentGeneration = request.generation
+                    }
+                }
                 session.onFinished = { if (current === session) current = null }
                 presenter(context, sdk, session)
             }
@@ -186,7 +226,7 @@ object PersonalizationGames {
     }
 
     internal fun resetForTests() {
-        generation.incrementAndGet()
+        synchronized(requestLock) { pending = null }
         current = null
         cdnHost = null
         apiHost = null
