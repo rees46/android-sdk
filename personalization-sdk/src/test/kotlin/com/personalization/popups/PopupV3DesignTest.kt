@@ -148,7 +148,7 @@ class PopupV3DesignTest {
         val logs = mutableListOf<String>()
         val design = design(popup, logs)
         assertEquals(listOf("ok", "bad-style"), design.elements.map { it.id })
-        listOf("wheel", "scratch", "no-type").forEach { id ->
+        listOf("quiz", "scratch", "no-type").forEach { id ->
             assertTrue("$id: $logs", logs.any { it.contains("element $id skipped") })
         }
         assertEquals(16.0, PopupV3Specs.text(design.elements[1]).fontSize, 0.0)

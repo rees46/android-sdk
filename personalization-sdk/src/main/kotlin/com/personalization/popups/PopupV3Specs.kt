@@ -23,7 +23,11 @@ internal data class PopupV3Texts(
     val previous: String = "Previous",
     val next: String = "Next",
     /** Подпись точки карусели: `%d` — номер слайда. */
-    val slide: String = "Slide %d"
+    val slide: String = "Slide %d",
+    val spin: String = "Spin",
+    val wheelError: String = "Could not spin. Try again later",
+    val wheelNoPrizes: String = "Prizes have run out",
+    val wheelFormFirst: String = "Fill in the form first"
 )
 
 /**
@@ -88,7 +92,7 @@ internal object PopupV3Specs {
                 paddingY = style.num("paddingY", 12.0).coerceAtLeast(0.0)
             )
             // Карусель рисует фон и рамку сама: коробка прозрачная, как `box_declarations` компилятора.
-            PopupV3Element.RECOMMENDATION, PopupV3Element.SLIDE -> base.copy(
+            PopupV3Element.RECOMMENDATION, PopupV3Element.SLIDE, PopupV3Element.WHEEL -> base.copy(
                 background = TRANSPARENT, borderWidth = 0.0, paddingX = 0.0, paddingY = 0.0,
                 shadowY = 0.0, shadowBlur = 0.0
             )

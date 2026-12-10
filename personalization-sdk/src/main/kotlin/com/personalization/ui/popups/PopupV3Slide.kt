@@ -151,7 +151,7 @@ internal class PopupV3SlideView(
             val caption = PopupV3TextView(context).apply {
                 PopupV3Text.style(this, spec.fontFamily, spec.fontSize, spec.fontWeight, spec.textColor, spec.lineHeight)
                 gravity = PopupV3Text.gravity(spec.align)
-                text = ctx.spans(message)
+                ctx.bindText(this, message)
             }
             if (textOnly) {
                 frame.setPadding(ctx.dp(20.0), ctx.dp(16.0), ctx.dp(20.0), ctx.dp(16.0) + buttonSpace)
@@ -182,7 +182,7 @@ internal class PopupV3SlideView(
         gravity = Gravity.CENTER
         background = popupBackground(context, spec.buttonBackground, spec.buttonRadius)
         setPadding(ctx.dp(18.0), ctx.dp(8.0), ctx.dp(18.0), ctx.dp(8.0))
-        text = ctx.spans(slide.buttonText)
+        ctx.bindText(this, slide.buttonText)
         tag = "slide-button"
         isClickable = true
         isFocusable = true

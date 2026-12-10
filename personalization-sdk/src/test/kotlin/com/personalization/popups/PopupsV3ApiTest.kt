@@ -148,6 +148,23 @@ class PopupsV3ApiTest {
     }
 
     @Test
+    fun `wheel spin uses app host identity element and test mode`() {
+        replies += StoriesApiV3.Response(200, """{"status":"success","payload":{"sector_index":1,"prize_type":"promo","prize":"SALE","repeat":false}}""")
+        var answer: PopupV3WheelReply? = null
+        api.wheelSpin(512, "wheel-1", true) { answer = it }
+        idle()
+        assertEquals(PopupV3WheelReply.Success(1, "promo", "SALE", false), answer)
+        assertEquals("POST", requests.single().first)
+        assertEquals(PopupsV3Api.eventsUrl(context.getString("app_host"), 512).replace("/events", "/wheel_spins"), requests.single().second)
+        val json = JSONObject(requests.single().third)
+        assertEquals(context.getString("shop_id"), json.getString("shop_id"))
+        assertEquals(context.getString("did"), json.getString("did"))
+        assertEquals(context.getString("sid"), json.getString("sid"))
+        assertEquals("wheel-1", json.getString("element_id"))
+        assertTrue(json.getBoolean("testmode"))
+    }
+
+    @Test
     fun `the promo code goes through the sdk network to promo_codes fetch`() {
         val network = mockk<com.personalization.sdk.domain.usecases.network.SendNetworkMethodUseCase>(relaxed = true)
         every { sdk.sendNetworkMethodUseCase } returns network

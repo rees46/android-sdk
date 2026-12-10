@@ -88,7 +88,11 @@ internal fun popupTexts(context: Context): PopupV3Texts = with(context) {
         sendFailed = getString(R.string.personalization_popups_send_failed),
         previous = getString(R.string.personalization_popups_previous),
         next = getString(R.string.personalization_popups_next),
-        slide = getString(R.string.personalization_popups_slide, 0).replace("0", "%d")
+        slide = getString(R.string.personalization_popups_slide, 0).replace("0", "%d"),
+        spin = getString(R.string.personalization_popups_spin),
+        wheelError = getString(R.string.personalization_popups_wheel_error),
+        wheelNoPrizes = getString(R.string.personalization_popups_wheel_no_prizes),
+        wheelFormFirst = getString(R.string.personalization_popups_wheel_form_first)
     )
 }
 
@@ -1022,6 +1026,22 @@ internal class PopupV3ActionHandler(
     private val onGame: () -> Unit = onClose
 ) : PopupV3Actions {
 
+    override var formSubmitted: Boolean = false
+        private set
+
+    private fun formEvent(event: String, channel: String? = null) {
+        MainThread.run {
+            formSubmitted = true
+            transport.event(popupId, event, channel)
+        }
+    }
+
+    override fun wheelSpin(elementId: String, requireForm: Boolean, callback: (com.personalization.popups.PopupV3WheelReply) -> Unit) {
+        transport.wheelSpin(popupId, elementId, sdk.popups.testMode, callback)
+    }
+
+    override fun prize() = transport.event(popupId, "prize")
+
     /** Открытие игры; в тестах — подмена. */
     internal var games: (context: Context, code: String, sdk: SDK, popupId: String, host: String) -> Boolean = { context, code, sdk, popupId, host ->
         com.personalization.games.PersonalizationGames.open(
@@ -1092,8 +1112,8 @@ internal class PopupV3ActionHandler(
         sdk.manageSubscription(email, null, flags(spec.consentFields), object : OnApiCallbackListener() {
             override fun onSuccess(response: JSONObject?) {
                 spec.segmentId?.let(::addToSegment)
-                transport.event(popupId, EVENT_SUBSCRIBE, CHANNEL_EMAIL)
-                transport.event(popupId, EVENT_SUBMIT)
+                formEvent(EVENT_SUBSCRIBE, CHANNEL_EMAIL)
+                formEvent(EVENT_SUBMIT)
                 MainThread.run { callback(null) }
             }
 
@@ -1110,7 +1130,7 @@ internal class PopupV3ActionHandler(
     override fun saveProfile(spec: PopupV3Specs.Form, values: Map<String, String>, consent: Boolean, callback: (String?) -> Unit) {
         val finish = {
             spec.segmentId?.let(::addToSegment)
-            transport.event(popupId, EVENT_SUBMIT)
+            formEvent(EVENT_SUBMIT)
             MainThread.run { callback(null) }
         }
         val fail = { message: String? -> MainThread.run { callback(errorText(message)) } }
@@ -1155,7 +1175,7 @@ internal class PopupV3ActionHandler(
         transport.review(spec.type, spec.reviewBody(rate, comment)) { result ->
             when (result) {
                 is StoriesPollsResult.Success -> {
-                    this.transport.event(popupId, EVENT_SUBMIT)
+                    formEvent(EVENT_SUBMIT)
                     callback(null)
                 }
                 is StoriesPollsResult.Failure -> callback(result.message?.takeIf { it.isNotBlank() } ?: texts().sendFailed)

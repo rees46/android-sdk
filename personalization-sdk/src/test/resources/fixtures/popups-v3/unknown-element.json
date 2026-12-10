@@ -7,7 +7,7 @@
         "bad-style"
       ],
       "skipped_logged": [
-        "wheel",
+        "quiz",
         "scratch",
         "no-type"
       ]
@@ -65,8 +65,8 @@
         }
       },
       {
-        "id": "wheel",
-        "type": "wheel",
+        "id": "quiz",
+        "type": "quiz",
         "rowId": "row-1",
         "partIndex": 0,
         "style": {

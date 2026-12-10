@@ -28,6 +28,10 @@ internal interface PopupsV3Transport {
     /** Событие попапа: выстрелил и забыл. */
     fun event(id: Int, event: String, channel: String? = null)
 
+    fun wheelSpin(id: Int, elementId: String, testMode: Boolean, callback: (PopupV3WheelReply) -> Unit) {
+        callback(PopupV3WheelReply.Error("error"))
+    }
+
     /** Персональный промокод из списка; нет — `null`. */
     fun promoCode(listId: String, callback: (String?) -> Unit)
 }

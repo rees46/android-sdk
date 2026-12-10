@@ -393,10 +393,11 @@ internal class PopupV3Element(
         const val RECOMMENDATION = "recommendation"
         const val SLIDE = "slide"
         const val COUNTDOWN = "countdown"
+        const val WHEEL = "wheel"
 
         /** Элементы mobile (`ELEMENTS[mobile]` бэка). */
-        val TYPES = setOf(TEXT, BOX, BUTTON, CLOSE, IMAGE, EMAIL_COLLECTOR, FORM, PROMO_CODE, SURVEY, RECOMMENDATION, SLIDE, COUNTDOWN)
-        private val STRETCH = setOf(IMAGE, EMAIL_COLLECTOR, FORM, PROMO_CODE, SURVEY, RECOMMENDATION, SLIDE)
+        val TYPES = setOf(TEXT, BOX, BUTTON, CLOSE, IMAGE, EMAIL_COLLECTOR, FORM, PROMO_CODE, SURVEY, RECOMMENDATION, SLIDE, COUNTDOWN, WHEEL)
+        private val STRETCH = setOf(IMAGE, EMAIL_COLLECTOR, FORM, PROMO_CODE, SURVEY, RECOMMENDATION, SLIDE, WHEEL)
         private val ALIGNS = setOf("left", "center", "right")
         private val VERTICAL_ALIGNS = setOf("top", "center", "bottom")
     }

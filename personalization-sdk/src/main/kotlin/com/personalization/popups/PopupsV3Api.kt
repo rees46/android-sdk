@@ -107,6 +107,19 @@ internal class PopupsV3Api(
         }
     }
 
+    override fun wheelSpin(id: Int, elementId: String, testMode: Boolean, callback: (PopupV3WheelReply) -> Unit) {
+        StoriesApiV3.whenDid(sdk) {
+            val result = try {
+                val response = StoriesApiV3.post(StoriesApiV3.base(appHost()) + PATH + "/$id/wheel_spins",
+                    wheelBody(shopId(), did(), sid(), elementId, testMode), sdk.logShopId)
+                PopupV3WheelReply.parse(response.code, response.body)
+            } catch (_: Throwable) {
+                PopupV3WheelReply.Error("error")
+            }
+            MainThread.run { callback(result) }
+        }
+    }
+
     override fun promoCode(listId: String, callback: (String?) -> Unit) {
         sdk.sendNetworkMethodUseCase.getAsync(
             PROMO_METHOD,
@@ -145,6 +158,10 @@ internal class PopupsV3Api(
 
         fun oneUrl(host: String, id: Int, shopId: String, did: String, sid: String, testMode: Boolean): String =
             StoriesApiV3.base(host) + PATH + "/" + id + identity(shopId, did, sid) + (if (testMode) "&testmode=true" else "")
+
+        fun wheelBody(shopId: String, did: String, sid: String, elementId: String, testMode: Boolean): JSONObject =
+            JSONObject().put("shop_id", shopId).put("did", did).put("sid", sid).put("element_id", elementId)
+                .apply { if (testMode) put("testmode", true) }
 
         fun eventsUrl(host: String, id: Int): String = StoriesApiV3.base(host) + PATH + "/" + id + "/events"
 
