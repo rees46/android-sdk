@@ -556,6 +556,23 @@ object Rees46 {
     }
 
     /**
+     * [listener] hears the events of stories and popups of every shop ([SdkEvent]), to forward them to an
+     * external analytics such as AppMetrica. Can be added before the SDK is initialized. Called on the main
+     * thread; an exception it throws is logged and costs the SDK nothing. The same listener added again is
+     * not added twice. Until the handle is cancelled or [removeEventListener].
+     */
+    fun addEventListener(listener: SdkEventListener): Cancellable = SdkEvents.add(null, listener)
+
+    /** [addEventListener] for the events of [source] only (`stories`, `popup`, `game`). */
+    fun addEventListener(source: SdkEventSource, listener: SdkEventListener): Cancellable = SdkEvents.add(source, listener)
+
+    /** [listener] hears nothing more, of any source it was added for. */
+    fun removeEventListener(listener: SdkEventListener) = SdkEvents.remove(listener)
+
+    /** [listener] stops hearing [source]; what it was added for besides stays. */
+    fun removeEventListener(source: SdkEventSource, listener: SdkEventListener) = SdkEvents.remove(listener, source)
+
+    /**
      * Sets the process-global receiver of the SDK's log messages: each message of every shop that
      * passes that shop's [Rees46Config.logLevel], for example to forward it to the app's crash
      * reporter. The handler runs on a background thread; an exception it throws is caught. Messages

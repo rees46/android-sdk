@@ -38,12 +38,18 @@ internal object StoriesApiV3 {
 
     data class Response(val code: Int, val body: String)
 
-    var http: Http = Http(::sendHttp)
+    /** Настоящий клиент: тесты возвращают его после подмены [http]. */
+    val defaultHttp: Http = Http(::sendHttp)
+
+    var http: Http = defaultHttp
 
     /** Где идёт запрос: свой поток. Подменяется в тестах. */
     var runner: (Runnable) -> Unit = { Thread(it).start() }
 
     private const val PATH = "/api/v3/storefront/stories/"
+
+    /** Параметр ленты: SDK показывает кампании-ссылки. */
+    const val LINK_CAMPAIGNS = "campaign_types=link"
     private const val CONNECT_TIMEOUT_MS = 5_000
     private const val READ_TIMEOUT_MS = 10_000
     private val JSON = "application/json".toMediaType()
@@ -96,21 +102,33 @@ internal object StoriesApiV3 {
         testMode = runCatching { sdk.popupsV3?.testMode == true }.getOrDefault(false)
     )
 
+    /**
+     * Лента. `campaign_types=link` — SDK знает кампании-ссылки (DEV-4942): без него сервер их не отдаёт, ведь SDK,
+     * выпущенные раньше, ждут слайды у каждой кампании.
+     */
     fun feedUrl(domain: String, code: String, identity: Identity): String =
-        base(domain) + PATH + segment(code) + identity.query()
+        base(domain) + PATH + segment(code) + identity.query() + "&" + LINK_CAMPAIGNS
 
     fun storyUrl(domain: String, link: StoriesShare.Link, identity: Identity): String =
         base(domain) + PATH + segment(link.code) + "/story/" + link.storyId + identity.query() +
             (link.slideId?.let { "&slide_id=" + query(it) } ?: "")
 
+    /** Папка «Сохранённые» (DEV-4937): те же поля, что у ленты. */
+    fun savedUrl(domain: String, code: String, identity: Identity): String =
+        base(domain) + PATH + segment(code) + "/saved" + identity.query()
+
     fun eventsUrl(domain: String, code: String): String = base(domain) + PATH + segment(code) + "/events"
 
-    /** Тело события: `story_id` — число, как в ленте, `slide_id` — всегда строка (и `12_0`). */
-    fun eventBody(identity: Identity, event: String, storyId: Int, slideId: String): JSONObject =
+    /**
+     * Тело события: `story_id` — число, как в ленте, `slide_id` — всегда строка (и `12_0`); [fields] — поля
+     * события (`duration` и `progress` у `view_time`).
+     */
+    fun eventBody(identity: Identity, event: String, storyId: Int, slideId: String, fields: Map<String, Any> = emptyMap()): JSONObject =
         identity.putInto(JSONObject())
             .put("event", event)
             .put("story_id", storyId)
             .put("slide_id", slideId)
+            .also { body -> fields.forEach { (key, value) -> body.put(key, value) } }
 
     /**
      * Ответ GET: `{"status":"success","payload":{…}}` → сторис из `payload` тем же разбором,
@@ -118,12 +136,19 @@ internal object StoriesApiV3 {
      * до моделей: иначе `optString` отдал бы строку `"null"`. Слайды, которые веб-SDK пропускает, и
      * `start_position` остаются как пришли: их проходит просмотр ([StoriesViewerState]).
      */
-    fun parse(body: String): List<Story> {
+    fun parse(body: String): List<Story> = parseFeed(body).stories
+
+    /** [parse] с `settings` темы блока ([StoriesFeedSettings]) и `saved_count`. */
+    fun parseFeed(body: String): StoriesFeed {
         val json = envelope(body)
         val status = json.optString("status")
         require(status == "success") { "status $status" }
-        val payload = json.optJSONObject("payload") ?: throw IllegalArgumentException("no payload")
-        return StoriesLoader.parse(withoutNulls(payload) as JSONObject)
+        val payload = withoutNulls(json.optJSONObject("payload") ?: throw IllegalArgumentException("no payload")) as JSONObject
+        return StoriesFeed(
+            StoriesLoader.parse(payload),
+            StoriesFeedSettings.parse(payload.optJSONObject("settings")),
+            payload.optInt("saved_count", 0).coerceAtLeast(0)
+        )
     }
 
     /**
@@ -153,24 +178,28 @@ internal object StoriesApiV3 {
         else -> value
     }
 
-    fun feed(sdk: SDK, domain: String, code: String, onLoaded: (List<Story>) -> Unit, onFailed: (Int, String?) -> Unit) =
+    fun feed(sdk: SDK, domain: String, code: String, onLoaded: (StoriesFeed) -> Unit, onFailed: (Int, String?) -> Unit) =
         load(sdk, { identity -> feedUrl(domain, code, identity) }, onLoaded, onFailed)
 
-    fun story(sdk: SDK, domain: String, link: StoriesShare.Link, onLoaded: (List<Story>) -> Unit, onFailed: (Int, String?) -> Unit) =
+    fun story(sdk: SDK, domain: String, link: StoriesShare.Link, onLoaded: (StoriesFeed) -> Unit, onFailed: (Int, String?) -> Unit) =
         load(sdk, { identity -> storyUrl(domain, link, identity) }, onLoaded, onFailed)
 
-    /** Событие сторис; источник трекинга ставится, как у старого `track/stories`. */
-    fun track(sdk: SDK, domain: String, code: String, event: String, storyId: Int, slideId: String) {
+    /** Сохранённые кампании блока в формате ленты, последние сохранённые первыми. */
+    fun saved(sdk: SDK, domain: String, code: String, onLoaded: (StoriesFeed) -> Unit, onFailed: (Int, String?) -> Unit) =
+        load(sdk, { identity -> savedUrl(domain, code, identity) }, onLoaded, onFailed)
+
+    /** Событие сторис; источник трекинга ставится, как у старого `track/stories`. Ошибки — только в лог. */
+    fun track(sdk: SDK, domain: String, code: String, event: String, storyId: Int, slideId: String, fields: Map<String, Any> = emptyMap()) {
         runCatching { sdk.storiesManager.setTrackingSourceUseCase(StoriesManager.STORIES_SOURCE_TYPE, code) }
         whenDid(sdk) {
-            val body = eventBody(identity(sdk), event, storyId, slideId)
+            val body = eventBody(identity(sdk), event, storyId, slideId, fields)
             // A failed answer is logged by the call itself, as request_failed.
             post(eventsUrl(domain, code), body, sdk.logShopId)
         }
     }
 
     /** Ответ — на главном потоке. HTTP-ошибка или `status != success` — [onFailed]. */
-    private fun load(sdk: SDK, url: (Identity) -> String, onLoaded: (List<Story>) -> Unit, onFailed: (Int, String?) -> Unit) {
+    private fun load(sdk: SDK, url: (Identity) -> String, onLoaded: (StoriesFeed) -> Unit, onFailed: (Int, String?) -> Unit) {
         whenDid(sdk) {
             val response = try {
                 call("GET", url(identity(sdk)), null, sdk.logShopId)
@@ -183,7 +212,7 @@ internal object StoriesApiV3 {
                 return@whenDid
             }
             val stories = try {
-                parse(response.body)
+                parseFeed(response.body)
             } catch (throwable: Throwable) {
                 MainThread.run { onFailed(StoriesLoader.ERROR_CODE, "stories v3: ${throwable.message}") }
                 return@whenDid

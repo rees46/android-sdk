@@ -19,7 +19,15 @@ internal data class PopupV3Texts(
     val thanks: String = "Thank you!",
     val genderMale: String = "Male",
     val genderFemale: String = "Female",
-    val sendFailed: String = "Could not send. Try again"
+    val sendFailed: String = "Could not send. Try again",
+    val previous: String = "Previous",
+    val next: String = "Next",
+    /** Подпись точки карусели: `%d` — номер слайда. */
+    val slide: String = "Slide %d",
+    val spin: String = "Spin",
+    val wheelError: String = "Could not spin. Try again later",
+    val wheelNoPrizes: String = "Prizes have run out",
+    val wheelFormFirst: String = "Fill in the form first"
 )
 
 /**
@@ -83,7 +91,8 @@ internal object PopupV3Specs {
                 paddingX = style.num("paddingX", 12.0).coerceAtLeast(0.0),
                 paddingY = style.num("paddingY", 12.0).coerceAtLeast(0.0)
             )
-            PopupV3Element.RECOMMENDATION -> base.copy(
+            // Карусель рисует фон и рамку сама: коробка прозрачная, как `box_declarations` компилятора.
+            PopupV3Element.RECOMMENDATION, PopupV3Element.SLIDE, PopupV3Element.WHEEL -> base.copy(
                 background = TRANSPARENT, borderWidth = 0.0, paddingX = 0.0, paddingY = 0.0,
                 shadowY = 0.0, shadowBlur = 0.0
             )
@@ -103,7 +112,7 @@ internal object PopupV3Specs {
 
     /** Ссылка на всём элементе: только у text, box и image. */
     fun elementLink(element: PopupV3Element): String? = when (element.type) {
-        PopupV3Element.TEXT, PopupV3Element.BOX, PopupV3Element.IMAGE -> element.style.link("linkHref")
+        PopupV3Element.TEXT, PopupV3Element.BOX, PopupV3Element.IMAGE, PopupV3Element.COUNTDOWN -> element.style.link("linkHref")
         else -> null
     }
 
@@ -121,6 +130,7 @@ internal object PopupV3Specs {
     }
 
     data class Button(
+        /** `link`, `close`, `copy` или `game` (DEV-4968: только с [gameCode]). */
         val action: String,
         val label: String,
         val href: String?,
@@ -132,14 +142,21 @@ internal object PopupV3Specs {
         val radius: Double,
         val paddingX: Double,
         val paddingY: Double,
-        val fontFamily: String?
+        val fontFamily: String?,
+        /** Код игры кнопки `game`; [href] — запасная ссылка. */
+        val gameCode: String? = null
     )
 
-    /** Кнопка: `link` (и неизвестное действие), `close`, `copy`; у старых документов `buttonHref`. */
+    /** Кнопка: `link` (и неизвестное действие), `close`, `copy`, `game` с `gameCode`; у старых документов `buttonHref`. */
     fun button(element: PopupV3Element, texts: PopupV3Texts): Button {
         val style = element.style
         val close = element.type == PopupV3Element.CLOSE
-        val action = if (close) "close" else style.enum("buttonAction", setOf("link", "close", "copy"), "link")
+        val gameCode = style.string("gameCode")?.trim()?.takeIf { it.isNotEmpty() }
+        val action = if (close) {
+            "close"
+        } else {
+            style.enum("buttonAction", setOf("link", "close", "copy", "game"), "link").let { if (it == "game" && gameCode == null) "link" else it }
+        }
         val label = style.text("buttonText") ?: if (close) "×" else texts.detail
         return Button(
             action = action,
@@ -153,7 +170,8 @@ internal object PopupV3Specs {
             radius = style.num("buttonRadius", if (close) 999.0 else 0.0).coerceAtLeast(0.0),
             paddingX = style.num("buttonPaddingX", if (close) 8.0 else 0.0).coerceAtLeast(0.0),
             paddingY = style.num("buttonPaddingY", if (close) 2.0 else 0.0).coerceAtLeast(0.0),
-            fontFamily = style.string("fontFamily")
+            fontFamily = style.string("fontFamily"),
+            gameCode = gameCode.takeIf { action == "game" }
         )
     }
 
@@ -496,6 +514,198 @@ internal object PopupV3Specs {
             activeColor = style.color("surveyScaleActiveColor", WHITE),
             button = formButton(style)
         )
+    }
+
+    data class Slide(
+        /** Картинка: только http(s); `null` — слайд без картинки, подпись по центру. */
+        val imageUrl: String?,
+        val imageAlt: String,
+        val message: String?,
+        /** Ссылка слайда (тап по слайду): безопасная, `null` — нет. */
+        val href: String?,
+        val buttonText: String?,
+        /** `link`, `next` или `close`; кнопки нет, если нет текста или у `link` нет адреса. */
+        val buttonAction: String,
+        /** Адрес кнопки `link`: `buttonHref`, иначе ссылка слайда. */
+        val buttonHref: String?
+    ) {
+        val hasButton: Boolean get() = buttonText != null && (buttonAction != "link" || buttonHref != null)
+    }
+
+    data class Carousel(
+        val slides: List<Slide>,
+        val height: Double,
+        val autoplay: Boolean,
+        val intervalMs: Long,
+        val showArrows: Boolean,
+        val showDots: Boolean,
+        val fit: String,
+        val background: Int,
+        val textColor: Int,
+        val radius: Double,
+        val borderWidth: Double,
+        val borderColor: Int,
+        val align: String,
+        val fontSize: Double,
+        val fontWeight: Double,
+        val lineHeight: Double,
+        val fontFamily: String?,
+        val buttonBackground: Int,
+        val buttonTextColor: Int,
+        val buttonRadius: Double
+    )
+
+    const val MAX_SLIDES = 12
+
+    /**
+     * Карусель (`slide`, DEV-4953) — как `Elements::Slide` компилятора: до 12 слайдов-объектов в порядке
+     * массива; высота не меньше 80 (220); интервал не меньше 1000 (4000); стрелки, точки и автопрокрутка —
+     * только при двух слайдах и больше. Ссылки — со статическими и платформенными переменными, только
+     * безопасные ([PopupV3Links.safe]); кнопка-ссылка без адреса не выводится.
+     */
+    fun carousel(element: PopupV3Element, texts: PopupV3Texts): Carousel {
+        val style = element.style
+        val vars = style.variables
+        fun link(raw: Any?): String? = PopupV3Values.present(raw)?.let { PopupV3Links.safe(PopupV3Variables.applyStatic(it.trim(), vars, link = true)) }
+        val slides = objects(style.own("slides")).take(MAX_SLIDES).map { slide ->
+            val href = link(slide.opt("linkHref"))
+            val action = PopupV3Values.string(slide.opt("buttonAction")).takeIf { it in SLIDE_ACTIONS } ?: "link"
+            Slide(
+                imageUrl = PopupV3Values.present(slide.opt("imageUrl"))?.let { PopupV3Links.image(PopupV3Variables.applyStatic(it, vars, link = true)) },
+                imageAlt = PopupV3Values.present(slide.opt("imageAlt")) ?: texts.image,
+                message = PopupV3Values.present(slide.opt("message"))?.trim()?.let { PopupV3Variables.applyStatic(it, vars) },
+                href = href,
+                buttonText = PopupV3Values.present(slide.opt("buttonText"))?.trim()?.let { PopupV3Variables.applyStatic(it, vars) },
+                buttonAction = action,
+                buttonHref = if (action == "link") link(slide.opt("buttonHref")) ?: href else null
+            )
+        }
+        val many = slides.size > 1
+        return Carousel(
+            slides = slides,
+            height = maxOf(style.num("slideHeight", 220.0), 80.0),
+            autoplay = PopupV3Values.bool(style.raw("slideAutoplay")) != false && many,
+            intervalMs = maxOf(style.num("slideIntervalMs", 4000.0), 1000.0).toLong(),
+            showArrows = PopupV3Values.bool(style.raw("slideShowArrows")) != false && many,
+            showDots = PopupV3Values.bool(style.raw("slideShowDots")) != false && many,
+            fit = style.enum("imageObjectFit", setOf("cover", "contain", "fill", "none"), "cover"),
+            background = style.color("bgColor", 0xFF0F172A.toInt()),
+            textColor = style.color("textColor", WHITE),
+            radius = style.num("borderRadius", 12.0).coerceAtLeast(0.0),
+            borderWidth = style.num("borderWidth", 0.0).coerceAtLeast(0.0),
+            borderColor = style.color("borderColor", 0xFFE2E8F0.toInt()),
+            align = style.enum("messageAlign", ALIGNS, "center"),
+            fontSize = style.num("messageFontSize", style.num("fontSize", 16.0)),
+            fontWeight = style.num("messageFontWeight", style.num("fontWeight", 600.0)),
+            lineHeight = style.num("lineHeight", 1.35),
+            fontFamily = style.string("fontFamily"),
+            buttonBackground = style.color("slideButtonBgColor", WHITE),
+            buttonTextColor = style.color("slideButtonTextColor", 0xFF0F172A.toInt()),
+            buttonRadius = style.num("slideButtonRadius", 10.0).coerceAtLeast(0.0)
+        )
+    }
+
+    private val SLIDE_ACTIONS = setOf("link", "next", "close")
+
+    data class Countdown(
+        /** Конец отсчёта, мс UTC; `null` — отсчёта нет (`--:--:--`). */
+        val endsAt: Long?,
+        /** `dhms`, `dhm`, `hms` или `ms`. */
+        val format: String,
+        val closeOnEnd: Boolean,
+        val showLabels: Boolean,
+        val labelDay: String?,
+        val labelHour: String?,
+        val labelMinute: String?,
+        val labelSecond: String?,
+        /** Шаблон `message` со статическими переменными; пустой — `{{campaign_end}}`. */
+        val template: String
+    ) {
+        /** Оставшееся время в [now] — как `formatCountdown` скрипта сайта; без конца — `--:--:--`. */
+        fun remaining(now: Long): String {
+            val end = endsAt ?: return NO_END
+            val total = maxOf(0L, Math.floorDiv(end - now, 1000L))
+            val days = total / 86400
+            val hours = (total % 86400) / 3600
+            val minutes = (total % 3600) / 60
+            val seconds = total % 60
+            fun pad(value: Long) = if (value < 10) "0$value" else value.toString()
+            fun part(value: Long, label: String?) = if (label.isNullOrEmpty()) value.toString() else "$value $label"
+            if (showLabels) {
+                return when (format) {
+                    "ms" -> "${part(minutes, labelMinute)} ${part(seconds, labelSecond)}"
+                    "hms" -> "${part(hours, labelHour)} ${part(minutes, labelMinute)} ${part(seconds, labelSecond)}"
+                    "dhm" -> "${part(days, labelDay)} ${part(hours, labelHour)} ${part(minutes, labelMinute)}"
+                    else -> "${part(days, labelDay)} ${part(hours, labelHour)} ${part(minutes, labelMinute)} ${part(seconds, labelSecond)}"
+                }
+            }
+            return when (format) {
+                "ms" -> "${pad(minutes)}:${pad(seconds)}"
+                "hms" -> "${pad(hours)}:${pad(minutes)}:${pad(seconds)}"
+                "dhm" -> "${pad(days)}:${pad(hours)}:${pad(minutes)}"
+                else -> "${pad(days)}:${pad(hours)}:${pad(minutes)}:${pad(seconds)}"
+            }
+        }
+
+        /**
+         * Текст в [now]: `{{campaign_end}}` → оставшееся время; без плейсхолдера время дописывается
+         * через пробел (если конец есть), как у сайта. Остальные переменные — у показа.
+         */
+        fun text(now: Long): String {
+            val remaining = remaining(now)
+            val replaced = template.replace(CAMPAIGN_END, Regex.escapeReplacement(remaining))
+            return if (!CAMPAIGN_END.containsMatchIn(template) && endsAt != null) "$replaced $remaining" else replaced
+        }
+
+        /** Отсчёт кончился к [now]. */
+        fun ended(now: Long): Boolean = endsAt != null && now >= endsAt
+
+        companion object {
+            const val NO_END = "--:--:--"
+            private val CAMPAIGN_END = Regex("""\{\{\s*campaign_end\s*\}\}""")
+        }
+    }
+
+    /**
+     * Обратный отсчёт (`countdown`, DEV-4954). Конец — только `countdownEndsAt` ленты (ISO 8601 UTC,
+     * сервер учёл пояс проекта); сырое `countdownEndAt` редактора не читается. `countdownLiquidHtml`
+     * не поддерживается: шаблон — всегда текст.
+     */
+    fun countdown(element: PopupV3Element): Countdown {
+        val style = element.style
+        return Countdown(
+            endsAt = PopupV3Values.string(style.own("countdownEndsAt"))?.let(::isoTime),
+            format = style.enum("countdownFormat", setOf("dhms", "dhm", "hms", "ms"), "dhms"),
+            closeOnEnd = PopupV3Values.bool(style.raw("countdownCloseOnEnd")) != false,
+            showLabels = PopupV3Values.bool(style.raw("countdownShowLabels")) == true,
+            labelDay = style.text("countdownLabelDay"),
+            labelHour = style.text("countdownLabelHour"),
+            labelMinute = style.text("countdownLabelMinute"),
+            labelSecond = style.text("countdownLabelSecond"),
+            template = style.text("message") ?: "{{campaign_end}}"
+        )
+    }
+
+    private val ISO = Regex("""^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(Z|[+-]\d{2}:?\d{2})$""", RegexOption.IGNORE_CASE)
+
+    /** ISO 8601 с поясом (`Z`, `+03:00`), с долями секунды и без; иначе `null`. */
+    fun isoTime(raw: String): Long? {
+        val match = ISO.matchEntire(raw.trim()) ?: return null
+        val g = match.groupValues
+        val calendar = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+            clear()
+            set(g[1].toInt(), g[2].toInt() - 1, g[3].toInt(), g[4].toInt(), g[5].toInt(), g[6].ifEmpty { "0" }.toInt())
+        }
+        val millis = g[7].takeIf { it.isNotEmpty() }?.padEnd(3, '0')?.take(3)?.toLong() ?: 0L
+        val zone = g[8].uppercase()
+        val offset = if (zone == "Z") {
+            0L
+        } else {
+            val digits = zone.substring(1).replace(":", "")
+            val minutes = digits.substring(0, 2).toLong() * 60 + digits.substring(2, 4).toLong()
+            (if (zone[0] == '-') -1 else 1) * minutes * 60_000L
+        }
+        return calendar.timeInMillis + millis - offset
     }
 
     /** Код блока рекомендаций; пустой — элемент не рисуется. */

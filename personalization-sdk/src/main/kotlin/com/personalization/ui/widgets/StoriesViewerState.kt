@@ -21,7 +21,12 @@ internal class StoriesViewerState(
      * становится, когда с неё уходят вперёд ([leftForward]). Своих отметок слайдов нет. Пропущенные
      * слайды ([SlideShape.skipped]) не показываются.
      */
-    private val feedPositions: Boolean = false
+    private val feedPositions: Boolean = false,
+    /**
+     * Сторис [Int] досмотрена: закончился её последний слайд — таймер, конец видео или тап «вперёд» (событие
+     * `complete`). Свайп к следующей сторис — не досмотр.
+     */
+    private val onComplete: ((Int) -> Unit)? = null
 ) {
 
     /** Сторис глазами просмотра. */
@@ -61,6 +66,9 @@ internal class StoriesViewerState(
 
         /** Открыто системное окно «Поделиться». */
         SHARE,
+
+        /** Поверх плеера открыта игра кнопки «Игра» (DEV-4968). */
+        GAME,
 
         /** Опрос: карточку держат, пишут в поле или ждут ответа. Снимается со сменой слайда. */
         POLL,
@@ -151,6 +159,22 @@ internal class StoriesViewerState(
     var durationMs: Long = 0
         private set
 
+    /** Номер показа слайда: растёт с каждой сменой слайда — по нему [progressOf] знает, ушли ли с него. */
+    var slideSeq: Int = 0
+        private set
+
+    /** Прогресс слайда, с которого только что ушли, 0…1. */
+    private var leftProgress = 0f
+
+    /** Переход виджета (DEV-4962): со слайда [from] на слайд [to] сторис. */
+    data class Jump(val from: Int, val to: Int)
+
+    /**
+     * Переходы виджетов каждой сторис в этом просмотре, как `widget_jumps` веб-SDK: «назад» со слайда перехода
+     * возвращает на слайд виджета, перешагнутые слайды пусты в прогрессе. Досмотр сторис их забывает.
+     */
+    private val jumps = Array(stories.size) { ArrayList<Jump>() }
+
     init {
         // Слайда с таким номером нет — с первого, как в веб-SDK.
         val forced = startSlide?.let { index -> if (story?.slides?.indices?.contains(index) == true) index else 0 }
@@ -194,6 +218,16 @@ internal class StoriesViewerState(
     /** Заполнение текущей полоски прогресса, 0…1. */
     val progress: Float
         get() = if (durationMs <= 0) 0f else (elapsedMs.toFloat() / durationMs).coerceIn(0f, 1f)
+
+    /**
+     * Прогресс показа слайда [seq] ([slideSeq]), 0…1: текущего — сейчас, только что ушедшего — каким он был
+     * при уходе (для `view_time`), более старого — 0.
+     */
+    fun progressOf(seq: Int): Float = when (seq) {
+        slideSeq -> progress
+        slideSeq - 1 -> leftProgress
+        else -> 0f
+    }
 
     fun isPaused(reason: Pause): Boolean = reason in pauses
 
@@ -256,6 +290,8 @@ internal class StoriesViewerState(
             startSlide()
             return Move.Slide
         }
+        onComplete?.invoke(storyIndex)
+        jumps.getOrNull(storyIndex)?.clear()
         // Сторис пройдена: на API v3 она просмотрена и в следующий раз откроется с начала; сторис без
         // слайдов для показа просмотр проходит так же.
         if (feedPositions) {
@@ -266,6 +302,14 @@ internal class StoriesViewerState(
     }
 
     fun previous(): Move {
+        // После перехода виджета «назад» возвращает на слайд виджета.
+        val jump = jumps.getOrNull(storyIndex)?.lastOrNull()
+        if (jump != null && jump.to == slideIndex) {
+            jumps[storyIndex].removeAt(jumps[storyIndex].lastIndex)
+            slideIndex = jump.from
+            startSlide()
+            return Move.Slide
+        }
         if (feedPositions) {
             // Пропущенные слайды и сторис без слайдов для показа назад перешагиваются; с первого показанного
             // слайда первой сторис просмотр закрывается, как событие `prev` веб-SDK.
@@ -367,6 +411,31 @@ internal class StoriesViewerState(
             index--
         }
         return away(if (index >= 0) Move.Story(index) else Move.Close)
+    }
+
+    /**
+     * Открыть слайд [slideId] текущей сторис — переход варианта виджета (DEV-4962), как `goToSlide` веб-SDK. Перешагнутые
+     * слайды остаются пустыми в прогрессе ([skippedSlides]), «назад» вернёт на текущий. Такого слайда нет, он
+     * показан сейчас или просмотр не идёт — [Move.None].
+     */
+    fun goToSlide(slideId: String): Move {
+        val shape = story ?: return Move.None
+        if (!entered) return Move.None
+        val index = shape.slides.indexOfFirst { it.id == slideId }
+        if (index < 0 || index == slideIndex) return Move.None
+        if (sheetOpen) setSheet(false)
+        jumps[storyIndex] += Jump(slideIndex, index)
+        slideIndex = index
+        startSlide()
+        return Move.Slide
+    }
+
+    /** Слайды сторис [index], перешагнутые переходами виджетов: их полоски прогресса пусты. */
+    fun skippedSlides(index: Int): Set<Int> {
+        val list = jumps.getOrNull(index) ?: return emptySet()
+        val skipped = HashSet<Int>()
+        list.forEach { (from, to) -> for (slide in from + 1 until to) skipped += slide }
+        return skipped
     }
 
     /**
@@ -487,6 +556,8 @@ internal class StoriesViewerState(
     }
 
     private fun resetSlide() {
+        leftProgress = progress
+        slideSeq++
         sheetOpen = false
         pauses.remove(Pause.SHEET)
         pauses.remove(Pause.ERROR)

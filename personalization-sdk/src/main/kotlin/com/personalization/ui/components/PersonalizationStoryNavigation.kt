@@ -41,6 +41,16 @@ class PersonalizationStoryProgress @JvmOverloads constructor(
             invalidate()
         }
 
+    /**
+     * Слайды, перешагнутые переходом виджета сторис (DEV-4962): их полоски до текущей остаются пустыми — прогресс
+     * показывает путь зрителя.
+     */
+    var skipped: Set<Int> = emptySet()
+        set(value) {
+            field = value
+            invalidate()
+        }
+
     /** Заполнение текущей полоски, 0…1. */
     var progress: Float = 0f
         set(value) {
@@ -72,7 +82,7 @@ class PersonalizationStoryProgress @JvmOverloads constructor(
             canvas.drawRoundRect(rect, radius, radius, paint)
 
             val fraction = when {
-                index < current -> 1f
+                index < current -> if (index in skipped) 0f else 1f
                 index == current -> progress
                 else -> 0f
             }

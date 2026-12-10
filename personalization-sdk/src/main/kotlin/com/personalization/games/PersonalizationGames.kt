@@ -1,0 +1,511 @@
+package com.personalization.games
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.Dialog
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.view.Gravity
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.webkit.JavascriptInterface
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.TextView
+import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import com.personalization.LogLevel
+import com.personalization.R
+import com.personalization.Rees46
+import com.personalization.SDK
+import com.personalization.features.inAppNotification.impl.ForegroundActivity
+import com.personalization.logs.LogCodes
+import com.personalization.logs.SdkLogs
+import com.personalization.ui.widgets.MainThread
+import com.personalization.ui.widgets.PersonalizationStories
+import com.personalization.ui.widgets.StoriesApiV3
+import org.json.JSONObject
+
+/**
+ * Игры (DEV-4968): HTML5-страница игры на CDN кластера во весь экран поверх приложения, в WebView.
+ * Страница сама грузит настройки, стартует попытку и получает приз; SDK пробрасывает ей
+ * возможности устройства (вибрация, «Поделиться», ссылки, акселерометр) по протоколу
+ * `r46_game` и передаёт события игры слушателям SDK ([com.personalization.Rees46.addEventListener],
+ * `source: game`): `game_open`, `game_start` (`session_id`), `game_finish` (`session_id`, `won`,
+ * `outcome`, `value`, `score`), `game_close` — у всех `source` и `source_id`.
+ *
+ * Открывают игру [open] (в том числе из обработчика диплинка приложения), кнопка «Игра» слайда
+ * сторис API v3 и кнопка попапа v3. Одновременно открыта одна игра: новая закрывает прежнюю.
+ * «Назад» закрывает игру.
+ */
+object PersonalizationGames {
+
+    /** CDN страницы игр без схемы; `null` — по хосту API SDK (`api.rees46.ru` → `cdn.rees46.ru`). */
+    @JvmStatic
+    @Volatile
+    var cdnHost: String? = null
+
+    /**
+     * Хост ЛК для параметра `api` страницы без схемы; `null` — хост ленты, откуда открыта игра,
+     * затем [PersonalizationStories.apiV3Domain], затем `Rees46Config.appDomain`. Страница
+     * принимает только https-хосты ЛК REES46 и white label.
+     */
+    @JvmStatic
+    @Volatile
+    var apiHost: String? = null
+
+    /** Открыта ли сейчас игра. */
+    @JvmStatic
+    val isOpen: Boolean get() = current != null
+
+    private var current: GameSession? = null
+    private val requestLock = Any()
+    private var generation = 0L
+    private var pending: OpenRequest? = null
+    private var currentGeneration = 0L
+
+    /** Запрос принадлежит pending до показа; затем его callback принадлежит сессии. */
+    private class OpenRequest(val generation: Long, onClose: (() -> Unit)?) {
+        private var callback = onClose
+
+        // Только на main, обнуляем до вызова пользовательского кода (возможен повторный open/close).
+        fun finish() {
+            val onClose = callback
+            callback = null
+            try {
+                onClose?.invoke()
+            } catch (throwable: Throwable) {
+                SdkLogs.log(LogLevel.ERROR, LogCodes.CALLBACK_FAILED, "games: onClose threw", throwable = throwable)
+            }
+        }
+    }
+
+    private fun isPending(request: OpenRequest): Boolean = synchronized(requestLock) { pending === request }
+
+    /**
+     * Открыть игру [code] (`source=sdk`) поверх активности на экране. [sdk] — инстанс (иначе по
+     * [shopId] или единственный зарегистрированный); показ ждёт did. [onClose] — игру закрыли или отменили ожидающее открытие.
+     * `false` — пустой код или инстанса нет.
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun open(context: Context, code: String, sdk: SDK? = null, shopId: String? = null, onClose: (() -> Unit)? = null): Boolean =
+        open(context, code, sdk, shopId, PersonalizationGameSource.SDK, null, null, onClose)
+
+    /** Закрыть открытую игру и отменить ожидающее открытие. */
+    @JvmStatic
+    fun close() {
+        val (closedGeneration, cancelled) = synchronized(requestLock) {
+            val cancelled = pending
+            pending = null
+            ++generation to cancelled
+        }
+        MainThread.run {
+            cancelled?.finish()
+            if (currentGeneration < closedGeneration) current?.close()
+        }
+    }
+
+    /** Открытие с источником: кнопки сторис и попапов. [sourceHost] — хост ЛК ленты, откуда открыта игра. */
+    internal fun open(
+        context: Context,
+        code: String,
+        sdk: SDK?,
+        shopId: String?,
+        source: PersonalizationGameSource,
+        sourceId: String?,
+        sourceHost: String?,
+        onClose: (() -> Unit)?
+    ): Boolean {
+        val game = code.trim()
+        if (game.isEmpty()) return false
+        val (request, replaced) = synchronized(requestLock) {
+            val replaced = pending
+            val request = OpenRequest(++generation, onClose)
+            pending = request
+            request to replaced
+        }
+        MainThread.run { replaced?.finish() }
+        // Callback отменённого запроса мог уже заменить или закрыть новый запрос.
+        if (!isPending(request)) return true
+        val start = { instance: SDK -> prepare(context, instance, game, source, sourceId, sourceHost, request) }
+        if (sdk != null) {
+            start(sdk)
+            return true
+        }
+        return try {
+            Rees46.awaitInstance(shopId) { start(it) }
+            true
+        } catch (throwable: Throwable) {
+            synchronized(requestLock) { if (pending === request) pending = null }
+            SdkLogs.log(LogLevel.ERROR, LogCodes.UI, "games: no SDK instance for shopId=$shopId: ${throwable.message}")
+            false
+        }
+    }
+
+    /** Хост ЛК для `api`: свой [apiHost], хост ленты, хост сторис v3, `appDomain` SDK. */
+    internal fun apiHostFor(sdk: SDK, sourceHost: String?): String =
+        GamePage.host(apiHost) ?: GamePage.host(sourceHost) ?: GamePage.host(PersonalizationStories.apiV3Domain)
+            ?: GamePage.host(sdk.configAppDomain) ?: GamePage.host(sdk.popupsV3?.appHost) ?: DEFAULT_API_HOST
+
+    internal fun cdnHostFor(sdk: SDK): String = GamePage.host(cdnHost) ?: GamePage.cdnHost(sdk.configApiDomain)
+
+    /** Адрес страницы игры для [sdk] (did и sid уже есть). */
+    internal fun pageUrl(sdk: SDK, code: String, source: PersonalizationGameSource, sourceId: String?, sourceHost: String?): String =
+        GamePage.url(
+            cdnHostFor(sdk),
+            GamePage.Params(
+                shopId = runCatching { StoriesApiV3.shopId(sdk) }.getOrDefault(""),
+                did = sdk.getDid().orEmpty(),
+                sid = runCatching { sdk.getSid() }.getOrNull().orEmpty(),
+                code = code,
+                apiHost = apiHostFor(sdk, sourceHost),
+                source = source,
+                sourceId = sourceId,
+                lang = GamePage.lang(),
+                testMode = sdk.popupsV3?.testMode == true
+            )
+        )
+
+    /** Показ контейнера; подменяется в тестах. */
+    @Volatile
+    internal var presenter: (Context, SDK, GameSession) -> Unit = { context, sdk, session -> GameDialog.show(context, sdk, session) }
+
+    /** Где ждать did; подменяется в тестах. */
+    @Volatile
+    internal var whenDid: (SDK, () -> Unit) -> Unit = { sdk, task -> StoriesApiV3.whenDid(sdk, task) }
+
+    private fun prepare(
+        context: Context,
+        sdk: SDK,
+        code: String,
+        source: PersonalizationGameSource,
+        sourceId: String?,
+        sourceHost: String?,
+        request: OpenRequest
+    ) {
+        if (!isPending(request)) return
+        whenDid(sdk) {
+            if (!isPending(request)) return@whenDid
+            val url = pageUrl(sdk, code, source, sourceId, sourceHost)
+            MainThread.run {
+                if (!isPending(request)) return@run
+                current?.close()
+                // onClose прежней игры может синхронно открыть другую игру или вызвать close().
+                val session = synchronized(requestLock) {
+                    if (pending !== request) return@run
+                    pending = null
+                    GameSession(code, source, sourceId, url, request::finish).also {
+                        current = it
+                        currentGeneration = request.generation
+                    }
+                }
+                session.onFinished = { if (current === session) current = null }
+                presenter(context, sdk, session)
+            }
+        }
+    }
+
+    internal fun resetForTests() {
+        synchronized(requestLock) { pending = null }
+        current = null
+        cdnHost = null
+        apiHost = null
+        presenter = { context, sdk, session -> GameDialog.show(context, sdk, session) }
+        whenDid = { sdk, task -> StoriesApiV3.whenDid(sdk, task) }
+    }
+
+    const val DEFAULT_API_HOST = "app.rees46.ru"
+}
+
+/** Короткое имя [PersonalizationGames] (`Games.open(context, "spring_wheel")`), как у iOS SDK. */
+typealias Games = PersonalizationGames
+
+/**
+ * Одно открытие игры: адрес страницы и мост. Контейнер ([GameDialog]) ставит [device] и
+ * [dismiss]; [close] — закрыть из кода, страницы или «Назад».
+ */
+internal class GameSession(
+    val code: String,
+    val source: PersonalizationGameSource,
+    val sourceId: String?,
+    val url: String,
+    private val onClose: (() -> Unit)?
+) {
+    var onFinished: (() -> Unit)? = null
+    var dismiss: (() -> Unit)? = null
+    private var bridge: GameBridge? = null
+    private var closed = false
+
+    val isClosed: Boolean get() = closed
+
+    /** Контейнер на экране: мост на [device], `game_open`. */
+    fun attach(device: GameBridge.Device): GameBridge {
+        val created = GameBridge(code, source, sourceId, device)
+        bridge = created
+        created.opened()
+        return created
+    }
+
+    fun receive(message: String?) = bridge?.receive(message)
+
+    val isReady: Boolean get() = bridge?.isReady == true
+
+    fun close() {
+        if (closed) return
+        closed = true
+        dismiss?.invoke()
+        bridge?.closed()
+        onFinished?.invoke()
+        try {
+            onClose?.invoke()
+        } catch (throwable: Throwable) {
+            SdkLogs.log(LogLevel.ERROR, LogCodes.CALLBACK_FAILED, "games: onClose threw", throwable = throwable)
+        }
+    }
+}
+
+/**
+ * Контейнер игры: окно во весь экран поверх активности (тёмная подложка 85 %), WebView со страницей
+ * игры и интерфейсом `R46GameAndroid.postMessage(json)`; ответы — `window.r46GameHost.receive(json)`.
+ * Запасной крестик — пока страница не прислала `ready`. Навигация — только страница игры: другая
+ * http(s)-ссылка открывается системно. «Назад» и пересоздание активности закрывают игру.
+ */
+@SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
+internal class GameDialog private constructor(
+    private val host: Activity,
+    private val sdk: SDK,
+    private val session: GameSession
+) : Dialog(host, android.R.style.Theme_Translucent_NoTitleBar), GameBridge.Device, ForegroundActivity.Listener {
+
+    private val handler = Handler(Looper.getMainLooper())
+    private lateinit var web: WebView
+    private lateinit var fallbackClose: TextView
+    private var sensors: SensorManager? = null
+    private var sensorListener: SensorEventListener? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setCanceledOnTouchOutside(false)
+        window?.let { window ->
+            window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                window.attributes = window.attributes.apply {
+                    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+            }
+        }
+        val root = FrameLayout(context).apply { setBackgroundColor(BACKDROP) }
+        web = WebView(context).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.mediaPlaybackRequiresUserGesture = false
+            settings.allowFileAccess = false
+            addJavascriptInterface(JsBridge(), JS_INTERFACE)
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    if (!request.isForMainFrame) return false
+                    return leavePage(request.url?.toString())
+                }
+
+                @Deprecated("Deprecated in Java")
+                override fun shouldOverrideUrlLoading(view: WebView, url: String?): Boolean = leavePage(url)
+            }
+        }
+        root.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val size = (40 * context.resources.displayMetrics.density).toInt()
+        val margin = (8 * context.resources.displayMetrics.density).toInt()
+        fallbackClose = TextView(context).apply {
+            text = "×"
+            textSize = 26f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            contentDescription = context.getString(R.string.personalization_popups_close)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0x66000000)
+            }
+            setOnClickListener { session.close() }
+        }
+        root.addView(fallbackClose, FrameLayout.LayoutParams(size, size, Gravity.TOP or Gravity.END).apply {
+            setMargins(margin, margin * 4, margin, margin)
+        })
+        setContentView(root)
+        session.dismiss = { finish() }
+        session.attach(this)
+        ForegroundActivity.addListener(this)
+        web.loadUrl(session.url)
+    }
+
+    /** Ссылка с другого адреса: страница игры остаётся, http(s) уходит в систему. */
+    private fun leavePage(url: String?): Boolean {
+        val target = url ?: return true
+        if (samePage(target)) return false
+        GameBridge.safeLink(target)?.let(::openLink)
+        return true
+    }
+
+    private fun samePage(url: String): Boolean {
+        val page = Uri.parse(session.url)
+        val target = Uri.parse(url)
+        return target.scheme == page.scheme && target.host == page.host && target.path == page.path
+    }
+
+    @Deprecated("Dialog still routes back here, also through OnBackInvokedDispatcher on API 33+")
+    override fun onBackPressed() = session.close()
+
+    override fun onActivityDestroyed(activity: Activity) {
+        if (activity === host) session.close()
+    }
+
+    private fun finish() {
+        ForegroundActivity.removeListener(this)
+        stopMotion()
+        runCatching {
+            web.removeJavascriptInterface(JS_INTERFACE)
+            web.stopLoading()
+            web.destroy()
+        }
+        runCatching { dismiss() }
+    }
+
+    // --- GameBridge.Device ---
+
+    override val capabilities: GameCapabilities by lazy {
+        val vibrator = vibrator()
+        GameCapabilities(
+            vibrate = vibrator?.hasVibrator() == true &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.VIBRATE) == PackageManager.PERMISSION_GRANTED,
+            share = true,
+            openLink = true,
+            // Акселерометр на Android разрешения не требует.
+            motion = (context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager)?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) != null
+        )
+    }
+
+    override val locale: String get() = GamePage.lang()
+
+    override fun send(message: JSONObject) {
+        if (session.isClosed) return
+        web.evaluateJavascript("window.r46GameHost&&window.r46GameHost.receive($message)", null)
+    }
+
+    override fun close() = session.close()
+
+    // Only with the app's VIBRATE: `capabilities.vibrate` checks it, and the bridge vibrates only then.
+    @SuppressLint("MissingPermission")
+    override fun vibrate(ms: Long) {
+        val vibrator = vibrator() ?: return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(ms)
+            }
+        } catch (throwable: SecurityException) {
+            log("games: vibration is not permitted")
+        }
+    }
+
+    override fun share(text: String, url: String?) {
+        val body = listOf(text, url.orEmpty()).filter { it.isNotEmpty() }.joinToString(" ")
+        val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, body)
+        start(Intent.createChooser(intent, null))
+    }
+
+    override fun openLink(url: String) = start(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+
+    override fun startMotion(listener: (x: Float, y: Float, z: Float) -> Unit): Boolean {
+        val manager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return false
+        val sensor = manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return false
+        var last = 0L
+        val sensorsListener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (now - last < MOTION_INTERVAL_MS) return
+                last = now
+                listener(event.values[0], event.values[1], event.values[2])
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+        }
+        sensors = manager
+        sensorListener = sensorsListener
+        return manager.registerListener(sensorsListener, sensor, (MOTION_INTERVAL_MS * 1000).toInt(), handler)
+    }
+
+    override fun stopMotion() {
+        sensorListener?.let { sensors?.unregisterListener(it) }
+        sensorListener = null
+    }
+
+    private fun vibrator(): Vibrator? = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+
+    private fun start(intent: Intent) {
+        try {
+            host.startActivity(intent)
+        } catch (exception: ActivityNotFoundException) {
+            log("games: no app can open the intent")
+        } catch (exception: RuntimeException) {
+            log("games: the intent could not be started")
+        }
+    }
+
+    private fun log(message: String) = SdkLogs.log(LogLevel.DEBUG, LogCodes.UI, message, sdk.logShopId)
+
+    /** Интерфейс страницы: зовётся на потоке WebView, мост — на главном. */
+    private inner class JsBridge {
+        @JavascriptInterface
+        fun postMessage(message: String?) {
+            handler.post {
+                session.receive(message)
+                if (session.isReady) fallbackClose.visibility = android.view.View.GONE
+            }
+        }
+    }
+
+    companion object {
+        const val JS_INTERFACE = "R46GameAndroid"
+        const val BACKDROP = 0xD9000000.toInt()
+        const val MOTION_INTERVAL_MS = 33L
+
+        /** Окно игры на активности [context] или на активности на экране; нет активности — игра закрывается. */
+        fun show(context: Context, sdk: SDK, session: GameSession) {
+            val activity = (context as? Activity)?.takeUnless { it.isFinishing } ?: ForegroundActivity.get()
+            if (activity == null || activity.isFinishing) {
+                SdkLogs.log(LogLevel.DEBUG, LogCodes.UI, "games: no activity to open the game on", sdk.logShopId)
+                session.close()
+                return
+            }
+            try {
+                GameDialog(activity, sdk, session).show()
+            } catch (throwable: Throwable) {
+                SdkLogs.log(LogLevel.ERROR, LogCodes.UI, "games: the game could not be opened", sdk.logShopId, throwable = throwable)
+                session.close()
+            }
+        }
+    }
+}

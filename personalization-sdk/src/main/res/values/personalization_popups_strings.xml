@@ -16,4 +16,11 @@
     <string name="personalization_popups_gender_male">Male</string>
     <string name="personalization_popups_gender_female">Female</string>
     <string name="personalization_popups_send_failed">Could not send. Try again</string>
+    <string name="personalization_popups_previous">Previous</string>
+    <string name="personalization_popups_next">Next</string>
+    <string name="personalization_popups_slide">Slide %1$d</string>
+    <string name="personalization_popups_spin">Spin</string>
+    <string name="personalization_popups_wheel_error">Could not spin. Try again later</string>
+    <string name="personalization_popups_wheel_no_prizes">Prizes have run out</string>
+    <string name="personalization_popups_wheel_form_first">Fill in the form first</string>
 </resources>

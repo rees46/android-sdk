@@ -113,6 +113,22 @@ class PersonalizationStoryTextBlock @JvmOverloads constructor(
             applyStyle()
         }
 
+    /**
+     * Шрифт проекта (`font_family` сторис), уже с нужным начертанием; `null` — [fontFamily]. [fontStyle] — начертание,
+     * которое достраивает система: у шрифта нет своего файла жирного или курсива.
+     */
+    internal var fontTypeface: Typeface? = null
+        set(value) {
+            field = value
+            applyStyle()
+        }
+
+    internal var fontStyle: Int = Typeface.NORMAL
+        set(value) {
+            field = value
+            applyStyle()
+        }
+
     init {
         includeFontPadding = false
         applyStyle()
@@ -139,7 +155,8 @@ class PersonalizationStoryTextBlock @JvmOverloads constructor(
             italic -> Typeface.ITALIC
             else -> Typeface.NORMAL
         }
-        setTypeface(base, style)
+        val own = fontTypeface
+        if (own != null) setTypeface(own, fontStyle) else setTypeface(base, style)
         gravity = Gravity.CENTER_VERTICAL or when (align) {
             Align.START -> Gravity.START
             Align.CENTER -> Gravity.CENTER_HORIZONTAL

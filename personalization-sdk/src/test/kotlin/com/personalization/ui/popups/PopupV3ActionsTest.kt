@@ -209,10 +209,10 @@ class PopupV3ActionsTest {
         handler.openLink("rees46demo://sale")
         handler.openLink("javascript:alert(1)")
         handler.openLink("  ")
-        assertEquals(listOf("rees46demo://sale"), links)
+        assertEquals(listOf("rees46demo://sale?recommended_by=popup&recommended_code=9106"), links)
         assertEquals(1, navigated)
         handler.openLink("https://demo.rees46.ru/")
-        assertEquals("https://demo.rees46.ru/", shadowOf(app as Application).nextStartedActivity.dataString)
+        assertEquals("https://demo.rees46.ru/?recommended_by=popup&recommended_code=9106", shadowOf(app as Application).nextStartedActivity.dataString)
         assertEquals(1, navigated)
         assertEquals(0, closed)
     }
@@ -244,10 +244,10 @@ class PopupV3ActionsTest {
         render("element-promo-code.json", mapOf("promo_code" to "ABC123")).tap("el-promo-personal")
         assertEquals(
             listOf(
-                "rees46demo://sale?from=android",
-                "https://demo.rees46.ru/sale",
-                "https://demo.rees46.ru/product/141206",
-                "rees46demo://cart?promo=ABC123"
+                "rees46demo://sale?from=android&recommended_by=popup&recommended_code=9106",
+                "https://demo.rees46.ru/sale?recommended_by=popup&recommended_code=9106",
+                "https://demo.rees46.ru/product/141206?recommended_by=popup&recommended_code=9106",
+                "rees46demo://cart?promo=ABC123&recommended_by=popup&recommended_code=9106"
             ),
             links
         )
@@ -261,11 +261,11 @@ class PopupV3ActionsTest {
     fun `a link the host declined, or without a handler, goes to the system and the popup stays`() {
         linkHandler = { url -> links += url; false }
         render("element-button.json").tap("el-btn-link")
-        assertEquals(listOf("rees46demo://sale?from=android"), links)
-        assertEquals("rees46demo://sale?from=android", shadowOf(app as Application).nextStartedActivity.dataString)
+        assertEquals(listOf("rees46demo://sale?from=android&recommended_by=popup&recommended_code=9106"), links)
+        assertEquals("rees46demo://sale?from=android&recommended_by=popup&recommended_code=9106", shadowOf(app as Application).nextStartedActivity.dataString)
         linkHandler = null
         render("element-text.json").tap("el-text-full")
-        assertEquals("https://demo.rees46.ru/sale", shadowOf(app as Application).nextStartedActivity.dataString)
+        assertEquals("https://demo.rees46.ru/sale?recommended_by=popup&recommended_code=9106", shadowOf(app as Application).nextStartedActivity.dataString)
         assertEquals(listOf("click", "click"), events.map { it.second })
         assertEquals(0, navigated)
         assertEquals(0, closed)
@@ -275,7 +275,7 @@ class PopupV3ActionsTest {
     fun `a failing link handler counts as declined`() {
         linkHandler = { throw IllegalStateException("host bug") }
         render("element-button.json").tap("el-btn-link")
-        assertEquals("rees46demo://sale?from=android", shadowOf(app as Application).nextStartedActivity.dataString)
+        assertEquals("rees46demo://sale?from=android&recommended_by=popup&recommended_code=9106", shadowOf(app as Application).nextStartedActivity.dataString)
         assertEquals(listOf("click"), events.map { it.second })
         assertEquals(0, navigated)
         assertEquals(0, closed)
@@ -295,7 +295,7 @@ class PopupV3ActionsTest {
         assertEquals(1, navigated)
         // Не взял товар — его ссылку берёт обработчик ссылок, и попап тоже уходит.
         handler.product(PersonalizationProduct(id = "2", name = "B", price = "1", url = "rees46demo://p/2"))
-        assertEquals("rees46demo://p/2", links.last())
+        assertEquals("rees46demo://p/2?recommended_by=popup&recommended_code=9106", links.last())
         assertEquals(2, navigated)
         handler.close()
         assertEquals(1, closed)
@@ -306,10 +306,10 @@ class PopupV3ActionsTest {
         linkHandler = { url -> links += url; false }
         productHandler = { throw IllegalStateException("host bug") }
         handler.product(PersonalizationProduct(id = "1", name = "A", price = "1", url = "https://demo.rees46.ru/p/1", deeplink = "rees46demo://p/1"))
-        assertEquals("rees46demo://p/1", links.last())
+        assertEquals("rees46demo://p/1?recommended_by=popup&recommended_code=9106", links.last())
         productHandler = null
         handler.product(PersonalizationProduct(id = "2", name = "B", price = "1", url = "rees46demo://p/2", deeplink = " "))
-        assertEquals("rees46demo://p/2", links.last())
+        assertEquals("rees46demo://p/2?recommended_by=popup&recommended_code=9106", links.last())
         assertEquals(listOf("click", "click"), events.map { it.second })
         assertEquals(0, navigated)
         assertEquals(0, closed)

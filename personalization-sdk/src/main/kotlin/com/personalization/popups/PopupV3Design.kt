@@ -47,6 +47,33 @@ internal class PopupV3Design private constructor(
     /** Нечего показать: ни одного элемента. Такой попап не показывается. */
     val isEmpty: Boolean get() = elements.isEmpty()
 
+    /**
+     * Картинки дизайна для предзагрузки (DEV-4957): `imageUrl` картинок, крестика-картинки и слайдов
+     * карусели, фоны строк; только http(s), без `{{…}}`, без повторов, не больше [PRELOAD_LIMIT].
+     */
+    val imageUrls: List<String> by lazy {
+        val urls = LinkedHashSet<String>()
+        rows.forEach { row -> row.backgroundImage?.let(urls::add) }
+        elements.forEach { element ->
+            val found = when (element.type) {
+                PopupV3Element.IMAGE -> listOf(PopupV3Specs.image(element, PopupV3Texts()).url)
+                PopupV3Element.CLOSE -> listOf(PopupV3Specs.close(element, PopupV3Texts()).imageUrl)
+                PopupV3Element.SLIDE -> PopupV3Specs.carousel(element, PopupV3Texts()).slides.map { it.imageUrl }
+                else -> emptyList()
+            }
+            found.forEach { url -> PopupV3Links.image(url)?.let(urls::add) }
+        }
+        urls.take(PRELOAD_LIMIT)
+    }
+
+    /**
+     * Обратный отсчёт с `countdownCloseOnEnd` уже кончился к [now] (DEV-4954): такой попап не
+     * показывается и `show` не шлёт. С выключенным флагом попап показывается с нулями.
+     */
+    fun countdownEnded(now: Long): Boolean = elements.any { element ->
+        element.type == PopupV3Element.COUNTDOWN && PopupV3Specs.countdown(element).let { it.closeOnEnd && it.endsAt != null && it.endsAt <= now }
+    }
+
     /** В дизайне есть токен `{{promo_code}}` или элемент персонального промокода. */
     val usesPromoCode: Boolean
         get() = PopupV3Variables.hasPromoToken(source) ||
@@ -57,6 +84,7 @@ internal class PopupV3Design private constructor(
         const val MAX_COLUMNS = 6
         const val MAX_ELEMENTS = 200
         const val ROWS_GAP = 8.0
+        const val PRELOAD_LIMIT = 20
 
         private val ALIGNS = setOf("left", "center", "right")
         private val VERTICAL_ALIGNS = setOf("top", "center", "bottom")
@@ -64,10 +92,11 @@ internal class PopupV3Design private constructor(
         private val BACKGROUND_POSITIONS = setOf("center", "top", "bottom", "left", "right")
         private val BACKGROUND_REPEATS = setOf("no-repeat", "repeat", "repeat-x", "repeat-y")
 
-        fun parse(json: JSONObject?, log: (String) -> Unit = {}): PopupV3Design {
+        /** [layout] — макет попапа: у встроенного баннера, боттомшита и тоста свои умолчания рамки ([PopupV3Frame]). */
+        fun parse(json: JSONObject?, layout: PopupV3.Layout? = null, log: (String) -> Unit = {}): PopupV3Design {
             val design = json ?: JSONObject()
             val variables = PopupV3Variables.parse(design.opt("variables"))
-            val frame = PopupV3Frame(design.optJSONObject("frameStyle") ?: JSONObject())
+            val frame = PopupV3Frame(design.optJSONObject("frameStyle") ?: JSONObject(), layout)
             val rowsJson = objects(design.opt("rows"))
             var elementsJson = objects(design.opt("elements"))
             if (elementsJson.size > MAX_ELEMENTS) {
@@ -176,7 +205,24 @@ internal class PopupV3Design private constructor(
  * дизайн нового попапа: ширина 92 %, не шире 480, высота по содержимому, фон белый,
  * рамка 1 `#e5e7eb`, радиус 16, отступ 20.
  */
-internal class PopupV3Frame(private val json: JSONObject) {
+/**
+ * [layout] — макет попапа, у части макетов свои умолчания рамки:
+ * - встроенный баннер группы (DEV-4957): радиус 12 и отступ 16, ширина и её предел не действуют —
+ *   баннер шириной группы;
+ * - боттомшит и тост (DEV-4952) — `LAYOUT_FRAME_DEFAULTS` ЛК для ключей, которых нет или они `null`
+ *   (умолчания попадают в дизайн только с первым сохранением в редакторе): боттомшит 100 %, не
+ *   шире 640, без рамки, радиус 16, `offsetY` 0; тост 360 px без предела ширины, радиус 12,
+ *   отступ 16, `offsetY` 20 (как у компилятора), `autoHideSeconds` 5.
+ */
+internal class PopupV3Frame(json: JSONObject, private val layout: PopupV3.Layout? = null) {
+
+    private val inline: Boolean get() = layout == PopupV3.Layout.INLINE
+
+    private val json: JSONObject = LAYOUT_DEFAULTS[layout]?.let { defaults ->
+        JSONObject(json.toString()).also { merged ->
+            defaults.forEach { (key, value) -> if (merged.opt(key) == null || merged.isNull(key)) merged.put(key, value) }
+        }
+    } ?: json
 
     class Resolved(
         val width: Double,
@@ -198,7 +244,11 @@ internal class PopupV3Frame(private val json: JSONObject) {
         val overlayOpacity: Double,
         val lockBackgroundScroll: Boolean,
         val offsetX: Double,
-        val offsetY: Double
+        val offsetY: Double,
+        /** `lockBackgroundScroll` как задан в дизайне; `null` — не задан (у боттомшита тогда — как затемнение). */
+        val lockBackgroundScrollOwn: Boolean? = null,
+        /** Тост: секунды до автоскрытия, 0–60, 0 — не скрывать; у остальных макетов 0. */
+        val autoHideSeconds: Int = 0
     ) {
         /** Ширина рамки на экране [screenWidth] (логические px): режим ширины и предел. */
         fun frameWidth(screenWidth: Double): Double {
@@ -267,26 +317,48 @@ internal class PopupV3Frame(private val json: JSONObject) {
             background = CssColor.parse(style.opt("bgColor")) ?: WHITE,
             borderWidth = PopupV3Values.num(style.opt("borderWidth"), 1.0).coerceAtLeast(0.0),
             borderColor = CssColor.parse(style.opt("borderColor")) ?: BORDER,
-            radius = PopupV3Values.num(style.opt("borderRadius"), 16.0).coerceAtLeast(0.0),
-            padding = PopupV3Values.num(style.opt("padding"), 20.0).coerceAtLeast(0.0),
+            radius = PopupV3Values.num(style.opt("borderRadius"), if (inline) INLINE_RADIUS else 16.0).coerceAtLeast(0.0),
+            padding = PopupV3Values.num(style.opt("padding"), if (inline) INLINE_PADDING else 20.0).coerceAtLeast(0.0),
             overlayEnabled = PopupV3Values.bool(style.opt("overlayEnabled")),
             overlayColor = CssColor.parse(style.opt("overlayColor")) ?: BLACK,
             overlayOpacity = PopupV3Values.num(style.opt("overlayOpacity"), 0.5).coerceIn(0.0, 1.0),
             lockBackgroundScroll = PopupV3Values.bool(style.opt("lockBackgroundScroll")) == true,
             offsetX = PopupV3Values.num(style.opt("offsetX"), 0.0).coerceAtLeast(0.0),
-            offsetY = PopupV3Values.num(style.opt("offsetY"), 0.0).coerceAtLeast(0.0)
+            offsetY = PopupV3Values.num(style.opt("offsetY"), 0.0).coerceAtLeast(0.0),
+            lockBackgroundScrollOwn = PopupV3Values.bool(style.opt("lockBackgroundScroll")),
+            autoHideSeconds = if (layout == PopupV3.Layout.TOAST) autoHide(style.opt("autoHideSeconds")) else 0
         )
     }
 
-    private companion object {
-        val OVERRIDABLE = listOf("width", "widthMode", "height", "heightMode", "maxWidth", "maxWidthMode", "minHeight", "padding", "borderRadius")
-        val WIDTH_MODES = setOf("px", "%", "vw")
-        val HEIGHT_MODES = setOf("auto", "px", "%", "vh")
-        val MIN_HEIGHT_MODES = setOf("px", "%", "vh")
-        val MAX_WIDTH_MODES = setOf("none", "px", "%", "vw")
-        const val WHITE = 0xFFFFFFFF.toInt()
-        const val BLACK = 0xFF000000.toInt()
-        const val BORDER = 0xFFE5E7EB.toInt()
+    /** `autoHideSeconds`: целое 0–60; нет, `null` или мусор — 5. */
+    private fun autoHide(raw: Any?): Int =
+        PopupV3Values.num(raw, AUTO_HIDE_DEFAULT.toDouble()).toInt().coerceIn(0, AUTO_HIDE_MAX)
+
+    companion object {
+        const val AUTO_HIDE_DEFAULT = 5
+        const val AUTO_HIDE_MAX = 60
+
+        private val LAYOUT_DEFAULTS: Map<PopupV3.Layout, Map<String, Any>> = mapOf(
+            PopupV3.Layout.BOTTOM_SHEET to mapOf(
+                "width" to 100, "widthMode" to "%", "maxWidth" to 640, "maxWidthMode" to "px",
+                "borderWidth" to 0, "borderRadius" to 16, "offsetY" to 0
+            ),
+            PopupV3.Layout.TOAST to mapOf(
+                "width" to 360, "widthMode" to "px", "maxWidthMode" to "none", "borderRadius" to 12, "padding" to 16,
+                "offsetY" to 20, "autoHideSeconds" to AUTO_HIDE_DEFAULT
+            )
+        )
+
+        private val OVERRIDABLE = listOf("width", "widthMode", "height", "heightMode", "maxWidth", "maxWidthMode", "minHeight", "padding", "borderRadius")
+        private val WIDTH_MODES = setOf("px", "%", "vw")
+        private val HEIGHT_MODES = setOf("auto", "px", "%", "vh")
+        private val MIN_HEIGHT_MODES = setOf("px", "%", "vh")
+        private val MAX_WIDTH_MODES = setOf("none", "px", "%", "vw")
+        private const val WHITE = 0xFFFFFFFF.toInt()
+        private const val BLACK = 0xFF000000.toInt()
+        private const val BORDER = 0xFFE5E7EB.toInt()
+        private const val INLINE_RADIUS = 12.0
+        private const val INLINE_PADDING = 16.0
     }
 }
 
@@ -319,10 +391,13 @@ internal class PopupV3Element(
         const val PROMO_CODE = "promoCode"
         const val SURVEY = "survey"
         const val RECOMMENDATION = "recommendation"
+        const val SLIDE = "slide"
+        const val COUNTDOWN = "countdown"
+        const val WHEEL = "wheel"
 
         /** Элементы mobile (`ELEMENTS[mobile]` бэка). */
-        val TYPES = setOf(TEXT, BOX, BUTTON, CLOSE, IMAGE, EMAIL_COLLECTOR, FORM, PROMO_CODE, SURVEY, RECOMMENDATION)
-        private val STRETCH = setOf(IMAGE, EMAIL_COLLECTOR, FORM, PROMO_CODE, SURVEY, RECOMMENDATION)
+        val TYPES = setOf(TEXT, BOX, BUTTON, CLOSE, IMAGE, EMAIL_COLLECTOR, FORM, PROMO_CODE, SURVEY, RECOMMENDATION, SLIDE, COUNTDOWN, WHEEL)
+        private val STRETCH = setOf(IMAGE, EMAIL_COLLECTOR, FORM, PROMO_CODE, SURVEY, RECOMMENDATION, SLIDE, WHEEL)
         private val ALIGNS = setOf("left", "center", "right")
         private val VERTICAL_ALIGNS = setOf("top", "center", "bottom")
     }
@@ -389,7 +464,16 @@ internal class PopupV3Style(
                 "surveyScaleActiveBg" to "#2563eb", "surveyScaleActiveColor" to "#ffffff",
                 "buttonBgColor" to "#2563eb", "buttonTextColor" to "#ffffff"
             ),
-            PopupV3Element.RECOMMENDATION to mapOf("bgColor" to "transparent")
+            PopupV3Element.RECOMMENDATION to mapOf("bgColor" to "transparent"),
+            PopupV3Element.COUNTDOWN to mapOf(
+                "countdownFormat" to "dhms", "countdownCloseOnEnd" to true, "countdownShowLabels" to false,
+                "fontSize" to 24, "messageAlign" to "center", "bgColor" to "transparent"
+            ),
+            PopupV3Element.SLIDE to mapOf(
+                "slideHeight" to 220, "slideAutoplay" to true, "slideIntervalMs" to 4000, "slideShowArrows" to true, "slideShowDots" to true,
+                "imageObjectFit" to "cover", "bgColor" to "#0f172a", "textColor" to "#ffffff",
+                "slideButtonBgColor" to "#ffffff", "slideButtonTextColor" to "#0f172a", "slideButtonRadius" to 10
+            )
         )
     }
 }

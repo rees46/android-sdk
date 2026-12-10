@@ -3,13 +3,13 @@ package com.personalization.popups
 import android.app.Activity
 import android.os.Handler
 import android.os.Looper
-import com.personalization.InternalPersonalizationV3Api
 import com.personalization.LogLevel
 import com.personalization.SDK
 import com.personalization.logs.LogCodes
 import com.personalization.logs.SdkLogs
 import com.personalization.features.inAppNotification.impl.ForegroundActivity
 import com.personalization.ui.components.PersonalizationProduct
+import com.personalization.ui.popups.PopupV3GlideImages
 import com.personalization.ui.popups.PopupV3Presenter
 import com.personalization.ui.widgets.MainThread
 
@@ -21,10 +21,7 @@ import com.personalization.ui.widgets.MainThread
  * ([ignoreInitFlag]). Хост сообщает об открытых экранах ([screenOpened]) кодами, которые
  * маркетолог пишет в `target_screens`; остальное движок делает сам: список, триггеры,
  * частоту, очередь, промокод, показ и события.
- *
- * За шлюзом v3 ([InternalPersonalizationV3Api]): API не публичный и может поменяться.
  */
-@InternalPersonalizationV3Api
 class PopupsV3 internal constructor(private val sdk: SDK) {
 
     /** Включить движок. Без этого попапы v3 не запрашиваются и не показываются. */
@@ -74,9 +71,10 @@ class PopupsV3 internal constructor(private val sdk: SDK) {
 
     internal val presenter: PopupV3Presenter by lazy { PopupV3Presenter(sdk, this) }
 
-    internal val transport: PopupsV3Transport by lazy { PopupsV3Api(sdk) { appHost } }
+    internal val transport: PopupsV3Transport by lazy { PopupsV3Events(PopupsV3Api(sdk) { appHost }) }
 
-    private val engine: PopupsV3Engine by lazy {
+    /** Движок; группы баннеров ([com.personalization.ui.popups.PersonalizationBannerGroupView]) берут из него ленту. */
+    internal val engine: PopupsV3Engine by lazy {
         val shopId = runCatching { sdk.getUserSettingsValueUseCase.getShopId() }.getOrDefault("")
         val sid = { runCatching { sdk.getSid() }.getOrNull().orEmpty() }
         PopupsV3Engine(
@@ -98,7 +96,8 @@ class PopupsV3 internal constructor(private val sdk: SDK) {
             testMode = { testMode },
             debug = { debug },
             log = { message -> log(LogLevel.DEBUG, message) },
-            autoPresentation = { sdk.enableAutoPopupPresentation }
+            autoPresentation = { sdk.enableAutoPopupPresentation },
+            images = PopupV3GlideImages(sdk.context)
         ).also { ForegroundActivity.addListener(lifecycle) }
     }
 
@@ -120,7 +119,8 @@ class PopupsV3 internal constructor(private val sdk: SDK) {
     }
 
     /**
-     * Показать попап [id] вручную: без триггера, экранов и частоты (частота не пишется).
+     * Показать попап [id] вручную: без триггера, экранов, частоты и лимитов показов (они не
+     * проверяются и не пишутся, как в web).
      * Работает при [enabled] и без флага `/init` — это явное намерение хоста.
      */
     fun show(id: Int) {

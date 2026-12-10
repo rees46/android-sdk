@@ -16,4 +16,11 @@
     <string name="personalization_popups_gender_male">Мужской</string>
     <string name="personalization_popups_gender_female">Женский</string>
     <string name="personalization_popups_send_failed">Не удалось отправить. Попробуйте ещё раз</string>
+    <string name="personalization_popups_previous">Назад</string>
+    <string name="personalization_popups_next">Вперёд</string>
+    <string name="personalization_popups_slide">Слайд %1$d</string>
+    <string name="personalization_popups_spin">Крутить</string>
+    <string name="personalization_popups_wheel_error">Не удалось, попробуйте позже</string>
+    <string name="personalization_popups_wheel_no_prizes">Призы закончились</string>
+    <string name="personalization_popups_wheel_form_first">Сначала заполните форму</string>
 </resources>

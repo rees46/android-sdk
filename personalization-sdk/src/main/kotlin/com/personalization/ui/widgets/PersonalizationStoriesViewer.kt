@@ -33,13 +33,13 @@ import com.bumptech.glide.request.RequestListener
 import com.bumptech.glide.request.target.CustomViewTarget
 import com.bumptech.glide.request.target.Target
 import com.bumptech.glide.request.transition.Transition
-import com.personalization.InternalPersonalizationV3Api
 import com.personalization.OnClickListener
 import com.personalization.SDK
 import com.personalization.LogLevel
 import com.personalization.logs.LogCodes
 import com.personalization.logs.SdkLogs
 import com.personalization.stories.models.Story
+import com.personalization.stories.models.StoryReaction
 import com.personalization.ui.widgets.StoriesViewerState.Pause
 import java.lang.ref.WeakReference
 
@@ -59,7 +59,6 @@ import java.lang.ref.WeakReference
  *
  * Модели — те же, что у старого `StoriesView`: V2 его не трогает.
  */
-@OptIn(InternalPersonalizationV3Api::class)
 class PersonalizationStoriesViewer(
     context: Context,
     stories: List<Story>,
@@ -69,7 +68,7 @@ class PersonalizationStoriesViewer(
     /** Контекст хоста: вьюхи строятся в его теме, чтобы работал брендинг кита. */
     private val hostContext = context
 
-    /** Сторис без слайдов не показываются (C16). */
+    /** Сторис без слайдов не показываются (C16), кампании-ссылки тоже: по ним только переходят из ленты (DEV-4942). */
     private val stories: List<Story> = stories.filter { it.slidesCount > 0 }
     private var startIndex: Int = stories.getOrNull(startStory)?.let { this.stories.indexOf(it) }?.takeIf { it >= 0 } ?: 0
 
@@ -98,7 +97,7 @@ class PersonalizationStoriesViewer(
     var soundOnLabel: CharSequence
     var soundOffLabel: CharSequence
 
-    // --- v3: за своим шлюзом ([InternalPersonalizationV3Api]) и скрыто от Java ----------------
+    // --- API v3 ------------------------------------------------------------------------------
 
     /**
      * Хост API v3, с которого пришли сторис: события идут туда же. `null` — старый `track/stories`.
@@ -108,13 +107,25 @@ class PersonalizationStoriesViewer(
     internal var apiV3Domain: String? = PersonalizationStories.v3Domain()
 
     /** Ссылка слайда → то, что уходит в окно «Поделиться»; `null` — как есть. Событие `share` то же. */
-    @InternalPersonalizationV3Api
-    @get:JvmSynthetic
-    @set:JvmSynthetic
     var shareUrlTransform: ((String) -> String)? = null
 
     /** Слайд стартовой сторис в обход «первого непросмотренного» — для ссылки «Поделиться». */
     internal var startSlide: Int? = null
+
+    /** Настройки темы блока из ленты API v3. */
+    internal var feedSettings: StoriesFeedSettings = StoriesFeedSettings.DEFAULT
+
+    /**
+     * Кампанию сохранили (`true`) или убрали из сохранённых — кнопкой «Сохранить» или [setFavorite]: лента
+     * пересчитывает папку «Сохранённые».
+     */
+    internal var onSavedChange: ((Boolean) -> Unit)? = null
+
+    /**
+     * Открытие кампании — `preview_click` с первым показанным слайдом (тап по ленте, `open`, `show`).
+     * Кампания по ссылке «Поделиться» его не шлёт: у неё `shared_open`.
+     */
+    internal var trackOpen: Boolean = true
 
     /**
      * Куда уходят ответы на опросы слайда (элементы `poll`). `null` — HTTP на хост API v3 сторис;
@@ -122,31 +133,19 @@ class PersonalizationStoriesViewer(
      * API v3. Карточка — поверх середины слайда; пока её трогают, пишут в поле или ждут ответа,
      * слайд стоит.
      */
-    @InternalPersonalizationV3Api
-    @get:JvmSynthetic
-    @set:JvmSynthetic
     var pollsTransport: StoriesPollsTransport? = null
 
+    /** Куда уходят ответы виджетов слайда (DEV-4962); `null` — HTTP на хост API v3 ленты. Подменяется в тестах. */
+    internal var widgetsTransport: StoriesWidgetsTransport? = null
+
     /** Кнопка «Поделиться» и заголовок системного окна. */
-    @InternalPersonalizationV3Api
-    @get:JvmSynthetic
-    @set:JvmSynthetic
     var shareLabel: CharSequence
 
     /** Тексты карточки опроса: «ответить заново», ошибка отправки, кнопка без `submit_label`. */
-    @InternalPersonalizationV3Api
-    @get:JvmSynthetic
-    @set:JvmSynthetic
     var pollReanswerText: CharSequence
 
-    @InternalPersonalizationV3Api
-    @get:JvmSynthetic
-    @set:JvmSynthetic
     var pollErrorText: CharSequence
 
-    @InternalPersonalizationV3Api
-    @get:JvmSynthetic
-    @set:JvmSynthetic
     var pollSubmitText: CharSequence
 
     init {
@@ -176,6 +175,27 @@ class PersonalizationStoriesViewer(
     private val readyTimer = StoryTimer(handler) { onReadyTimeout() }
     private val videoRetryTimer = StoryTimer(handler) { currentSlideView()?.let(::retry) }
     private val shareTimer = StoryTimer(handler) { endShare() }
+
+    /** Старт видео-слайда, который можно показать постером (DEV-4951). */
+    private val videoWatch = StoryVideoWatch(handler) { noData -> giveUpVideo(noData) }
+
+    /** Адрес видео под наблюдением [videoWatch]: байты из сети приходят по нему. */
+    @Volatile
+    private var watchedVideo: String? = null
+    private val videoBytesPending = java.util.concurrent.atomic.AtomicBoolean(false)
+    private var videoBytesSubscription: (() -> Unit)? = null
+
+    /**
+     * Видео этого открытия плеера не получало данных — следующие видео-слайды сразу постером. Новое открытие —
+     * новый просмотр, признак сбрасывается.
+     */
+    private var slowNetwork = false
+
+    /** Слайды (`сторис:слайд`), чьё видео шло, но не началось за 10 с: только они — постером. */
+    private val posterSlides = HashSet<String>()
+
+    /** Медленная сеть, известная заранее (Data Saver, 2G); подменяется в тестах. */
+    internal var networkSlow: () -> Boolean = { StoriesNetwork.isSlow(hostContext) }
     private var player: ExoPlayer? = null
     private var playerSlide: StorySlideView? = null
     private var audioFocus: StoriesAudioFocus? = null
@@ -184,6 +204,7 @@ class PersonalizationStoriesViewer(
     private var insets: Insets = Insets.NONE
     private var imeBottom = 0
     private var pollsContext: StoryPollsContext? = null
+    private var widgetsContext: StoryWidgetsContext? = null
     private var hostLifecycle: Lifecycle? = null
     private var created = false
     private var dismissed = false
@@ -193,9 +214,39 @@ class PersonalizationStoriesViewer(
     private var dismissDragging = false
     private var pagerDragging = false
 
+    /** Часы `view_time`; подменяются в тестах. */
+    internal var clock: () -> Long = android.os.SystemClock::uptimeMillis
+
+    /** API v3: время на слайде — `view_time`, когда с него ушли или приложение ушло в фон. */
+    private val viewTimer = StoryViewTimer({ clock() }) { timing, durationMs, progress ->
+        StoriesActions.track(
+            sdk, apiV3Domain, code, "view_time", timing.storyId, timing.slideId,
+            fields = mapOf("duration" to durationMs, "progress" to progress)
+        )
+    }
+
+    /** Ждёт `preview_click`: его шлёт первый показанный слайд кампании, открытой хостом или лентой. */
+    private var openPending = false
+
+    /** Хоть один слайд был показан: закрытие просмотра — `close`. */
+    private var slideShown = false
+
     /** Окно «Поделиться» запущено; [shareLeft] — фокус уже уходил к нему. */
     private var sharing = false
     private var shareLeft = false
+
+    /**
+     * Открыть слайд [slideId] показанной кампании, как `goToSlide` веб-SDK: так переходит вариант виджета (DEV-4962).
+     * Перешагнутые слайды остаются пустыми в прогрессе, «назад» возвращает на слайд, с которого перешли. `false` — у
+     * кампании нет такого слайда, он уже на экране или просмотр не идёт.
+     */
+    fun goToSlide(slideId: String): Boolean {
+        if (!created || dismissed) return false
+        val move = state.goToSlide(slideId)
+        if (move == StoriesViewerState.Move.None) return false
+        apply(move)
+        return true
+    }
 
     /** Поставить просмотр на паузу из кода хоста (B8). */
     fun pause() = setHostPaused(true)
@@ -216,8 +267,50 @@ class PersonalizationStoriesViewer(
             return true
         }
         if (state.sheetOpen) currentSlideView()?.closeSheet()
-        apply(state.jumpTo(index))
+        val move = state.jumpTo(index)
+        if (move != StoriesViewerState.Move.None) openPending = trackOpen
+        apply(move)
         return true
+    }
+
+    /**
+     * Реакция посетителя на кампанию [storyId]: [StoryReaction.LIKE], [StoryReaction.DISLIKE] или `null` —
+     * снять. Меняет [Story.reaction] и отправляет `like`, `dislike` или `unlike` (API v3) со слайдом на экране,
+     * а у другой кампании — со слайда, с которого она откроется. `false` — её нет в просмотре или он закрыт.
+     */
+    fun setReaction(storyId: Int, reaction: StoryReaction?): Boolean {
+        val index = openIndexOf(storyId) ?: return false
+        StoriesActions.react(sdk, apiV3Domain, code, stories[index], reaction, slideIdOf(index))
+        updateActions()
+        return true
+    }
+
+    /**
+     * Кампания [storyId] сохранена или нет: [Story.isFavorite] и `favorite` / `unfavorite`, как [setReaction].
+     * Лента с папкой «Сохранённые» пересчитывает её.
+     */
+    fun setFavorite(storyId: Int, favorite: Boolean): Boolean {
+        val index = openIndexOf(storyId) ?: return false
+        val story = stories[index]
+        val changed = story.isFavorite != favorite
+        StoriesActions.favorite(sdk, apiV3Domain, code, story, favorite, slideIdOf(index))
+        if (changed) onSavedChange?.invoke(favorite)
+        updateActions()
+        return true
+    }
+
+    /** Кнопки плеера на построенных слайдах — по кампаниям. */
+    private fun updateActions() {
+        pages.values.forEach { it.slideView?.updateActions() }
+    }
+
+    private fun openIndexOf(storyId: Int): Int? = if (dismissed) null else stories.indexOfFirst { it.id == storyId }.takeIf { it >= 0 }
+
+    /** Слайд кампании [index]: текущий у текущей, у остальных — стартовый. */
+    private fun slideIdOf(index: Int): String {
+        val story = stories[index]
+        val slide = if (created) slideFor(index) else story.startPosition
+        return story.getSlide(slide.coerceIn(0, story.slidesCount - 1)).id
     }
 
     private fun setHostPaused(paused: Boolean) {
@@ -251,10 +344,12 @@ class PersonalizationStoriesViewer(
             pollReanswerText, pollErrorText, pollSubmitText
         )
         pollsContext = pollsContext()
+        widgetsContext = widgetsContext()
         if (v3) sound = StoriesSound.v3(hostContext, soundShopKey())
         // API v3, как веб-SDK: сторис открывается с `start_position` ленты, своих отметок увиденного нет (R8).
         val seen = if (v3) NoSeenSlides else StoriesSeenStore.forSdk(hostContext, sdk, shopId)
-        state = StoriesViewerState(stories.map(::shape), seen, startIndex, startSlide, feedPositions = v3)
+        state = StoriesViewerState(stories.map(::shape), seen, startIndex, startSlide, feedPositions = v3, onComplete = ::onStoryComplete)
+        openPending = trackOpen
         state.setPaused(Pause.HOST, hostPaused)
         created = true
         OpenStoriesViewers.add(this)
@@ -263,7 +358,8 @@ class PersonalizationStoriesViewer(
         if (!nothingToShow) setupWindow()
 
         root = StoryDismissLayout(hostContext).apply {
-            canDrag = { !state.sheetOpen }
+            // Направление свайпа закрытия — из темы (`close_swipe`, DEV-4951): `any` — оба, как было.
+            canDrag = { !state.sheetOpen && StoriesPlayerBehavior.closesDown(feedSettings) }
             onDragChange = { dragging ->
                 dismissDragging = dragging
                 updateDrag()
@@ -275,7 +371,7 @@ class PersonalizationStoriesViewer(
             onSwipeBack = { dismiss() }
             canSwipeForward = { swipeable() && state.storyIndex == stories.lastIndex && pager.currentItem == stories.lastIndex }
             onSwipeForward = { apply(state.leaveLast()) }
-            canSwipeUp = { swipeable() }
+            canSwipeUp = { swipeable() && StoriesPlayerBehavior.closesUp(feedSettings) }
             onSwipeUp = { dismiss() }
             verticalAsWeb = { v3 }
         }
@@ -352,8 +448,16 @@ class PersonalizationStoriesViewer(
 
     private val hostObserver = LifecycleEventObserver { _, event ->
         when (event) {
-            Lifecycle.Event.ON_START -> setBackground(stopped = false)
-            Lifecycle.Event.ON_STOP -> setBackground(stopped = true)
+            Lifecycle.Event.ON_START -> {
+                // Вернулись из фона: слайд считается заново.
+                if (hostStopped) viewTimer.resume()
+                setBackground(stopped = false)
+            }
+            Lifecycle.Event.ON_STOP -> {
+                // Ушли в фон: время слайда уходит сразу, не дожидаясь возврата.
+                if (!hostStopped) viewTimer.suspend()
+                setBackground(stopped = true)
+            }
             Lifecycle.Event.ON_DESTROY -> dismiss()
             else -> Unit
         }
@@ -369,6 +473,7 @@ class PersonalizationStoriesViewer(
         // Ожидание готовности и автоповтор видео в фоне стоят и потом идут с остатка (F5).
         readyTimer.freeze(background)
         videoRetryTimer.freeze(background)
+        videoWatch.freeze(background)
         sync()
     }
 
@@ -409,6 +514,8 @@ class PersonalizationStoriesViewer(
 
     override fun dismiss() {
         if (created && !dismissed) {
+            viewTimer.stop()
+            if (slideShown) track("close")
             currentSlideView()?.hidePollKeyboard()
             syncFeed()
             dismissed = true
@@ -419,6 +526,8 @@ class PersonalizationStoriesViewer(
             stopMedia()
             player?.release()
             player = null
+            videoBytesSubscription?.invoke()
+            videoBytesSubscription = null
             audioFocus?.abandon()
             hostLifecycle?.removeObserver(hostObserver)
             pages.clear()
@@ -450,6 +559,7 @@ class PersonalizationStoriesViewer(
         override fun onPageSelected(position: Int) {
             if (!created || dismissed) return
             if (position != state.storyIndex) {
+                viewTimer.finish()
                 stopMedia()
                 state.selectStory(position)
                 pages[position]?.showSlide(state.slideIndex)
@@ -488,7 +598,15 @@ class PersonalizationStoriesViewer(
 
     /** Слайд стал текущим на остановившейся странице: трекинг, медиа, предзагрузка. */
     private fun onSlideStarted() {
+        // Время прошлого слайда уходит раньше показа нового, как в веб-SDK.
+        viewTimer.finish()
+        if (openPending) {
+            openPending = false
+            track("preview_click")
+        }
         track("view")
+        slideShown = true
+        startViewTime()
         preloadNext()
         // Страницы может ещё не быть: тогда медиа запустит привязка адаптера.
         val page = currentPage() ?: return
@@ -505,6 +623,7 @@ class PersonalizationStoriesViewer(
                 onSlideStarted()
             }
             is StoriesViewerState.Move.Story -> {
+                viewTimer.finish()
                 stopMedia()
                 pager.setCurrentItem(move.index, true)
             }
@@ -555,6 +674,8 @@ class PersonalizationStoriesViewer(
             state.videoPosition(exo.currentPosition)
         }
         val move = state.tick(deltaMs)
+        // Анимации появления идут с часами слайда: стоят на паузе и до готовности фона (DEV-4948).
+        if (state.isRunning) view?.advanceAppearance(deltaMs)
         view?.setProgress(state.progress)
         if (move != StoriesViewerState.Move.None) apply(move)
     }
@@ -596,8 +717,10 @@ class PersonalizationStoriesViewer(
         }
 
         override fun onButton(button: com.personalization.stories.models.elements.ButtonElement, product: com.personalization.Product?) {
-            track("click")
+            if (button.isGame && v3 && openGame(button)) return
             val link = button.link
+            val opensProduct = link.isEmpty() && product != null && !v3
+            track("click", clickParams(if (opensProduct) StoriesMapping.productLink(product!!) else link, product?.takeIf { opensProduct }))
             when {
                 link.isNotEmpty() -> openLink(link)
                 // Кнопка без ссылки открывает товар слайда (C11); на API v3 — ничего, как в веб-SDK.
@@ -607,19 +730,19 @@ class PersonalizationStoriesViewer(
 
         /** Шапка (API v3), как в веб-SDK: `click`, потом ссылка; без ссылки — только `click`. */
         override fun onHeader(header: com.personalization.stories.models.elements.HeaderElement) {
-            track("click")
+            track("click", clickParams(header.link))
             if (header.link.isNotEmpty()) openLink(header.link)
         }
 
         override fun onProduct(product: com.personalization.Product) {
-            track("click")
+            track("click", clickParams(StoriesMapping.productLink(product), product))
             openProduct(product)
         }
 
         /** Карусель — как у старых сторис: `onCloseDialogClick` решает, закрыть или открыть. */
         override fun onCarouselProduct(product: com.personalization.Product) {
-            track("click")
             val url = StoriesMapping.productLink(product)
+            track("click", clickParams(url, product))
             when {
                 !clicks.onClick(product) -> dismiss()
                 clicks.onCloseDialogClick(product, url) -> dismiss()
@@ -647,6 +770,35 @@ class PersonalizationStoriesViewer(
             state.setPaused(Pause.POLL, hold)
             sync()
         }
+
+        override val widgets: StoryWidgetsContext? get() = widgetsContext
+
+        override fun onWidgetAnswer(view: StorySlideView, widget: StoryWidget, reply: StoryWidgetReply, fresh: Boolean) =
+            this@PersonalizationStoriesViewer.onWidgetAnswer(view, widget, reply, fresh)
+
+        /** Кнопки плеера — только на API v3, как в веб-SDK: их события знает только он. */
+        override val actions: List<StoryAction> get() = if (v3) feedSettings.actions else emptyList()
+        override val actionColor: Int get() = StoryActionButton.color(feedSettings)
+        override val actionActiveColor: Int get() = StoryActionButton.activeColor(feedSettings)
+
+        override fun isActionActive(view: StorySlideView, action: StoryAction): Boolean =
+            stories.getOrNull(view.storyIndex)?.let { StoriesActions.isActive(action, it) } ?: false
+
+        /**
+         * Лайк и дизлайк: повторное нажатие снимает реакцию, другая — переключает; «Сохранить» — сохраняет или
+         * убирает. Событие — со слайдом кнопки, состояние меняется сразу. Слайд при этом идёт дальше.
+         */
+        override fun onAction(view: StorySlideView, action: StoryAction) {
+            if (!created || dismissed) return
+            val story = stories.getOrNull(view.storyIndex) ?: return
+            if (action == StoryAction.SAVE) {
+                StoriesActions.favorite(sdk, apiV3Domain, code, story, !story.isFavorite, view.slide.id)
+                onSavedChange?.invoke(story.isFavorite)
+            } else {
+                StoriesActions.react(sdk, apiV3Domain, code, story, StoriesActions.nextReaction(story.reaction, action), view.slide.id)
+            }
+            updateActions()
+        }
     }
 
     /**
@@ -657,10 +809,55 @@ class PersonalizationStoriesViewer(
     private fun pollsContext(): StoryPollsContext? {
         val sdk = sdk
         val transport = pollsTransport ?: apiV3Domain?.let { domain -> sdk?.let { StoriesPollsApi(it, domain) } } ?: return null
+        // Ответы, принятые сервером, слышат и слушатели событий SDK (`widget_answer`).
+        val events = StoriesSdkEvents.Polls(transport, code)
         val answers = sdk?.let { runCatching { StoryPollAnswers.forSdk(hostContext, it, shopId) }.getOrNull() }
         @Suppress("DEPRECATION")
         val did = sdk?.let { runCatching { it.getDid() }.getOrNull() }
-        return StoryPollsContext(transport, texts.pollTexts.or(PollTexts.DEFAULTS), answers, did)
+        return StoryPollsContext(events, texts.pollTexts.or(PollTexts.DEFAULTS), answers, did)
+    }
+
+    /**
+     * Виджеты — только API v3 со свободной раскладкой: свой транспорт (тесты), иначе HTTP на хост ленты с SDK и кодом
+     * блока. Тексты — те же, что у опросов.
+     */
+    private fun widgetsContext(): StoryWidgetsContext? {
+        if (!v3) return null
+        val transport = widgetsTransport ?: run {
+            val sdk = sdk ?: return null
+            val domain = apiV3Domain ?: return null
+            val code = code?.takeIf { it.isNotEmpty() } ?: return null
+            StoriesWidgetsApi(sdk, domain, code)
+        }
+        return StoryWidgetsContext(transport, texts.pollTexts.or(PollTexts.DEFAULTS))
+    }
+
+    /**
+     * Ответ виджету принят ([fresh]) или сервер вернул прежний: баллы кампании, событие `widget_answer` слушателям SDK
+     * (только новый ответ, как в JS; на сервер его пишет сам `widget_answers`) и переход по `goto_slide_id` через 0,4 с
+     * (при долях 1,5 с), если зритель всё ещё на этом слайде.
+     */
+    private fun onWidgetAnswer(view: StorySlideView, widget: StoryWidget, reply: StoryWidgetReply, fresh: Boolean) {
+        val story = stories.getOrNull(view.storyIndex) ?: return
+        reply.widgetScore?.let { story.widgetScore = it }
+        if (fresh) {
+            val answer = reply.answer
+            StoriesSdkEvents.emit(code, "widget_answer", story.id, view.slide.id, mapOf(
+                "widget_type" to widget.widgetType,
+                "widget_id" to widget.id,
+                "option_ids" to answer?.optionIds,
+                "value" to answer?.value,
+                "text" to answer?.text,
+                "score" to reply.score
+            ))
+        }
+        if (!created || dismissed || view !== currentSlideView()) return
+        val target = StoryWidgetNavigation.gotoSlideOf(widget, reply) ?: return
+        val seq = state.slideSeq
+        handler.postDelayed({
+            // The visitor has left the slide meanwhile.
+            if (!dismissed && view === currentSlideView() && state.slideSeq == seq) goToSlide(target)
+        }, StoryWidgetNavigation.delayOf(widget, reply))
     }
 
     private val clicks: OnClickListener get() = onClickListener ?: DEFAULT_CLICKS
@@ -683,15 +880,7 @@ class PersonalizationStoriesViewer(
     }
 
     private fun openUrl(url: String) {
-        if (url.isEmpty()) return
-        val activity = hostContext.findActivity()
-        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
-        if (activity == null) intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-        try {
-            (activity ?: hostContext).startActivity(intent)
-        } catch (_: android.content.ActivityNotFoundException) {
-            logError("PersonalizationStoriesViewer: no app can open the link")
-        }
+        if (!hostContext.openStoriesUrl(url)) logError("PersonalizationStoriesViewer: no app can open the link")
     }
 
     /**
@@ -738,23 +927,81 @@ class PersonalizationStoriesViewer(
     }
 
     /**
-     * Событие с кодом блока. Старый `track/stories`: id не целые положительные не трекаются
-     * (A6). API v3 принимает и виртуальные слайды товарных кампаний (`39_0`), как веб-SDK.
+     * Кнопка «Игра» (DEV-4968, как `gameButtonClick` веб-SDK): плеер на паузе, `click` (с запасной
+     * ссылкой, если она есть), игра поверх плеера с `source=story` и id кампании; закрыли игру —
+     * снимается только её пауза. Игра не открылась — `false`, кнопка работает как ссылка.
      */
-    private fun track(event: String) {
-        if (!created) return
-        val blockCode = code ?: return
+    private fun openGame(button: com.personalization.stories.models.elements.ButtonElement): Boolean {
+        val code = button.gameCode ?: return false
+        if (!created || dismissed) return false
+        val story = stories.getOrNull(state.storyIndex) ?: return false
+        val instance = sdk ?: return false
+        state.setPaused(Pause.GAME, true)
+        sync()
+        track("click", if (button.link.isNotEmpty()) clickParams(button.link) else emptyMap())
+        val opened = games.open(
+            hostContext, code, instance, null, com.personalization.games.PersonalizationGameSource.STORY,
+            story.id.toString(), apiV3Domain
+        ) {
+            if (created && !dismissed) {
+                state.setPaused(Pause.GAME, false)
+                sync()
+            }
+        }
+        if (!opened) {
+            state.setPaused(Pause.GAME, false)
+            sync()
+        }
+        return opened
+    }
+
+    /** Открытие игры; в тестах — подмена. */
+    internal var games: StoryGames = StoryGames { context, code, sdk, shopId, source, sourceId, host, onClose ->
+        com.personalization.games.PersonalizationGames.open(context, code, sdk, shopId, source, sourceId, host, onClose)
+    }
+
+    internal fun interface StoryGames {
+        fun open(
+            context: android.content.Context,
+            code: String,
+            sdk: SDK?,
+            shopId: String?,
+            source: com.personalization.games.PersonalizationGameSource,
+            sourceId: String?,
+            sourceHost: String?,
+            onClose: (() -> Unit)?
+        ): Boolean
+    }
+
+    /** API v3: считать время текущего слайда; прогресс — его показа ([StoriesViewerState.progressOf]). */
+    private fun startViewTime() {
+        if (!v3) return
         val story = stories.getOrNull(state.storyIndex) ?: return
         if (state.slideIndex !in 0 until story.slidesCount) return
-        val slide = story.getSlide(state.slideIndex)
-        val sdk = sdk ?: return
-        val domain = apiV3Domain
-        if (domain != null) {
-            if (story.id > 0 && slide.id.isNotEmpty()) StoriesApiV3.track(sdk, domain, blockCode, event, story.id, slide.id)
-            return
-        }
-        if (!StoriesMapping.isTrackable(story.id, slide.id)) return
-        runCatching { sdk.storiesManager.trackStory(event, blockCode, story.id, slide.id) }
+        val seq = state.slideSeq
+        viewTimer.start(StoryViewTimer.Timing(story.id, story.getSlide(state.slideIndex).id) { state.progressOf(seq) })
+    }
+
+    /** Последний слайд сторис [index] закончился — `complete` с ним. */
+    private fun onStoryComplete(index: Int) {
+        val story = stories.getOrNull(index)?.takeIf { it.slidesCount > 0 } ?: return
+        StoriesActions.track(sdk, apiV3Domain, code, "complete", story.id, story.getSlide(story.slidesCount - 1).id)
+    }
+
+    /** `click` для слушателей событий SDK: ссылка, по которой идёт переход, и товар. */
+    private fun clickParams(url: String, product: com.personalization.Product? = null): Map<String, Any?> =
+        mapOf("url" to url, "product_id" to product?.id)
+
+    /**
+     * Событие с кодом блока. Старый `track/stories`: id не целые положительные не трекаются
+     * (A6). API v3 принимает и виртуальные слайды товарных кампаний (`39_0`), как веб-SDK.
+     * Слушатели событий SDK ([StoriesSdkEvents]) слышат его на любом API, с [params].
+     */
+    private fun track(event: String, params: Map<String, Any?> = emptyMap()) {
+        if (!created) return
+        val story = stories.getOrNull(state.storyIndex) ?: return
+        if (state.slideIndex !in 0 until story.slidesCount) return
+        StoriesActions.track(sdk, apiV3Domain, code, event, story.id, story.getSlide(state.slideIndex).id, params)
     }
 
     /** Картинка компонента: у GIF только первый кадр (G6). */
@@ -849,7 +1096,8 @@ class PersonalizationStoriesViewer(
             }
             else -> onMediaReady(view, null)
         }
-        if (view.isMedia) readyTimer.start(READY_TIMEOUT_MS)
+        // Видео, которое может уступить постеру, ждёт [videoWatch]: без данных 3 с, не началось за 10 с.
+        if (view.isMedia && !videoWatch.isWatching) readyTimer.start(READY_TIMEOUT_MS)
     }
 
     private fun onImageState(view: StorySlideView) {
@@ -900,6 +1148,49 @@ class PersonalizationStoriesViewer(
     private fun cancelMediaTimers() {
         readyTimer.cancel()
         videoRetryTimer.cancel()
+        stopVideoWatch()
+    }
+
+    private fun stopVideoWatch() {
+        videoWatch.stop()
+        watchedVideo = null
+    }
+
+    /**
+     * Видео-слайд уступает постеру (DEV-4951): данных нет 3 с ([noData]) — и следующие видео этого открытия сразу
+     * постером; данные шли, но видео не началось за 10 с — только этот слайд. Слайд строится заново картинкой
+     * `preview` и идёт по своему времени.
+     */
+    internal fun giveUpVideo(noData: Boolean) {
+        if (!created || dismissed) return
+        val view = currentSlideView()?.takeIf { it.isVideo } ?: return
+        if (noData) slowNetwork = true else posterSlides += slideKey(view.storyIndex, view.slideIndex)
+        SdkLogs.log(LogLevel.DEBUG, LogCodes.STORIES, "PersonalizationStoriesViewer: video ${if (noData) "got no data" else "did not start"}, the poster is shown", sdk?.logShopId ?: shopId)
+        cancelMediaTimers()
+        detachPlayer()
+        view.showRetry(false)
+        state.retry()
+        currentPage()?.showSlide(state.slideIndex, force = true)
+        currentSlideView()?.let(::startMedia)
+        sync()
+    }
+
+    private fun slideKey(storyIndex: Int, slideIndex: Int) = "$storyIndex:$slideIndex"
+
+    /** Видео-слайд [slideIndex] сторис [storyIndex] — постером: сеть медленная или этот ролик не стартовал. */
+    private fun posterFor(storyIndex: Int, slideIndex: Int): Boolean {
+        val slide = stories.getOrNull(storyIndex)?.takeIf { slideIndex in 0 until it.slidesCount }?.getSlide(slideIndex) ?: return false
+        if (!StoriesPlayerBehavior.canUsePoster(feedSettings, slide, v3)) return false
+        return slowNetwork || slideKey(storyIndex, slideIndex) in posterSlides || networkSlow()
+    }
+
+    /** Байты видео под наблюдением пришли из сети (поток загрузки): на главном — новое ожидание данных. */
+    private fun onVideoBytes(url: String) {
+        if (url != watchedVideo || !videoBytesPending.compareAndSet(false, true)) return
+        handler.post {
+            videoBytesPending.set(false)
+            if (!dismissed && watchedVideo == url) videoWatch.data()
+        }
     }
 
     /** Уход со слайда: таймеры и повторы отменяются, плеер отдан, GIF стоит. */
@@ -926,11 +1217,18 @@ class PersonalizationStoriesViewer(
         playerSlide = view
         view.playerView?.player = exo
         exo.setMediaItem(androidx.media3.common.MediaItem.fromUri(view.slide.background))
+        if (StoriesPlayerBehavior.canUsePoster(feedSettings, view.slide, v3)) {
+            if (videoBytesSubscription == null) videoBytesSubscription = StoriesMediaCache.addBytesListener(::onVideoBytes)
+            watchedVideo = android.net.Uri.parse(view.slide.background).toString()
+            videoWatch.start()
+            videoWatch.freeze(hostStopped || !windowFocused)
+        }
         exo.prepare()
         exo.playWhenReady = state.playerShouldPlay
     }
 
     private fun detachPlayer() {
+        stopVideoWatch()
         val view = playerSlide ?: return
         playerSlide = null
         player?.let { exo ->
@@ -1033,7 +1331,8 @@ class PersonalizationStoriesViewer(
         val (storyIndex, slideIndex) = state.upcoming() ?: return
         val next = stories.getOrNull(storyIndex)?.takeIf { slideIndex in 0 until it.slidesCount }?.getSlide(slideIndex) ?: return
         if (StoriesMapping.isVideo(next, v3)) {
-            StoriesMediaCache.preloadVideo(hostContext, next.background)
+            // Постер на медленной сети: видео не грузится вовсе.
+            if (!posterFor(storyIndex, slideIndex)) StoriesMediaCache.preloadVideo(hostContext, next.background)
             preloadImage(next.preview)
         } else if (StoriesMapping.isMedia(next, v3)) {
             preloadImage(next.background)
@@ -1090,13 +1389,16 @@ class PersonalizationStoriesViewer(
             val story = stories.getOrNull(storyIndex) ?: return
             if (index !in 0 until story.slidesCount) return
             val current = slideView
-            if (!force && current != null && current.slideIndex == index && !current.mediaStarted) return
+            val poster = posterFor(storyIndex, index)
+            if (!force && current != null && current.slideIndex == index && !current.mediaStarted && current.videoPoster == poster) return
             if (current != null && current === playerSlide) stopMedia()
             removeAllViews()
             val slide = story.getSlide(index)
             // «Поделиться» — только на API v3, как в веб-SDK: событие `share` есть только там.
             val shareUrl = if (apiV3Domain != null) StoriesShare.slideShareUrl(story, slide) else null
-            val view = StorySlideView(context, storyIndex, index, slide, story.slidesCount, slideHost, shareUrl, story.id)
+            val view = StorySlideView(context, storyIndex, index, slide, story.slidesCount, slideHost, shareUrl, story.id, poster)
+            // Slides jumped over by widgets stay empty in the progress (DEV-4962).
+            if (created) view.navigation.progress.skipped = state.skippedSlides(storyIndex)
             slideView = view
             addView(view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
             // Текущий слайд построен заново — у новой карточки опроса паузы нет.

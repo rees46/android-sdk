@@ -6,12 +6,15 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import com.personalization.Cancellable
-import com.personalization.InternalPersonalizationV3Api
 import com.personalization.R
 import com.personalization.Rees46
 import com.personalization.SDK
 import com.personalization.stories.models.Story
+import com.personalization.stories.models.StoryReaction
+import com.personalization.ui.PersonalizationTheme
 import com.personalization.ui.components.PersonalizationStoriesBar
+import com.personalization.ui.components.PersonalizationStoryCover
+import com.personalization.ui.components.PersonalizationStoryPreview
 
 /**
  * Сторис (V2) с данными SDK: лента обложек и полноэкранный просмотр на компонентах кита.
@@ -28,7 +31,6 @@ import com.personalization.ui.components.PersonalizationStoriesBar
  * неоднозначный магазин или 15 с без ответа прячут виджет и зовут [onError].
  * Управление из кода — [open], [openStory], [pause], [resume]; без ленты — [show].
  */
-@OptIn(InternalPersonalizationV3Api::class)
 class PersonalizationStories @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
@@ -63,7 +65,7 @@ class PersonalizationStories @JvmOverloads constructor(
     var soundOnLabel: CharSequence
     var soundOffLabel: CharSequence
 
-    // --- v3: за своим шлюзом ([InternalPersonalizationV3Api]) и скрыто от Java ----------------
+    // --- API v3 ------------------------------------------------------------------------------
 
     /**
      * Хост API v3 этого виджета, без схемы (`app.rees46.ru`): блок, события и «Поделиться» —
@@ -72,58 +74,70 @@ class PersonalizationStories @JvmOverloads constructor(
      * «Поделиться» открывает [handleLink]. На v3 рисуются и опросы слайдов: ответы уходят на тот
      * же хост, а [pollsTransport] их подменяет.
      */
-    @InternalPersonalizationV3Api
-    @get:JvmSynthetic
-    @set:JvmSynthetic
     var apiV3Domain: String? = null
 
     /**
      * Ссылка слайда → то, что уходит в окно «Поделиться» (например, своя схема приложения).
      * `null` — ссылка как есть. Событие `share` не меняется.
      */
-    @InternalPersonalizationV3Api
-    @get:JvmSynthetic
-    @set:JvmSynthetic
     var shareUrlTransform: ((String) -> String)? = null
 
     /**
      * Куда уходят ответы на опросы слайдов. `null` — HTTP на хост API v3 блока (без него опросов
      * нет). Свой — для тестов и офлайн-демо; на старом API опросов нет и с ним.
      */
-    @InternalPersonalizationV3Api
-    @get:JvmSynthetic
-    @set:JvmSynthetic
     var pollsTransport: StoriesPollsTransport? = null
 
     /** Кнопка «Поделиться» и заголовок системного окна. */
-    @InternalPersonalizationV3Api
-    @get:JvmSynthetic
-    @set:JvmSynthetic
     var shareLabel: CharSequence
 
     /** Тексты карточки опроса: «ответить заново», ошибка отправки, кнопка без `submit_label`. */
-    @InternalPersonalizationV3Api
-    @get:JvmSynthetic
-    @set:JvmSynthetic
     var pollReanswerText: CharSequence
 
-    @InternalPersonalizationV3Api
-    @get:JvmSynthetic
-    @set:JvmSynthetic
     var pollErrorText: CharSequence
 
-    @InternalPersonalizationV3Api
-    @get:JvmSynthetic
-    @set:JvmSynthetic
     var pollSubmitText: CharSequence
 
-    /** Загруженные сторис — в порядке сервера, без пустых. */
+    /**
+     * Загруженные сторис — в порядке сервера, без пустых; кампании-ссылки (API v3) — только со ссылкой для Android. При
+     * `viewed_order: end` темы просмотренные — в конце (закреплённые первыми), порядок пересобирается при загрузке и
+     * после закрытия просмотра.
+     */
     var stories: List<Story> = emptyList()
         private set
+
+    /** Настройки темы блока из ленты API v3; у старой ленты — умолчания. */
+    internal var feedSettings: StoriesFeedSettings = StoriesFeedSettings.DEFAULT
+        private set
+
+    /**
+     * Сколько сохранённых кампаний блока (API v3, `saved_count` ленты): больше 0 и кнопка «Сохранить» включена
+     * в теме — в конце ленты папка «Сохранённые» ([openSaved]). Кнопка «Сохранить» и [setFavorite] меняют его
+     * на ±1 без перезапроса ленты.
+     */
+    var savedCount: Int = 0
+        private set
+
+    /** Папка «Сохранённые» в конце ленты; строится, когда понадобилась. */
+    private var savedFolder: PersonalizationStoryPreview? = null
+    private var savedSeq = 0
+
+    /** Просмотренные кампании при прошлой перестановке ленты (`viewed_order: end`): позже просмотренные — в самый конец. */
+    private var viewedBefore: Set<Int> = emptySet()
 
     private var sdk: SDK? = null
     private var instanceHandle: Cancellable? = null
     private var viewer: PersonalizationStoriesViewer? = null
+        set(value) {
+            field = value
+            // The player covers the feed: its video previews wait.
+            avatarVideos.suspended = value != null
+        }
+
+    /** Видео-превью кампаний (`avatar_video`, API v3, DEV-4943). */
+    internal val avatarVideos = StoryAvatarVideos(bar) { index ->
+        if (storiesDomain == null) "" else stories.getOrNull(index)?.avatarVideo.orEmpty()
+    }
     private var requestSeq = 0
     private var pendingOpen: (() -> Unit)? = null
 
@@ -185,11 +199,16 @@ class PersonalizationStories @JvmOverloads constructor(
         startGiveUp()
         val shared = sharedLink
         val domain = shared?.domain ?: v3Domain(apiV3Domain)
-        val onLoaded = { loaded: List<Story> ->
+        val onLoaded = { feed: StoriesFeed ->
             if (seq == requestSeq) {
                 removeCallbacks(giveUp)
-                stories = loaded
+                // Просмотренные — в конец ленты, если тема просит (DEV-4951); при `keep` порядок сервера.
+                stories = StoriesPlayerBehavior.orderViewed(feed.settings, feed.stories)
+                viewedBefore = StoriesPlayerBehavior.viewedIds(stories)
+                feedSettings = feed.settings
+                savedCount = feed.savedCount
                 storiesDomain = domain
+                avatarVideos.reset()
                 render()
                 pendingOpen?.also { pendingOpen = null }?.invoke()
             }
@@ -204,7 +223,8 @@ class PersonalizationStories @JvmOverloads constructor(
 
     /**
      * Открыть просмотр со сторис [index]. До загрузки блока — откроется, когда он придёт.
-     * Просмотр уже открыт — листает к ней в нём, не пересоздавая его (F11).
+     * Просмотр уже открыт — листает к ней в нём, не пересоздавая его (F11). Кампания-ссылка (API v3,
+     * [Story.isLink]) просмотр не открывает: это тап на её превью — переход по ссылке.
      */
     fun open(index: Int) {
         if (stories.isEmpty()) {
@@ -212,15 +232,92 @@ class PersonalizationStories @JvmOverloads constructor(
             return
         }
         val story = stories.getOrNull(index) ?: return
+        if (story.isLink) {
+            followLink(story)
+            return
+        }
         if (viewer?.showStory(story.id) == true) return
         viewer?.dismiss()
         viewer = newViewer(context, stories, index).also { viewer ->
-            viewer.setOnDismissListener {
-                if (this.viewer === viewer) this.viewer = null
-                render()
-            }
+            viewer.setOnDismissListener { onViewerClosed(viewer, null) }
             viewer.show()
         }
+    }
+
+    /**
+     * Открыть папку «Сохранённые» (API v3): запросить сохранённые кампании блока и показать их в том же просмотре,
+     * последние сохранённые первыми. Закрытие переносит реакции, сохранение и просмотр в кампании ленты. Папка
+     * пришла пустой — она пропадает из ленты. Без API v3 — ничего.
+     */
+    fun openSaved() {
+        val sdk = sdk ?: return
+        val domain = storiesDomain ?: return
+        val blockCode = code?.takeIf { it.isNotBlank() } ?: return
+        val seq = ++savedSeq
+        StoriesApiV3.saved(sdk, domain, blockCode, { feed ->
+            if (seq != savedSeq) return@saved
+            if (feed.stories.isEmpty()) {
+                savedCount = 0
+                render()
+                return@saved
+            }
+            viewer?.dismiss()
+            viewer = newViewer(context, feed.stories, 0).also { viewer ->
+                viewer.setOnDismissListener { onViewerClosed(viewer, feed.stories) }
+                viewer.show()
+            }
+        }, { code, _ ->
+            // The code only: the message of a failed request is the answer's body.
+            SDK.error("PersonalizationStories: saved request failed ($code)")
+        })
+    }
+
+    /**
+     * Просмотр закрыт. Из папки «Сохранённые» ([folder]) реакции, сохранение и просмотр переносятся в те же
+     * кампании ленты, как `closeSavedFolder` веб-SDK.
+     */
+    private fun onViewerClosed(closed: PersonalizationStoriesViewer, folder: List<Story>?) {
+        if (viewer === closed) viewer = null
+        folder?.forEach { saved ->
+            val story = stories.firstOrNull { it.id == saved.id } ?: return@forEach
+            story.reaction = saved.reaction
+            story.isFavorite = saved.isFavorite
+            story.isViewed = story.isViewed || saved.isViewed
+        }
+        reorderFeed()
+        render()
+    }
+
+    /**
+     * `viewed_order: end` (DEV-4951): после закрытия просмотра просмотренные уходят в конец, только что просмотренные —
+     * в самый конец. Пока просмотр открыт, порядок не меняется.
+     */
+    private fun reorderFeed() {
+        if (feedSettings.viewedOrder != StoriesFeedSettings.ViewedOrder.END) return
+        stories = StoriesPlayerBehavior.orderViewed(feedSettings, stories, viewedBefore)
+        viewedBefore = StoriesPlayerBehavior.viewedIds(stories)
+    }
+
+    /**
+     * Тап на превью кампании-ссылки (DEV-4942): события `preview_click`, `view`, `click` (слушателям — `link_open`),
+     * отметка просмотра, затем переход, как по ссылке кнопки слайда: [onClickListener] `onClick(url)`, `true` —
+     * открывает SDK. Открытый просмотр закрывается.
+     */
+    private fun followLink(story: Story) {
+        if (story.link.isEmpty()) return
+        StoriesActions.followLink(sdk, storiesDomain, code, story)
+        viewer?.dismiss()
+        render()
+        val clicks = onClickListener ?: object : com.personalization.OnClickListener {}
+        if (clicks.onClick(story.link) && !context.openStoriesUrl(story.link)) {
+            SDK.error("PersonalizationStories: no app can open the link")
+        }
+    }
+
+    /** Сохранили кампанию или убрали из сохранённых: папка появляется или пропадает без перезапроса ленты. */
+    private fun changeSaved(saved: Boolean) {
+        savedCount = (savedCount + if (saved) 1 else -1).coerceAtLeast(0)
+        render()
     }
 
     /** Открыть просмотр со сторис с id [storyId]. */
@@ -237,6 +334,32 @@ class PersonalizationStories @JvmOverloads constructor(
         storyId.trim().toIntOrNull()?.let { openStory(it) }
     }
 
+    /**
+     * Реакция посетителя на кампанию [storyId] (API v3): [StoryReaction.LIKE], [StoryReaction.DISLIKE] или
+     * `null` — снять. Меняет [Story.reaction] и отправляет `like`, `dislike` или `unlike` со слайдом на экране
+     * (просмотр закрыт — со слайда, с которого кампания откроется). На старом API событие слышат только
+     * слушатели событий SDK. `false` — такой кампании в ленте нет.
+     */
+    fun setReaction(storyId: Int, reaction: StoryReaction?): Boolean {
+        val story = stories.firstOrNull { it.id == storyId } ?: return false
+        if (viewer?.setReaction(storyId, reaction) != true) StoriesActions.react(sdk, storiesDomain, code, story, reaction)
+        return true
+    }
+
+    /**
+     * Кампания [storyId] сохранена посетителем или нет (API v3, кнопка «Сохранить»): меняет [Story.isFavorite],
+     * отправляет `favorite` или `unfavorite`, как [setReaction], и пересчитывает [savedCount]. `false` — такой
+     * кампании в ленте нет.
+     */
+    fun setFavorite(storyId: Int, favorite: Boolean): Boolean {
+        val story = stories.firstOrNull { it.id == storyId } ?: return false
+        if (viewer?.setFavorite(storyId, favorite) == true) return true
+        val changed = story.isFavorite != favorite
+        StoriesActions.favorite(sdk, storiesDomain, code, story, favorite)
+        if (changed) changeSaved(favorite)
+        return true
+    }
+
     /** Пауза открытого просмотра (B8); без просмотра — ничего. */
     fun pause() {
         viewer?.pause()
@@ -248,6 +371,7 @@ class PersonalizationStories @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        avatarVideos.attach()
         if (sdk != null || stories.isNotEmpty()) return
         startGiveUp()
         instanceHandle = try {
@@ -262,7 +386,16 @@ class PersonalizationStories @JvmOverloads constructor(
         }
     }
 
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        // The app goes to the background or comes back: the video previews pause or play.
+        avatarVideos.windowVisible = visibility == View.VISIBLE
+    }
+
     override fun onDetachedFromWindow() {
+        avatarVideos.detach()
+        // A late answer of the "Saved" folder opens nothing.
+        savedSeq++
         instanceHandle?.cancel()
         instanceHandle = null
         removeCallbacks(giveUp)
@@ -293,11 +426,33 @@ class PersonalizationStories @JvmOverloads constructor(
         visibility = if (stories.isEmpty()) View.GONE else View.VISIBLE
         // API v3, как веб-SDK: просмотренность — `viewed` ленты и уход вперёд в этой сессии (R8).
         if (storiesDomain != null) {
+            bar.footer = if (sharedLink == null && feedSettings.savedFolderShown(savedCount)) savedFolder() else null
             bar.items = stories.map(StoriesMapping::itemV3)
             return
         }
+        bar.footer = null
         val seen = StoriesSeenStore.forSdk(context, sdk, shopId)
         bar.items = stories.map { StoriesMapping.item(it, seen.seen(it.id)) }
+    }
+
+    /** Папка «Сохранённые»: закладка цвета нажатой кнопки темы на круге, подпись из ресурсов SDK. */
+    private fun savedFolder(): PersonalizationStoryPreview {
+        val folder = savedFolder ?: PersonalizationStoryPreview(context).also { folder ->
+            val label = context.getString(R.string.personalization_stories_saved)
+            folder.title = label
+            folder.contentDescription = label
+            folder.state = PersonalizationStoryCover.State.VIEWED
+            folder.cover.imageView.background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(PersonalizationTheme.color(context, R.color.personalization_background_input))
+            }
+            folder.cover.imageView.setImageDrawable(StoryActionIcon(StoryAction.SAVE, 0, filled = true, fraction = SAVED_ICON_FRACTION))
+            folder.setOnClickListener { openSaved() }
+            savedFolder = folder
+        }
+        folder.cover.coverSize = bar.coverSize
+        (folder.cover.imageView.drawable as? StoryActionIcon)?.color = StoryActionButton.activeColor(feedSettings)
+        return folder
     }
 
     private fun texts() = StoriesTexts(
@@ -315,6 +470,10 @@ class PersonalizationStories @JvmOverloads constructor(
             viewer.shareUrlTransform = shareUrlTransform
             viewer.onClickListener = this@PersonalizationStories.onClickListener
             viewer.apiV3Domain = storiesDomain
+            viewer.feedSettings = feedSettings
+            viewer.onSavedChange = ::changeSaved
+            // Кампания по ссылке «Поделиться» открывается с `shared_open`, без `preview_click`.
+            viewer.trackOpen = sharedLink == null
             viewer.pollsTransport = pollsTransport.takeIf { storiesDomain != null }
             viewer.applyTexts(texts())
         }
@@ -323,18 +482,31 @@ class PersonalizationStories @JvmOverloads constructor(
         /** Сколько ждать блок, прежде чем сдаться и спрятать виджет. */
         internal const val LOAD_TIMEOUT_MS = 15_000L
 
+        /** Закладка папки «Сохранённые» — доля круга обложки, как в веб-SDK. */
+        private const val SAVED_ICON_FRACTION = 0.45f
+
+        /** Хост ЛК, на котором живёт API v3 сторис, если у магазина нет своего домена ЛК. */
+        const val DEFAULT_API_V3_DOMAIN = "app.rees46.ru"
+
         /**
-         * Хост API v3 по умолчанию, без схемы, как `Rees46Config.apiDomain`, например
-         * `app.rees46.ru`: для виджетов, [show] и [handleLink] без своего `apiV3Domain`. Задан —
-         * их запросы (лента, кампания по ссылке, события) идут на `https://{apiV3Domain}`, а у
-         * слайдов со ссылкой появляется «Поделиться». `null` — старые `stories/{code}` и
-         * `track/stories`. Задавать до показа сторис.
+         * Лента сторис API v3 для всех виджетов, [show] и [handleLink] без своего `apiV3Domain` —
+         * хост ЛК без схемы, как `Rees46Config.apiDomain`, например [DEFAULT_API_V3_DOMAIN]. Задан —
+         * их запросы (лента, кампания по ссылке, события) идут на `https://{apiV3Domain}`: работают
+         * правила блока, опросы слайдов, «Поделиться» и ссылки на сторис. `null` (по умолчанию) —
+         * старые `stories/{code}` и `track/stories`. Задавать до показа сторис; проще — [enableApiV3].
          */
-        @InternalPersonalizationV3Api
-        @get:JvmSynthetic
-        @set:JvmSynthetic
         @Volatile
         var apiV3Domain: String? = null
+
+        /**
+         * Включить ленту сторис API v3 (аналог `api_version: 3` веб-SDK): [domain] — хост ЛК без схемы,
+         * по умолчанию [DEFAULT_API_V3_DOMAIN]; свой домен ЛК — опцией. То же, что задать [apiV3Domain].
+         */
+        @JvmStatic
+        @JvmOverloads
+        fun enableApiV3(domain: String = DEFAULT_API_V3_DOMAIN) {
+            apiV3Domain = domain
+        }
 
         /** Хост v3 экземпляра, без него — глобальный; пустой — нет. */
         internal fun v3Domain(own: String? = null): String? =
@@ -410,11 +582,10 @@ class PersonalizationStories @JvmOverloads constructor(
         )
 
         /**
-         * [show] на API v3 (за шлюзом v3): [apiV3Domain] — как у виджета, `null` — глобальный;
+         * [show] на API v3: [apiV3Domain] — как у виджета, `null` — глобальный;
          * [shareLabel], [shareUrlTransform], тексты опросов и [pollsTransport] — как у виджета.
          */
-        @InternalPersonalizationV3Api
-        @JvmSynthetic
+        @JvmStatic
         fun show(
             context: Context,
             code: String,
@@ -466,10 +637,12 @@ class PersonalizationStories @JvmOverloads constructor(
          * `start_position` ответа), закрыв другой открытый просмотр V2, и отправить `shared_open`
          * с этим слайдом. Ошибка, 404, пусто, таймаут — [onError], ничего
          * не показано. Та же ссылка, пока грузится или её просмотр открыт, — игнорируется.
-         * За шлюзом v3.
+         *
+         * Звать из `onCreate` (холодный старт по App Link) и `onNewIntent` активности со ссылкой
+         * `intent.dataString`: показ дождётся инициализации SDK.
          */
-        @InternalPersonalizationV3Api
-        @JvmSynthetic
+        @JvmStatic
+        @JvmOverloads
         fun handleLink(
             context: Context,
             url: String,
@@ -598,7 +771,9 @@ class PersonalizationStories @JvmOverloads constructor(
         handler.postDelayed(giveUp, LOAD_TIMEOUT_MS)
         pendingOpen = open@{
             handler.removeCallbacks(giveUp)
-            if (stories.isEmpty()) {
+            // На API v3 и лента, где ни у одной кампании нет слайда для показа, — пустая: просмотр бы
+            // открылся и тут же закрылся. Кампания по ссылке показывается и такой: ей нужен `shared_open`.
+            if (stories.isEmpty() || (storiesDomain != null && sharedLink == null && stories.none(StoriesMapping::hasShownV3))) {
                 onError?.invoke(StoriesLoader.ERROR_CODE, "PersonalizationStories.show: block $code is empty")
                 return@open
             }
@@ -618,7 +793,7 @@ class PersonalizationStories @JvmOverloads constructor(
             viewer.startSlide = slide
             OpenStoriesViewers.dismissAll()
             viewer.show()
-            sdk?.let { StoriesApiV3.track(it, shared.domain, shared.link.code, "shared_open", story.id, story.getSlide(slide).id) }
+            StoriesActions.track(sdk, shared.domain, shared.link.code, "shared_open", story.id, story.getSlide(slide).id)
         }
         val previousError = onError
         onError = { code, message ->

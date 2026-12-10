@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.personalization.PreferencesPartition
 import com.personalization.SDK
+import com.personalization.SdkEventSource
+import com.personalization.SdkEvents
 import com.personalization.api.OnApiCallbackListener
 import com.personalization.ui.widgets.MainThread
 import com.personalization.ui.widgets.StoriesApiV3
@@ -78,30 +80,48 @@ internal class PopupsV3Api(
      * Событие: один повтор при сбое сети или 5xx, 4xx не повторяется; 429 — пауза отправки
      * на минуту. Своего дедупа нет — 5-секундный делает сервер.
      */
-    override fun event(id: Int, event: String, channel: String?) {
+    override fun event(id: Int, event: String, channel: String?) = event(id, event, channel) {}
+
+    override fun event(id: Int, event: String, channel: String?, done: () -> Unit) {
         if (System.currentTimeMillis() < eventsPausedUntil) {
             popupsV3Log(sdk, LogLevel.DEBUG, "popups v3: event $event of popup $id dropped: too many requests")
+            MainThread.run(done)
             return
         }
         StoriesApiV3.whenDid(sdk) {
-            val url = eventsUrl(appHost(), id)
-            val body = eventBody(shopId(), did(), sid(), event, channel)
-            for (attempt in 0..1) {
-                val code = try {
-                    StoriesApiV3.post(url, body, sdk.logShopId).code
-                } catch (throwable: Throwable) {
-                    -1
-                }
-                when {
-                    code in 200..299 -> return@whenDid
-                    code == 429 -> {
-                        eventsPausedUntil = System.currentTimeMillis() + EVENTS_PAUSE_MS
-                        return@whenDid
+            try {
+                val url = eventsUrl(appHost(), id)
+                val body = eventBody(shopId(), did(), sid(), event, channel, stream())
+                for (attempt in 0..1) {
+                    val code = try {
+                        StoriesApiV3.post(url, body, sdk.logShopId).code
+                    } catch (throwable: Throwable) {
+                        -1
                     }
-                    code in 400..499 -> return@whenDid
+                    when {
+                        code in 200..299 -> return@whenDid
+                        code == 429 -> {
+                            eventsPausedUntil = System.currentTimeMillis() + EVENTS_PAUSE_MS
+                            return@whenDid
+                        }
+                        code in 400..499 -> return@whenDid
+                    }
+                    if (attempt == 0 && retryDelayMs > 0) Thread.sleep(retryDelayMs)
                 }
-                if (attempt == 0 && retryDelayMs > 0) Thread.sleep(retryDelayMs)
+            } finally { MainThread.run(done) }
+        }
+    }
+
+    override fun wheelSpin(id: Int, elementId: String, testMode: Boolean, callback: (PopupV3WheelReply) -> Unit) {
+        StoriesApiV3.whenDid(sdk) {
+            val result = try {
+                val response = StoriesApiV3.post(StoriesApiV3.base(appHost()) + PATH + "/$id/wheel_spins",
+                    wheelBody(shopId(), did(), sid(), elementId, testMode), sdk.logShopId)
+                PopupV3WheelReply.parse(response.code, response.body)
+            } catch (_: Throwable) {
+                PopupV3WheelReply.Error("error")
             }
+            MainThread.run { callback(result) }
         }
     }
 
@@ -126,6 +146,7 @@ internal class PopupsV3Api(
     private fun shopId(): String = StoriesApiV3.shopId(sdk)
     private fun did(): String = sdk.getDid().orEmpty()
     private fun sid(): String = runCatching { sdk.getSid() }.getOrNull().orEmpty()
+    private fun stream(): String = runCatching { sdk.requestStream }.getOrNull().orEmpty()
 
     companion object {
         private const val PATH = "/api/v3/storefront/popups"
@@ -143,16 +164,28 @@ internal class PopupsV3Api(
         fun oneUrl(host: String, id: Int, shopId: String, did: String, sid: String, testMode: Boolean): String =
             StoriesApiV3.base(host) + PATH + "/" + id + identity(shopId, did, sid) + (if (testMode) "&testmode=true" else "")
 
+        fun wheelBody(shopId: String, did: String, sid: String, elementId: String, testMode: Boolean): JSONObject =
+            JSONObject().put("shop_id", shopId).put("did", did).put("sid", sid).put("element_id", elementId)
+                .apply { if (testMode) put("testmode", true) }
+
         fun eventsUrl(host: String, id: Int): String = StoriesApiV3.base(host) + PATH + "/" + id + "/events"
 
-        /** Тело события: `channel` — только у `subscribe` (канал подписки). */
-        fun eventBody(shopId: String, did: String, sid: String, event: String, channel: String?): JSONObject =
+        /** Предел `stream` на сервере: длиннее — 400. */
+        const val STREAM_MAX_LENGTH = 64
+
+        /**
+         * Тело события: `channel` — только у `subscribe` (канал подписки); `stream` — платформа, то же,
+         * что уходит в `/push` (`android`), для фильтра «Платформа» отчёта (DEV-4970). Пустой или длиннее
+         * 64 символов не шлётся: сервер ответил бы 400.
+         */
+        fun eventBody(shopId: String, did: String, sid: String, event: String, channel: String?, stream: String? = null): JSONObject =
             JSONObject()
                 .put("shop_id", shopId)
                 .put("did", did)
                 .put("sid", sid)
                 .put("event", event)
                 .apply { if (!channel.isNullOrEmpty()) put("channel", channel) }
+                .apply { if (!stream.isNullOrEmpty() && stream.length <= STREAM_MAX_LENGTH) put("stream", stream) }
 
         private fun identity(shopId: String, did: String, sid: String): String =
             "?shop_id=" + query(shopId) + "&did=" + query(did) + "&sid=" + query(sid)
@@ -182,5 +215,22 @@ internal class PopupsV3Preferences(private val preferences: SharedPreferences) :
         fun forShop(context: Context, shopId: String): PopupsV3Preferences = PopupsV3Preferences(
             context.applicationContext.getSharedPreferences(PreferencesPartition.keyFor(shopId) + FILE_SUFFIX, Context.MODE_PRIVATE)
         )
+    }
+}
+
+/**
+ * Транспорт, отдающий каждое событие попапа и слушателям событий SDK ([com.personalization.SdkEventListener]),
+ * как `sendEvent` веб-SDK: `source: popup`, `campaign_id` — id попапа, `params.channel` — только у `subscribe`.
+ */
+internal class PopupsV3Events(private val transport: PopupsV3Transport) : PopupsV3Transport by transport {
+
+    override fun event(id: Int, event: String, channel: String?, done: () -> Unit) {
+        transport.event(id, event, channel, done)
+        SdkEvents.emit(SdkEventSource.POPUP, event, campaignId = id, params = mapOf("channel" to channel))
+    }
+
+    override fun event(id: Int, event: String, channel: String?) {
+        transport.event(id, event, channel)
+        SdkEvents.emit(SdkEventSource.POPUP, event, campaignId = id, params = mapOf("channel" to channel))
     }
 }

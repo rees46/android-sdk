@@ -1,5 +1,9 @@
 package com.personalization.popups
 
+import java.util.Calendar
+import java.util.TimeZone
+import org.json.JSONObject
+
 /** Ответ списка попапов для движка. */
 internal sealed class PopupsV3ListResult {
     class Success(val list: PopupsV3List) : PopupsV3ListResult()
@@ -23,6 +27,15 @@ internal interface PopupsV3Transport {
 
     /** Событие попапа: выстрелил и забыл. */
     fun event(id: Int, event: String, channel: String? = null)
+
+    fun event(id: Int, event: String, channel: String?, done: () -> Unit) {
+        event(id, event, channel)
+        done()
+    }
+
+    fun wheelSpin(id: Int, elementId: String, testMode: Boolean, callback: (PopupV3WheelReply) -> Unit) {
+        callback(PopupV3WheelReply.Error("error"))
+    }
 
     /** Персональный промокод из списка; нет — `null`. */
     fun promoCode(listId: String, callback: (String?) -> Unit)
@@ -79,12 +92,18 @@ internal class PopupsV3MemoryStorage : PopupsV3Storage {
  * (`pv3_<id>_last`, `pv3_<id>_sid`), `once_session` сравнивает сеанс, `once_day/week/month`
  * — 24 ч, 7 и 30 дней, `every_page` — один показ на открытие экрана, пауза
  * `cooldown_minutes` проверяется первой. В тестовом режиме на диск ничего не пишется.
+ *
+ * Лимиты показов (DEV-4957): `pv3_<id>_cnt` — `{total, day, today}`, показы на устройстве всего
+ * и за локальные сутки устройства (`day` — `Г-М-Д` по поясу [zone], как ключ дня web). Счётчик
+ * пишется на каждый показ, и у попапа без лимита: лимит мог появиться позже. Сверх
+ * `user_total` / `user_day` показа нет.
  */
 internal class PopupsV3Frequency(
     private val storage: PopupsV3Storage,
     private val now: () -> Long,
     private val sid: () -> String?,
-    private val testMode: () -> Boolean
+    private val testMode: () -> Boolean,
+    private val zone: () -> TimeZone = TimeZone::getDefault
 ) {
     private val shownOnScreen = HashSet<Int>()
 
@@ -93,12 +112,29 @@ internal class PopupsV3Frequency(
 
     fun lastShow(id: Int): Long? = storage.getLong(lastKey(id))
 
-    /** `null` — показать можно, иначе причина. */
-    fun canShow(popup: PopupV3): String? {
+    /** Показы на устройстве: всего и за текущие локальные сутки. */
+    fun showCount(id: Int): Pair<Int, Int> {
+        val raw = storage.getString(countKey(id)) ?: return 0 to 0
+        val json = runCatching { JSONObject(raw) }.getOrNull() ?: return 0 to 0
+        val total = json.optInt("total", 0).coerceAtLeast(0)
+        val today = if (json.optString("day") == day(now())) json.optInt("today", 0).coerceAtLeast(0) else 0
+        return total to today
+    }
+
+    /**
+     * `null` — показать можно, иначе причина. [anyScreen] — для баннера группы: «уже на этом
+     * экране» не проверяется, отрисовку группы решает сама группа.
+     */
+    fun canShow(popup: PopupV3, anyScreen: Boolean = false): String? {
         val id = popup.id
         val now = now()
         val last = lastShow(id)
-        if (id in shownOnScreen) return "already shown on this screen"
+        if (!anyScreen && id in shownOnScreen) return "already shown on this screen"
+        popup.showLimits?.let { limits ->
+            val (total, today) = showCount(id)
+            limits.userTotal?.let { if (total >= it) return "show limit: $it in total" }
+            limits.userDay?.let { if (today >= it) return "show limit: $it per day" }
+        }
         val cooldown = popup.cooldownMinutes
         if (cooldown > 0 && last != null && now - last < cooldown * MINUTE) return "cooldown ${format(cooldown)} min"
         return when (popup.frequency) {
@@ -120,6 +156,24 @@ internal class PopupsV3Frequency(
         if (testMode()) return
         storage.putLong(lastKey(popup.id), now())
         sid()?.takeIf { it.isNotEmpty() }?.let { storage.putString(sidKey(popup.id), it) }
+        count(popup)
+    }
+
+    /** Показ в счётчики лимитов; в тестовом режиме — нет. Ручной показ не считается, как в web. */
+    fun count(popup: PopupV3) {
+        if (testMode()) return
+        val now = now()
+        val (total, today) = showCount(popup.id)
+        storage.putString(
+            countKey(popup.id),
+            JSONObject().put("total", total + 1).put("day", day(now)).put("today", today + 1).toString()
+        )
+    }
+
+    /** Локальные сутки устройства: `Г-М-Д` без нулей, как `day()` web. */
+    private fun day(time: Long): String {
+        val calendar = Calendar.getInstance(zone()).apply { timeInMillis = time }
+        return "${calendar.get(Calendar.YEAR)}-${calendar.get(Calendar.MONTH) + 1}-${calendar.get(Calendar.DAY_OF_MONTH)}"
     }
 
     private fun format(value: Double): String = if (value % 1.0 == 0.0) value.toLong().toString() else value.toString()
@@ -131,6 +185,7 @@ internal class PopupsV3Frequency(
 
         fun lastKey(id: Int) = "pv3_${id}_last"
         fun sidKey(id: Int) = "pv3_${id}_sid"
+        fun countKey(id: Int) = "pv3_${id}_cnt"
     }
 }
 
@@ -147,10 +202,16 @@ internal class PopupsV3Frequency(
  *   таймер, уход в фон сбрасывает, на переднем плане он стартует заново.
  * - `track_event` — на кастомном событии SDK с таким именем, если текущий экран подходит;
  *   экран не ждёт.
- * - `manual` — только [showManual]: без триггера, экранов и частоты.
+ * - `manual` — только [showManual]: без триггера, экранов, частоты и лимитов показов (не
+ *   проверяет и не записывает их, как `controller.ts` web).
  *
  * Хост выключил автопоказ попапов ([autoPresentation] — `false`): попапы триггеров
  * пропускаются, ручной показ работает — его хост попросил сам.
+ *
+ * Лента живёт `ttl` ответа (60 с, если у попапа общий лимит показов, иначе 300): на переднем
+ * плане по истечении она запрашивается заново, в фоне таймер снят, на возврате истёкшая
+ * лента запрашивается сразу. Встроенные баннеры (`inline`) триггеров не имеют: их берёт группа
+ * ([banners]), частота и лимиты действуют и на них.
  */
 internal class PopupsV3Engine(
     private val transport: PopupsV3Transport,
@@ -163,8 +224,12 @@ internal class PopupsV3Engine(
     private val debug: () -> Boolean,
     private val log: (String) -> Unit,
     /** Показывать ли попапы триггеров (`enableAutoPopupPresentation` SDK); ручной — всегда. */
-    private val autoPresentation: () -> Boolean = { true }
+    private val autoPresentation: () -> Boolean = { true },
+    /** Загрузка картинок для предзагрузки; по умолчанию — «уже загружено». */
+    images: PopupsV3ImageLoader = PopupsV3ImageLoader { _, _, done -> done() }
 ) {
+    private val preload = PopupsV3Preload(images, scheduler)
+
     private class Cache(val sid: String, val test: Boolean, val expires: Long, val popups: List<PopupV3>)
 
     private class BufferedEvent(val name: String, val at: Long)
@@ -191,6 +256,12 @@ internal class PopupsV3Engine(
     private val signatures = HashMap<String, String>()
     private var invalidateTask: (() -> Unit)? = null
     private val promoCodes = HashMap<String, Pair<String, Long>>()
+    private var refreshTask: (() -> Unit)? = null
+
+    private val bannerListeners = LinkedHashSet<() -> Unit>()
+    private val closedBanners = HashSet<Int>()
+    private var closedBannersSid: String? = null
+    private val rotation = HashMap<String, Int>()
 
     val isStarted: Boolean get() = started
 
@@ -222,6 +293,8 @@ internal class PopupsV3Engine(
     fun onBackground() {
         foreground = false
         cancelTimers()
+        refreshTask?.invoke()
+        refreshTask = null
     }
 
     fun onForeground() {
@@ -229,7 +302,11 @@ internal class PopupsV3Engine(
         foreground = true
         if (started) {
             val cached = cache
-            if (cached == null || cached.sid != sid() || cached.test != testMode() || cached.expires <= clock()) load(force = false)
+            if (cached == null || cached.sid != sid() || cached.test != testMode() || cached.expires <= clock()) {
+                load(force = false)
+            } else {
+                scheduleRefresh(cached.expires)
+            }
         }
         if (!listLoaded || currentScreen == null) return
         popups.values.forEach { popup ->
@@ -272,6 +349,8 @@ internal class PopupsV3Engine(
         transport.one(id, testMode()) { popup ->
             if (popup == null) {
                 debugLog("popup $id not found")
+            } else if (popup.isInline) {
+                debugLog("popup $id skipped: an inline banner is shown by its banner group")
             } else {
                 show(popup, manual = true)
             }
@@ -311,11 +390,13 @@ internal class PopupsV3Engine(
                     list.skipped.forEach { (id, reason) -> debugLog("popup $id skipped: $reason") }
                     list.excluded.forEach { (id, reason) -> debugLog("popup $id excluded by the server: $reason") }
                     cache = Cache(currentSid, test, clock() + list.ttlSeconds * 1000, list.popups)
+                    scheduleRefresh(clock() + list.ttlSeconds * 1000)
                     setList(list.popups)
                 }
                 is PopupsV3ListResult.ClientError -> {
                     debugLog("list request failed: ${result.code}")
                     cache = Cache(currentSid, test, clock() + PopupsV3List.DEFAULT_TTL * 1000, emptyList())
+                    scheduleRefresh(clock() + PopupsV3List.DEFAULT_TTL * 1000)
                     setList(emptyList())
                 }
                 is PopupsV3ListResult.Failure -> debugLog("list request failed: ${result.reason}")
@@ -323,6 +404,20 @@ internal class PopupsV3Engine(
             if (reloadAfterLoad) {
                 reloadAfterLoad = false
                 load(force = true)
+            }
+        }
+    }
+
+    /** Лента истечёт в [expires]: на переднем плане тогда она запрашивается заново. */
+    private fun scheduleRefresh(expires: Long) {
+        refreshTask?.invoke()
+        refreshTask = null
+        if (!foreground) return
+        refreshTask = scheduler.schedule((expires - clock()).coerceAtLeast(0L)) {
+            refreshTask = null
+            if (started && foreground) {
+                debugLog("list expired (ttl)")
+                load(force = false)
             }
         }
     }
@@ -362,6 +457,11 @@ internal class PopupsV3Engine(
             }
         }
         replayBuffer()
+        // Картинки попапов, которые могут показаться, — заранее, в фоне.
+        next.values.forEach { popup ->
+            if (frequency.canShow(popup, anyScreen = true) == null) preload.prefetch(popup.design.imageUrls)
+        }
+        bannerListeners.toList().forEach { it() }
     }
 
     private fun replayBuffer() {
@@ -398,6 +498,7 @@ internal class PopupsV3Engine(
 
     private fun show(popup: PopupV3, manual: Boolean) {
         val id = popup.id
+        if (popup.isInline) return
         if (id in showing || id in open) return
         if (!manual) {
             frequency.canShow(popup)?.let { reason ->
@@ -413,29 +514,69 @@ internal class PopupsV3Engine(
             debugLog("popup $id skipped: empty design")
             return
         }
+        if (popup.design.countdownEnded(clock())) {
+            debugLog("popup $id skipped: its countdown is over")
+            return
+        }
         presenter.canOpen(popup)?.let { reason ->
             debugLog("popup $id postponed: $reason")
             if (!manual) enqueue(id)
             return
         }
         showing += id
+        prepare(popup) { variables ->
+            if (variables == null) {
+                showing -= id
+                debugLog("popup $id skipped: no promo code")
+            } else {
+                present(popup, manual, variables)
+            }
+        }
+    }
+
+    /**
+     * До показа — параллельно промокод (если нужен) и картинки дизайна (не дольше 3 с).
+     * [callback] — переменные показа; `null` — промокода нет, попап не показывается.
+     */
+    private fun prepare(popup: PopupV3, callback: (Map<String, String>?) -> Unit) {
+        var variables: Map<String, String>? = null
+        var imagesReady = false
+        var finished = false
+        val proceed = {
+            if (!finished && imagesReady && variables != null) {
+                finished = true
+                callback(variables)
+            }
+        }
         val promoCodeListId = popup.promoCodeListId.takeIf { popup.needsPromoCode }
+        if (promoCodeListId == null) variables = emptyMap()
+        preload.await(popup.design.imageUrls) {
+            imagesReady = true
+            proceed()
+        }
         if (promoCodeListId != null) {
             promoCode(promoCodeListId) { code ->
                 if (code == null) {
-                    showing -= id
-                    debugLog("popup $id skipped: no promo code")
+                    if (!finished) {
+                        finished = true
+                        callback(null)
+                    }
                 } else {
-                    present(popup, manual, mapOf("promo_code" to code))
+                    variables = mapOf("promo_code" to code)
+                    proceed()
                 }
             }
-        } else {
-            present(popup, manual, emptyMap())
         }
     }
 
     private fun present(popup: PopupV3, manual: Boolean, variables: Map<String, String>) {
         val id = popup.id
+        // Пока ждали промокод и картинки, мог кончиться отсчёт.
+        if (popup.design.countdownEnded(clock())) {
+            showing -= id
+            debugLog("popup $id skipped: its countdown is over")
+            return
+        }
         // Пока ждали промокод, могла открыться другая модалка.
         presenter.canOpen(popup)?.let { reason ->
             showing -= id
@@ -447,6 +588,7 @@ internal class PopupsV3Engine(
             override fun onShown() {
                 showing -= id
                 open += id
+                // Ручной показ, как в web, не проверяет и не считает ни частоту, ни лимиты.
                 if (!manual) frequency.record(popup)
                 transport.event(id, EVENT_SHOW)
                 debugLog("popup $id shown")
@@ -497,6 +639,93 @@ internal class PopupsV3Engine(
             val code = raw?.replace(Regex("[<>\"'&]"), "")?.trim()?.takeIf { it.isNotEmpty() }
             if (code != null) promoCodes[listId] = code to clock() + PROMO_CACHE_MS
             callback(code)
+        }
+    }
+
+    /** Лента обновилась — группы баннеров перестраиваются. */
+    fun addBannerListener(listener: () -> Unit) {
+        bannerListeners += listener
+    }
+
+    fun removeBannerListener(listener: () -> Unit) {
+        bannerListeners -= listener
+    }
+
+    /** Лента уже пришла: группе есть из чего собираться. */
+    val isListLoaded: Boolean get() = listLoaded
+
+    /**
+     * Баннеры группы [code] из ленты: встроенные попапы с таким `banner_group.code`, прошедшие
+     * частоту и лимиты на устройстве (без «уже на этом экране»), не закрытые в этом сеансе и
+     * с непустым дизайном. [keep] — баннеры текущей отрисовки: остаются, даже если их показ
+     * исчерпал частоту, — пока они в ленте.
+     */
+    fun bannerCandidates(code: String, keep: Set<Int> = emptySet()): List<PopupV3> {
+        val current = sid()
+        if (closedBannersSid != current) {
+            closedBannersSid = current
+            closedBanners.clear()
+        }
+        return popups.values.filter { popup ->
+            popup.isInline && popup.bannerGroup?.code == code && popup.id !in closedBanners && !popup.design.isEmpty &&
+                !popup.design.countdownEnded(clock()) &&
+                (popup.id in keep || frequency.canShow(popup, anyScreen = true).also { reason ->
+                    if (reason != null) debugLog("banner ${popup.id} of group $code skipped: $reason")
+                } == null)
+        }
+    }
+
+    /**
+     * Баннеры отрисовки группы [code]: `carousel` — все по убыванию `priority` (равные — в порядке
+     * ленты); `priority` — один с наибольшим, при равных — следующий по кругу на каждую новую
+     * отрисовку. [keep] — баннеры текущей отрисовки при обновлении ленты: в `priority` показанный
+     * баннер остаётся, если он ещё среди лучших, — круг не сдвигается.
+     */
+    fun banners(code: String, keep: Set<Int> = emptySet()): List<PopupV3> {
+        val candidates = bannerCandidates(code, keep)
+        if (candidates.isEmpty()) return emptyList()
+        val sorted = candidates.withIndex().sortedWith(compareBy({ -it.value.priority }, { it.index })).map { it.value }
+        val group = sorted.first().bannerGroup ?: return emptyList()
+        if (group.rotation == PopupV3.BannerGroup.Rotation.CAROUSEL) return sorted
+        val top = sorted.first().priority
+        val best = sorted.filter { it.priority == top }
+        best.firstOrNull { it.id in keep }?.let { return listOf(it) }
+        val index = rotation[code] ?: 0
+        rotation[code] = index + 1
+        return listOf(best[index % best.size])
+    }
+
+    /** Баннер группы стал видимым: частота, счётчики лимитов и `show`. */
+    fun bannerShown(popup: PopupV3) {
+        frequency.record(popup)
+        transport.event(popup.id, EVENT_SHOW)
+        debugLog("banner ${popup.id} shown")
+    }
+
+    /** Баннер закрыли крестиком: до конца сеанса он в группы не возвращается. */
+    fun bannerClosed(popup: PopupV3) {
+        closedBanners += popup.id
+    }
+
+    /**
+     * Перед появлением группы: промокоды и картинки баннеров (не дольше 3 с). Баннер без
+     * нужного промокода выпадает. [callback] — баннеры с переменными показа, в том же порядке.
+     */
+    fun prepareBanners(banners: List<PopupV3>, callback: (List<Pair<PopupV3, Map<String, String>>>) -> Unit) {
+        if (banners.isEmpty()) {
+            callback(emptyList())
+            return
+        }
+        val results = arrayOfNulls<Map<String, String>>(banners.size)
+        var left = banners.size
+        banners.forEachIndexed { index, popup ->
+            prepare(popup) { variables ->
+                results[index] = variables
+                left--
+                if (left == 0) {
+                    callback(banners.indices.mapNotNull { i -> results[i]?.let { banners[i] to it } })
+                }
+            }
         }
     }
 

@@ -223,6 +223,9 @@ internal object StoriesMapping {
     fun isShownV3(slide: Slide): Boolean =
         slide.type == TYPE_IMAGE || slide.type == TYPE_VIDEO || slide.getElements().any { it is ProductElement }
 
+    /** API v3: у кампании есть хотя бы один слайд для показа ([isShownV3]). */
+    fun hasShownV3(story: Story): Boolean = (0 until story.slidesCount).any { isShownV3(story.getSlide(it)) }
+
     /** API v3 (R2): цвет слайда — его `background_color` ([StoriesColor]); нет его или это не цвет — `null`. */
     fun ownColor(slide: Slide): Int? = StoriesColor.parse(slide.ownBackgroundColor)
 
@@ -503,7 +506,7 @@ internal class StoriesSeenStore internal constructor(private val preferences: Sh
  */
 internal object StoriesLoader {
 
-    fun load(sdk: SDK, code: String, domain: String?, onLoaded: (List<Story>) -> Unit, onFailed: (Int, String?) -> Unit) {
+    fun load(sdk: SDK, code: String, domain: String?, onLoaded: (StoriesFeed) -> Unit, onFailed: (Int, String?) -> Unit) {
         if (domain != null) {
             StoriesApiV3.feed(sdk, domain, code, onLoaded, onFailed)
             return
@@ -516,7 +519,7 @@ internal object StoriesLoader {
                     MainThread.run { onFailed(ERROR_CODE, "stories/$code: ${throwable.message}") }
                     return
                 }
-                MainThread.run { onLoaded(stories) }
+                MainThread.run { onLoaded(StoriesFeed(stories)) }
             }
 
             override fun onError(code: Int, msg: String?) {
@@ -531,13 +534,14 @@ internal object StoriesLoader {
     }
 
     /**
-     * Сторис без слайдов выбрасываются (C16): их нечего показывать. Повтор id тоже — сервер
+     * Сторис без слайдов выбрасываются (C16): их нечего показывать. Кроме кампании-ссылки (API v3, DEV-4942):
+     * она остаётся, если у неё есть ссылка для Android ([Story.link]), иначе её тоже нет. Повтор id тоже — сервер
      * иногда отдаёт одну сторис дважды; остаётся первая, иначе просмотренность склеивается.
      */
     fun parse(response: JSONObject?): List<Story> {
         val array = response?.optJSONArray("stories") ?: return emptyList()
         return List(array.length()) { Story(array.getJSONObject(it)) }
-            .filter { it.slidesCount > 0 }
+            .filter { if (it.isLink) it.link.isNotEmpty() else it.slidesCount > 0 }
             .distinctBy { it.id }
     }
 

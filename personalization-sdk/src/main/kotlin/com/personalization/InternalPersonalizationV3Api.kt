@@ -1,29 +1,19 @@
 package com.personalization
 
 /**
- * Маркер v3, который не является публичным API SDK: попапы нового конструктора
- * ([com.personalization.popups.PopupsV3], `sdk.popups`) и сторис на API v3 — `apiV3Domain`,
- * открытие кампании по ссылке «Поделиться», сама кнопка и её ссылка, опросы на слайдах.
+ * Бывший маркер v3 (попапы нового конструктора `sdk.popups`, сторис на API v3 — `apiV3Domain`,
+ * [com.personalization.ui.widgets.PersonalizationStories.handleLink], «Поделиться», опросы).
+ * Теперь всё это публичный API и ничем не помечено: маркер ничего не требует.
  *
- * Код v3 работает в наших демо, но хост не подхватит его случайно: кто знает, что делает,
- * подключает v3 явно — одной строкой на модуль, как демо-приложение:
- *
- * ```groovy
- * kotlinOptions {
- *     freeCompilerArgs += ['-opt-in=com.personalization.InternalPersonalizationV3Api']
- * }
- * ```
- *
- * Маркер снимается, только когда v3 станет публичным API.
- *
- * Java opt-in не проверяет, поэтому входы в v3 (`SDK.popups`, члены сторис для v3) помечены
- * `@JvmSynthetic` и из Java не видны.
+ * Класс оставлен, чтобы собирались приложения, которые подключали v3 явно —
+ * `@OptIn(InternalPersonalizationV3Api::class)` или
+ * `freeCompilerArgs += ['-opt-in=com.personalization.InternalPersonalizationV3Api']`.
+ * И то и другое можно убрать.
  */
+@Deprecated("v3 is public API now: drop @OptIn(InternalPersonalizationV3Api::class) and -opt-in=com.personalization.InternalPersonalizationV3Api.")
 @RequiresOptIn(
-    level = RequiresOptIn.Level.ERROR,
-    message = "v3 (попапы нового конструктора, сторис на API v3) пока не публичный API. Подключите его явно: " +
-        "@OptIn(InternalPersonalizationV3Api::class) или " +
-        "-opt-in=com.personalization.InternalPersonalizationV3Api.",
+    level = RequiresOptIn.Level.WARNING,
+    message = "v3 is public API now: the marker requires nothing.",
 )
 @Retention(AnnotationRetention.BINARY)
 @Target(
