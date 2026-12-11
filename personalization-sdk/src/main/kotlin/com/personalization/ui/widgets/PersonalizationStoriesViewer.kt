@@ -719,12 +719,12 @@ class PersonalizationStoriesViewer(
         override fun onButton(button: com.personalization.stories.models.elements.ButtonElement, product: com.personalization.Product?) {
             if (button.isGame && v3 && openGame(button)) return
             val link = button.link
-            val opensProduct = link.isEmpty() && product != null && !v3
-            track("click", clickParams(if (opensProduct) StoriesMapping.productLink(product!!) else link, product?.takeIf { opensProduct }))
+            // Кнопка без ссылки открывает товар слайда (C11); на API v3 — ничего, как в веб-SDK.
+            val opened = product?.takeIf { link.isEmpty() && !v3 }
+            track("click", clickParams(opened?.let(StoriesMapping::productLink) ?: link, opened))
             when {
                 link.isNotEmpty() -> openLink(link)
-                // Кнопка без ссылки открывает товар слайда (C11); на API v3 — ничего, как в веб-SDK.
-                product != null && !v3 -> openProduct(product)
+                opened != null -> openProduct(opened)
             }
         }
 
