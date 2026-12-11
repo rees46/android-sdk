@@ -16,14 +16,15 @@ import com.personalization.core.internal.stringOrNull
 import org.json.JSONObject
 
 /**
- * Reading the search agent's answers (`api/v3/storefront/search/agent`) into the `Agent*` models,
- * from the `payload` of `{"status": "success", "payload": {…}}`; an answer without it is null (`decoding`).
- * tolerantly: a session or a product without its id is left out, a message without one is kept with a null
- * id, a product without a reason has an empty one, and a role the SDK does not know reads as it is.
+ * Reading the search agent's answers (`api/v3/storefront/search/agent`) into the `Agent*` models. The fields
+ * are read from the `payload` of `{"status": "success", "payload": {…}}`; an answer without a `payload`, or
+ * with a `status` other than `success`, is null (`decoding`). Inside the payload the reading is tolerant: a
+ * session or a product without its id is left out, a message without one is kept with a null id, a product
+ * without a reason has an empty one, and a role the SDK does not know reads as it is.
  */
 internal object AgentJson {
 
-    /** The sessions and the chosen one; an answer that is not an object or has no payload is null (`decoding`). */
+    /** The sessions and the chosen one of the `payload`; an answer without a successful payload is null (`decoding`). */
     fun dialog(body: Any?): AgentDialogResponse? {
         val payload = payload(body) ?: return null
         return AgentDialogResponse(
@@ -32,7 +33,10 @@ internal object AgentJson {
         )
     }
 
-    /** The session and the agent's answer; null (`decoding`) without either object, or a session without its id. */
+    /**
+     * The session and the agent's answer of the `payload`; null (`decoding`) without a successful payload, without
+     * either object in it, or with a session without its id.
+     */
     fun answer(body: Any?): AgentResponse? {
         val payload = payload(body) ?: return null
         val session = payload.objectOrNull("session")?.let(::session) ?: return null
@@ -40,7 +44,15 @@ internal object AgentJson {
         return AgentResponse(session = session, message = message)
     }
 
-    private fun payload(body: Any?): JSONObject? = (body as? JSONObject)?.objectOrNull("payload")
+    /**
+     * The `payload` of a successful answer; null for an answer that is not an object, has no `payload`, or whose
+     * `status` is not `success` — a `fail` that came with HTTP 200 is not read as a success.
+     */
+    private fun payload(body: Any?): JSONObject? {
+        val json = body as? JSONObject ?: return null
+        if (json.stringOrNull("status") != "success") return null
+        return json.objectOrNull("payload")
+    }
 
     private fun session(json: JSONObject): AgentSession? {
         val id = json.longOrNull("id") ?: return null

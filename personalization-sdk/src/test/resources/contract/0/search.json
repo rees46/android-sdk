@@ -313,6 +313,18 @@
       "expect": {"error": {"type": "decoding"}}
     },
     {
+      "name": "status fail with a payload is not a success",
+      "call": {"namespace": "search", "method": "agent", "args": {"message": "привет"}},
+      "response": {"status": 200, "body": {"status": "fail", "message": "agent is unavailable", "payload": {"session": {"id": 13}, "message": {"id": 1, "role": "assistant", "content": "Привет"}}}},
+      "expect": {"error": {"type": "decoding"}}
+    },
+    {
+      "name": "an empty 2xx body is decoding",
+      "call": {"namespace": "search", "method": "agentDialog", "args": {}},
+      "response": {"status": 200, "body": null},
+      "expect": {"error": {"type": "decoding"}}
+    },
+    {
       "name": "agent: 400 — нет did",
       "call": {"namespace": "search", "method": "agent", "args": {"message": "привет"}},
       "response": {"status": 400, "body": {"status": "fail", "message": "did is required"}},
