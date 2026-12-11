@@ -22,8 +22,8 @@ internal data class PopupV3Texts(
     val sendFailed: String = "Could not send. Try again",
     val previous: String = "Previous",
     val next: String = "Next",
-    /** Подпись точки карусели: `%d` — номер слайда. */
-    val slide: String = "Slide %d",
+    /** Подпись точки карусели по номеру слайда (с 1). */
+    val slide: (number: Int) -> String = { number -> "Slide $number" },
     val spin: String = "Spin",
     val wheelError: String = "Could not spin. Try again later",
     val wheelNoPrizes: String = "Prizes have run out",

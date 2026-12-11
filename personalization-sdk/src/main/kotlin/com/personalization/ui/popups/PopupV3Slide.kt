@@ -77,7 +77,7 @@ internal class PopupV3SlideView(
             }
             slides.indices.forEach { i ->
                 val dot = View(context).apply {
-                    contentDescription = ctx.texts.slide.replace("%d", (i + 1).toString())
+                    contentDescription = ctx.texts.slide(i + 1)
                     isClickable = true
                     setOnClickListener { manual(i) }
                 }

@@ -98,6 +98,15 @@ class PopupV3CarouselTest {
 
     private fun idle(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
 
+    @Test
+    fun `each dot is read as its slide by number`() {
+        val texts = PopupV3Texts(slide = { number -> "Слайд №$number" })
+        val content = PopupV3Renderer.content(design(three).design, PopupV3RenderContext(activity, texts, emptyMap(), PopupV3State(), actions, null, 390, 800))
+        fun all(view: View): List<View> = listOf(view) + if (view is ViewGroup) (0 until view.childCount).flatMap { all(view.getChildAt(it)) } else emptyList()
+        assertEquals(listOf("Слайд №1", "Слайд №2", "Слайд №3"), all(content).mapNotNull { it.contentDescription?.toString() }.filter { it.startsWith("Слайд") })
+        assertEquals("Slide 10", popupTexts(activity).slide(10))
+    }
+
     // --- Разбор ---
 
     @Test
