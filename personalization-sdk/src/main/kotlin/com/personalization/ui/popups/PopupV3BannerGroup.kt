@@ -149,14 +149,30 @@ class PersonalizationBannerGroupView @JvmOverloads constructor(
 
     private val bannerListener: () -> Unit = { render(fresh = false) }
     private val advance = Runnable { if (pages.size > 1) goTo((current + 1) % pages.size, user = false) }
+
+    /**
+     * Баннер на экране, но ещё не виден (группа ниже края, окно не отрисовано): проверка раз в
+     * [VISIBILITY_POLL_MS], не больше [VISIBILITY_POLL_ATTEMPTS] раз на показ страницы. Дальше `show` ловят
+     * слушатели прокрутки и раскладки окна.
+     */
+    private var visibilityPolls = 0
     private val visibilityPoll = object : Runnable {
         override fun run() {
             checkVisibility()
-            if (isAttachedToWindow && pages.isNotEmpty() && pages.getOrNull(current)?.popup?.id !in shown) {
+            if (isAttachedToWindow && pages.isNotEmpty() && pages.getOrNull(current)?.popup?.id !in shown &&
+                ++visibilityPolls < VISIBILITY_POLL_ATTEMPTS
+            ) {
                 handler.postDelayed(this, VISIBILITY_POLL_MS)
             }
         }
     }
+
+    private fun pollVisibility() {
+        handler.removeCallbacks(visibilityPoll)
+        visibilityPolls = 0
+        handler.post(visibilityPoll)
+    }
+
     private val scrollWatcher = ViewTreeObserver.OnScrollChangedListener { checkVisibility() }
     private val layoutWatcher = ViewTreeObserver.OnGlobalLayoutListener { checkVisibility() }
 
@@ -309,7 +325,7 @@ class PersonalizationBannerGroupView @JvmOverloads constructor(
         restartAutoplay()
         requestLayout()
         handler.removeCallbacks(visibilityPoll)
-        if (pages.isNotEmpty()) handler.post(visibilityPoll)
+        if (pages.isNotEmpty()) pollVisibility()
         onChange?.invoke(bannerIds)
     }
 
@@ -332,8 +348,7 @@ class PersonalizationBannerGroupView @JvmOverloads constructor(
         }
         restartAutoplay()
         checkVisibility()
-        handler.removeCallbacks(visibilityPoll)
-        handler.post(visibilityPoll)
+        pollVisibility()
     }
 
     private fun applyTranslation() {
@@ -480,6 +495,7 @@ class PersonalizationBannerGroupView @JvmOverloads constructor(
 
     private companion object {
         const val VISIBILITY_POLL_MS = 500L
+        const val VISIBILITY_POLL_ATTEMPTS = 20
         const val PAGE_MS = 250L
         const val DOT_DP = 6.0
         const val DOT_GAP_DP = 6.0

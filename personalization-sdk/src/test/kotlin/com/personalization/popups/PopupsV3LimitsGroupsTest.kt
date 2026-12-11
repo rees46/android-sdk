@@ -570,6 +570,32 @@ class PopupsV3LimitsGroupsTest {
     }
 
     @Test
+    fun `a banner out of sight is looked for a limited number of times, then the layout of the window finds it`() {
+        val g = GroupEnv(listOf(inline(1)))
+        g.env.engine.start()
+        g.show()
+        assertEquals(listOf(1), g.shows)
+        // Moved out of sight by a translation: no scroll or layout of the window tells the group it is back.
+        g.group.translationY = 10_000f
+        g.group.reload()
+        g.idleFor(1_000)
+        assertEquals(listOf(1), g.shows)
+        g.group.translationY = 0f
+        g.idleFor(500)
+        assertEquals("the check every 500 ms finds the banner", listOf(1, 1), g.shows)
+
+        g.group.translationY = 10_000f
+        g.group.reload()
+        // 20 checks, 500 ms apart.
+        g.idleFor(20 * 500L + 1_000)
+        g.group.translationY = 0f
+        g.idleFor(2_000)
+        assertEquals("the checks have stopped", listOf(1, 1), g.shows)
+        g.group.viewTreeObserver.dispatchOnGlobalLayout()
+        assertEquals(listOf(1, 1, 1), g.shows)
+    }
+
+    @Test
     fun `a carousel changes banners by its interval and sends show for each`() {
         val g = GroupEnv(listOf(inline(1, priority = 1, rotation = "carousel", interval = 3), inline(2, priority = 9, rotation = "carousel", interval = 3)))
         g.env.engine.start()
