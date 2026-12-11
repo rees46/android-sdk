@@ -480,11 +480,11 @@ class GamesTest {
         override fun promoCode(listId: String, callback: (String?) -> Unit) = Unit
     }
 
-    private fun popupButton(style: String): View {
+    private fun popupButton(style: String, actions: PopupV3ActionHandler = handler): View {
         val json = JSONObject("""{"id":31,"layout":"modal","trigger_type":"manual","design":{"rows":[{"id":"r","columns":[100]}],
             "elements":[{"id":"b","type":"button","rowId":"r","partIndex":0,"style":$style}]}}""")
         val popup = (PopupV3.parse(json) as PopupV3.Parsed.Ok).popup
-        val ctx = PopupV3RenderContext(activity, PopupV3Texts(), emptyMap(), PopupV3State(), handler, null, 390, 800)
+        val ctx = PopupV3RenderContext(activity, PopupV3Texts(), emptyMap(), PopupV3State(), actions, null, 390, 800)
         return PopupV3Renderer.content(popup.design, ctx).findViewWithTag<View>("b").let { box -> box.pressable()!! }
     }
 
@@ -499,8 +499,22 @@ class GamesTest {
             texts = { PopupV3Texts() }, context = { activity as Context },
             onClose = { transport.event(31, "close"); closedPopup++ }
         ).apply {
-            games = { _, code, _, popupId, host -> opened += "$code $popupId $host"; gameResult }
+            games = { _, code, _, popupId, host, shown ->
+                opened += "$code $popupId $host"
+                if (gameResult) shown(true)
+                gameResult
+            }
         }
+    }
+
+    /** The popup's actions that open the game with [PersonalizationGames] itself, its presenter that of the test. */
+    private val gamesHandler by lazy {
+        PopupV3ActionHandler(
+            sdk = sdk, popupId = 31, transport = transport, appHost = { "app.popups.test" },
+            linkHandler = { { url: String -> links += url; true } }, productHandler = { null },
+            texts = { PopupV3Texts() }, context = { activity as Context },
+            onClose = { transport.event(31, "close"); closedPopup++ }
+        )
     }
 
     private fun View.pressable(): View? = when {
@@ -516,6 +530,36 @@ class GamesTest {
         assertEquals(listOf(31 to "click", 31 to "close"), events)
         assertEquals(1, closedPopup)
         assertTrue(links.isEmpty())
+    }
+
+    @Test
+    fun `the popup closes once its game is on the screen, not when the game is asked for`() {
+        val pending = mutableListOf<() -> Unit>()
+        PersonalizationGames.whenDid = { _, task -> pending += task }
+        popupButton("""{"buttonText":"Играть","buttonAction":"game","gameCode":"wheel","linkHref":"https://shop.ru/fallback"}""", gamesHandler).performClick()
+        assertEquals("the popup waits for the game", 0, closedPopup)
+        assertEquals(listOf(31 to "click"), events)
+        pending.single().invoke()
+        idle()
+        assertEquals("popup", hash(sessions.single().url)["source"])
+        assertEquals(1, closedPopup)
+        assertEquals(listOf(31 to "click", 31 to "close"), events)
+        assertTrue(links.isEmpty())
+    }
+
+    @Test
+    fun `a popup game that cannot be shown falls back to its link and the popup stays`() {
+        val pending = mutableListOf<() -> Unit>()
+        PersonalizationGames.whenDid = { _, task -> pending += task }
+        PersonalizationGames.presenter = { _, _, _ -> throw IllegalStateException("no window for the game") }
+        popupButton("""{"buttonText":"Играть","buttonAction":"game","gameCode":"wheel","linkHref":"https://shop.ru/fallback"}""", gamesHandler).performClick()
+        assertTrue(links.isEmpty())
+        pending.single().invoke()
+        idle()
+        assertEquals(listOf("https://shop.ru/fallback?recommended_by=popup&recommended_code=31"), links)
+        assertEquals(0, closedPopup)
+        assertEquals(listOf(31 to "click"), events)
+        assertFalse(Games.isOpen)
     }
 
     @Test

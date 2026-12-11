@@ -125,7 +125,11 @@ object PersonalizationGames {
         }
     }
 
-    /** Открытие с источником: кнопки сторис и попапов. [sourceHost] — хост ЛК ленты, откуда открыта игра. */
+    /**
+     * Открытие с источником: кнопки сторис и попапов. [sourceHost] — хост ЛК ленты, откуда открыта игра.
+     * [onShown] — на главном потоке, когда дошло до показа: `true` — игра на экране, `false` — показать её не вышло
+     * (нет активности, окно не открылось). Отменённое или заменённое до показа открытие его не зовёт.
+     */
     internal fun open(
         context: Context,
         code: String,
@@ -134,7 +138,8 @@ object PersonalizationGames {
         source: PersonalizationGameSource,
         sourceId: String?,
         sourceHost: String?,
-        onClose: (() -> Unit)?
+        onClose: (() -> Unit)?,
+        onShown: ((Boolean) -> Unit)? = null
     ): Boolean {
         val game = code.trim()
         if (game.isEmpty()) return false
@@ -147,7 +152,7 @@ object PersonalizationGames {
         MainThread.run { replaced?.finish() }
         // Callback отменённого запроса мог уже заменить или закрыть новый запрос.
         if (!isPending(request)) return true
-        val start = { instance: SDK -> prepare(context, instance, game, source, sourceId, sourceHost, request) }
+        val start = { instance: SDK -> prepare(context, instance, game, source, sourceId, sourceHost, request, onShown) }
         if (sdk != null) {
             start(sdk)
             return true
@@ -201,7 +206,8 @@ object PersonalizationGames {
         source: PersonalizationGameSource,
         sourceId: String?,
         sourceHost: String?,
-        request: OpenRequest
+        request: OpenRequest,
+        onShown: ((Boolean) -> Unit)?
     ) {
         if (!isPending(request)) return
         whenDid(sdk) {
@@ -220,7 +226,20 @@ object PersonalizationGames {
                     }
                 }
                 session.onFinished = { if (current === session) current = null }
-                presenter(context, sdk, session)
+                // The container closes the session when it cannot show the game.
+                val shown = try {
+                    presenter(context, sdk, session)
+                    !session.isClosed
+                } catch (throwable: Throwable) {
+                    SdkLogs.log(LogLevel.ERROR, LogCodes.UI, "games: the game could not be opened", sdk.logShopId, throwable = throwable)
+                    session.close()
+                    false
+                }
+                try {
+                    onShown?.invoke(shown)
+                } catch (throwable: Throwable) {
+                    SdkLogs.log(LogLevel.ERROR, LogCodes.CALLBACK_FAILED, "games: onShown threw", throwable = throwable)
+                }
             }
         }
     }
