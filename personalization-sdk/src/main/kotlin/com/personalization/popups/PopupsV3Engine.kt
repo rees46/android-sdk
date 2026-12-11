@@ -374,6 +374,7 @@ internal class PopupsV3Engine(
         if (!force) {
             cache?.takeIf { it.sid == currentSid && it.test == test && it.expires > clock() }?.let {
                 setList(it.popups)
+                scheduleRefresh(it.expires)
                 return
             }
         }
@@ -399,7 +400,11 @@ internal class PopupsV3Engine(
                     scheduleRefresh(clock() + PopupsV3List.DEFAULT_TTL * 1000)
                     setList(emptyList())
                 }
-                is PopupsV3ListResult.Failure -> debugLog("list request failed: ${result.reason}")
+                is PopupsV3ListResult.Failure -> {
+                    // No answer (network, 5xx): the list is asked again after a while, in the foreground.
+                    debugLog("list request failed: ${result.reason}, retry in ${LIST_RETRY_MS / 1000} s")
+                    scheduleRefresh(clock() + LIST_RETRY_MS)
+                }
             }
             if (reloadAfterLoad) {
                 reloadAfterLoad = false
@@ -408,7 +413,7 @@ internal class PopupsV3Engine(
         }
     }
 
-    /** Лента истечёт в [expires]: на переднем плане тогда она запрашивается заново. */
+    /** Лента истечёт в [expires] (или пора повторить неудачный запрос): на переднем плане тогда она запрашивается заново. */
     private fun scheduleRefresh(expires: Long) {
         refreshTask?.invoke()
         refreshTask = null
@@ -736,6 +741,9 @@ internal class PopupsV3Engine(
     companion object {
         const val EVENT_SHOW = "show"
         const val INVALIDATE_DELAY_MS = 2_000L
+
+        /** Через сколько повторить запрос ленты, оставшийся без ответа. */
+        const val LIST_RETRY_MS = 30_000L
         const val PROMO_TIMEOUT_MS = 10_000L
         const val PROMO_CACHE_MS = 2 * 60 * 60 * 1000L
         const val BUFFER_LIMIT = 20

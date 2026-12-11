@@ -93,9 +93,12 @@ class PopupsV3LimitsGroupsTest {
 
     private class Transport(var popups: List<JSONObject>, var ttl: Int = 300) : PopupsV3Transport {
         var listCalls = 0
+        /** The list request gets no answer (network, 5xx). */
+        var fail = false
         val events = ArrayList<Pair<Int, String>>()
         override fun list(testMode: Boolean, debug: Boolean, callback: (PopupsV3ListResult) -> Unit) {
             listCalls++
+            if (fail) return callback(PopupsV3ListResult.Failure("IOException"))
             val body = JSONObject().put("status", "success").put("payload", JSONObject().put("ttl", ttl).put("popups", JSONArray(popups)))
             callback(PopupsV3ListResult.Success(PopupsV3List.parse(body.toString())))
         }
@@ -311,6 +314,37 @@ class PopupsV3LimitsGroupsTest {
         env.engine.onBackground()
         env.scheduler.advanceTo(2_000_000)
         assertEquals(4, env.transport.listCalls)
+        env.engine.onForeground()
+        assertEquals(5, env.transport.listCalls)
+    }
+
+    @Test
+    fun `a list request without an answer is made again after a while in the foreground, not in the background`() {
+        val retry = PopupsV3Engine.LIST_RETRY_MS
+        val env = Env(listOf(modal(1)))
+        env.transport.fail = true
+        env.engine.start()
+        assertEquals(1, env.transport.listCalls)
+        env.scheduler.advanceTo(retry - 1)
+        assertEquals(1, env.transport.listCalls)
+        env.scheduler.advanceTo(retry)
+        assertEquals(2, env.transport.listCalls)
+        assertTrue(env.engine.loaded.isEmpty())
+
+        env.transport.fail = false
+        env.scheduler.advanceTo(2 * retry)
+        assertEquals(3, env.transport.listCalls)
+        assertEquals(listOf(1), env.engine.loaded.map { it.id })
+        // An answered list waits for its ttl again.
+        env.scheduler.advanceTo(2 * retry + 299_000)
+        assertEquals(3, env.transport.listCalls)
+
+        env.transport.fail = true
+        env.scheduler.advanceTo(2 * retry + 300_000)
+        assertEquals(4, env.transport.listCalls)
+        env.engine.onBackground()
+        env.scheduler.advanceTo(2 * retry + 300_000 + 10 * retry)
+        assertEquals("no retry in the background", 4, env.transport.listCalls)
         env.engine.onForeground()
         assertEquals(5, env.transport.listCalls)
     }
