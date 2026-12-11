@@ -569,7 +569,11 @@ object Rees46 {
     /** [listener] hears nothing more, of any source it was added for. */
     fun removeEventListener(listener: SdkEventListener) = SdkEvents.remove(listener)
 
-    /** [listener] stops hearing [source]; what it was added for besides stays. */
+    /**
+     * [listener] stops hearing [source]; what it was added for besides stays. A listener added for every source
+     * ([addEventListener] without a source) keeps that subscription and still hears [source]: take it away with its
+     * handle or with [removeEventListener] without a source.
+     */
     fun removeEventListener(source: SdkEventSource, listener: SdkEventListener) = SdkEvents.remove(listener, source)
 
     /**

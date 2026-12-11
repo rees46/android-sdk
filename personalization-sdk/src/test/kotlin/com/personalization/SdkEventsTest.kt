@@ -86,6 +86,34 @@ class SdkEventsTest {
     }
 
     @Test
+    fun `a handle takes away its own subscription only`() {
+        val everySource = Rees46.addEventListener(listener)
+        val ofStories = Rees46.addEventListener(SdkEventSource.STORIES, listener)
+        everySource.cancel()
+        stories()
+        SdkEvents.emit(SdkEventSource.POPUP, "show", campaignId = 7)
+        assertEquals("the subscription to stories stays", listOf("stories"), heard.map { it.source.value })
+
+        Rees46.addEventListener(listener)
+        ofStories.cancel()
+        stories()
+        SdkEvents.emit(SdkEventSource.POPUP, "show", campaignId = 7)
+        assertEquals("the subscription to every source stays", listOf("stories", "stories", "popup"), heard.map { it.source.value })
+    }
+
+    @Test
+    fun `removing a listener from one source leaves its subscription to every source`() {
+        Rees46.addEventListener(listener)
+        Rees46.removeEventListener(SdkEventSource.STORIES, listener)
+        stories()
+        assertEquals(1, heard.size)
+
+        Rees46.removeEventListener(listener)
+        stories()
+        assertEquals(1, heard.size)
+    }
+
+    @Test
     fun `a throwing listener costs neither the SDK nor the other listeners`() {
         Rees46.addEventListener { throw IllegalStateException("analytics is down") }
         Rees46.addEventListener(listener)

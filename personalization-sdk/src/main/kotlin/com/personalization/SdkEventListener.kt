@@ -88,15 +88,22 @@ internal object SdkEvents {
         if (Looper.myLooper() == Looper.getMainLooper()) task.run() else Handler(Looper.getMainLooper()).post(task)
     }
 
-    /** [listener] hears [source] (`null` — every source); the same listener on the same source is added once. */
+    /**
+     * [listener] hears [source] (`null` — every source); the same listener on the same source is added once. The
+     * handle takes away this subscription only: what the listener was added for besides stays.
+     */
     fun add(source: SdkEventSource?, listener: SdkEventListener): Cancellable {
-        synchronized(subscriptions) {
-            if (subscriptions.none { it.source == source && it.listener === listener }) subscriptions += Subscription(source, listener)
+        val subscription = synchronized(subscriptions) {
+            subscriptions.firstOrNull { it.source == source && it.listener === listener }
+                ?: Subscription(source, listener).also { subscriptions += it }
         }
-        return Cancellable { remove(listener, source) }
+        return Cancellable { subscriptions.remove(subscription) }
     }
 
-    /** [listener] stops hearing [source]; `null` — every source it heard. */
+    /**
+     * [listener] stops hearing [source]: its subscription to that source goes, a subscription to every source stays;
+     * `null` — every subscription of the listener.
+     */
     fun remove(listener: SdkEventListener, source: SdkEventSource? = null) {
         subscriptions.removeAll { it.listener === listener && (source == null || it.source == source) }
     }
