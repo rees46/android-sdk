@@ -110,7 +110,7 @@ class GamesTest {
     @Test
     fun `the cdn follows the api host of the sdk, hosts lose scheme and path`() {
         assertEquals("cdn.rees46.ru", GamePage.cdnHost("api.rees46.ru"))
-        assertEquals("cdn.personaclick.com", GamePage.cdnHost("https://api.personaclick.com/"))
+        assertEquals("cdn.rees46.ru", GamePage.cdnHost("https://api.rees46.ru/"))
         assertEquals("cdn.shop.kz", GamePage.cdnHost("shop.kz"))
         assertEquals(GamePage.DEFAULT_CDN_HOST, GamePage.cdnHost(null))
         assertEquals("app.rees46.ru", GamePage.host("https://APP.rees46.ru:443/x?y"))
@@ -268,13 +268,14 @@ class GamesTest {
 
         first.attach(Device())
         var closed = 0
-        Games.cdnHost = "cdn.personaclick.com"
-        Games.apiHost = "https://app.personaclick.com"
+        // Hosts of their own, other than the SDK's cdn.rees46.ru and app.rees46.ru.
+        Games.cdnHost = "cdn.test.rees46.ru"
+        Games.apiHost = "https://app.test.rees46.ru"
         assertTrue(Games.open(activity, "box", sdk, onClose = { closed++ }))
         assertTrue("a new game closes the previous one", first.isClosed)
         val second = sessions[1]
-        assertTrue(second.url.startsWith("https://cdn.personaclick.com/"))
-        assertEquals("https://app.personaclick.com", hash(second.url)["api"])
+        assertTrue(second.url.startsWith("https://cdn.test.rees46.ru/"))
+        assertEquals("https://app.test.rees46.ru", hash(second.url)["api"])
         second.attach(Device())
         Games.close()
         assertEquals(1, closed)
