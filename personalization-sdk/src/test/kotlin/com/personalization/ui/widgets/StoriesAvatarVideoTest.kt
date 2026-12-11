@@ -10,6 +10,7 @@ import android.telephony.TelephonyManager
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import androidx.media3.common.C
 import androidx.media3.common.Player
@@ -176,6 +177,31 @@ class StoriesAvatarVideoTest {
     }
 
     @Test
+    fun `taken off the window and put back three times, the widget hears a scroll or a layout once, and none once off`() {
+        val widget = widget()
+        val parent = widget.parent as ViewGroup
+        val window = parent.viewTreeObserver
+        repeat(3) {
+            parent.removeView(widget)
+            parent.addView(widget, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+            idle()
+        }
+        val videos = widget.avatarVideos
+        var before = videos.updates
+        window.scrolled()
+        assertEquals("one update per scroll", 1, videos.updates - before)
+        before = videos.updates
+        window.dispatchOnGlobalLayout()
+        assertEquals("one update per layout", 1, videos.updates - before)
+
+        parent.removeView(widget)
+        before = videos.updates
+        window.scrolled()
+        window.dispatchOnGlobalLayout()
+        assertEquals("no update once the widget is off the window", before, videos.updates)
+    }
+
+    @Test
     fun `no video with animations off in the system, on Data Saver or on 2G or 3G`() {
         Settings.Global.putFloat(activity.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
         widget()
@@ -254,6 +280,11 @@ class StoriesAvatarVideoTest {
     }
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
+
+    /** What the window does after a view in it scrolled; `dispatchOnScrollChanged` is hidden from apps. */
+    private fun ViewTreeObserver.scrolled() {
+        ViewTreeObserver::class.java.getDeclaredMethod("dispatchOnScrollChanged").apply { isAccessible = true }.invoke(this)
+    }
 
     private fun feed(count: Int, videos: Set<Int>? = null): String {
         val stories = (0 until count).joinToString(",") { index ->

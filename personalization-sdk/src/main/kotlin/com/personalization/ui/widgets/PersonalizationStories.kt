@@ -371,7 +371,7 @@ class PersonalizationStories @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        avatarVideos.attach()
+        avatarVideos.attach(viewTreeObserver)
         if (sdk != null || stories.isNotEmpty()) return
         startGiveUp()
         instanceHandle = try {
@@ -393,7 +393,7 @@ class PersonalizationStories @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
-        avatarVideos.detach()
+        avatarVideos.detach(viewTreeObserver)
         // A late answer of the "Saved" folder opens nothing.
         savedSeq++
         instanceHandle?.cancel()

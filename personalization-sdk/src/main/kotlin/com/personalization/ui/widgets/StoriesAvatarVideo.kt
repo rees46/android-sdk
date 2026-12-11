@@ -137,6 +137,7 @@ internal class StoryAvatarVideos(
     private val cells = HashMap<PersonalizationStoryPreview, Cell>()
     private val failed = HashSet<String>()
     private var attached = false
+    private var observer: ViewTreeObserver? = null
     private val rect = Rect()
     private val onScroll = ViewTreeObserver.OnScrollChangedListener { update() }
     private val onLayout = ViewTreeObserver.OnGlobalLayoutListener { update() }
@@ -144,24 +145,39 @@ internal class StoryAvatarVideos(
     /** Сколько плееров живо. */
     val playerCount: Int get() = cells.size
 
+    /** Сколько раз плееры приводились к экрану ([update]); для тестов. */
+    internal var updates = 0
+        private set
+
     init {
         bar.onRendered = { update() }
         bar.onScrolled = { update() }
     }
 
-    fun attach() {
+    /**
+     * Лента в окне: слушатели прокрутки и раскладки — на [observer] окна, который ленте отдаёт её
+     * `onAttachedToWindow`. Не на `bar`: тот прицепляется позже ленты и отцепляется раньше, и его наблюдатель в эти
+     * моменты — свой, временный; снятые с него слушатели оставались бы в окне и копились с каждым возвратом ленты.
+     */
+    fun attach(observer: ViewTreeObserver) {
         if (attached) return
         attached = true
-        bar.viewTreeObserver.addOnScrollChangedListener(onScroll)
-        bar.viewTreeObserver.addOnGlobalLayoutListener(onLayout)
+        this.observer = observer
+        observer.addOnScrollChangedListener(onScroll)
+        observer.addOnGlobalLayoutListener(onLayout)
         update()
     }
 
-    fun detach() {
+    /** Лента уходит из окна: [observer] — тот же наблюдатель окна, из её `onDetachedFromWindow`. */
+    fun detach(observer: ViewTreeObserver) {
         if (!attached) return
         attached = false
-        bar.viewTreeObserver.removeOnScrollChangedListener(onScroll)
-        bar.viewTreeObserver.removeOnGlobalLayoutListener(onLayout)
+        val added = this.observer
+        this.observer = null
+        listOfNotNull(added, observer).distinct().filter { it.isAlive }.forEach {
+            it.removeOnScrollChangedListener(onScroll)
+            it.removeOnGlobalLayoutListener(onLayout)
+        }
         releaseAll()
     }
 
@@ -173,6 +189,7 @@ internal class StoryAvatarVideos(
 
     /** Привести плееры к тому, что видно. */
     fun update() {
+        updates++
         val previews = bar.previews
         // Previews of an old render or of a campaign without the video now.
         cells.keys.filter { preview -> previews.indexOf(preview).let { it < 0 || videoOf(it) != cells.getValue(preview).url } }.forEach(::release)
