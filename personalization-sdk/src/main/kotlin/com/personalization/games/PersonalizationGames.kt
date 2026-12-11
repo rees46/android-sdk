@@ -77,10 +77,14 @@ object PersonalizationGames {
     @JvmStatic
     val isOpen: Boolean get() = current != null
 
+    // Written on the main thread, read by isOpen and close() on any thread.
+    @Volatile
     private var current: GameSession? = null
     private val requestLock = Any()
     private var generation = 0L
     private var pending: OpenRequest? = null
+
+    @Volatile
     private var currentGeneration = 0L
 
     /** Запрос принадлежит pending до показа; затем его callback принадлежит сессии. */
