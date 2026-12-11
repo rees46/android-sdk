@@ -146,6 +146,53 @@ class PopupsV3WheelTest {
         assertFalse((views(rebuilt).filterIsInstance<PopupV3WheelView>().single().getChildAt(1) as TextView).isEnabled)
     }
 
+    private class Wheel(val activity: Activity = Robolectric.buildActivity(Activity::class.java).setup().get()) {
+        val actions = Actions()
+        val ctx = PopupV3RenderContext(activity, PopupV3Texts(), emptyMap(), PopupV3State(), actions, null, 360, 780)
+        val root = android.widget.FrameLayout(activity).also { activity.setContentView(it) }
+        fun view() = PopupV3WheelView(element(), ctx)
+        private fun element() = PopupV3Element("wheel1", "wheel", null, 0, PopupV3Style("wheel", JSONObject(), emptyMap()), JSONObject())
+    }
+
+    private val PopupV3WheelView.button get() = getChildAt(1) as TextView
+    private val PopupV3WheelView.result get() = (getChildAt(2) as TextView).text.toString()
+
+    @Test fun `a prize that comes while the wheel is off the screen is shown when it is back, prize once`() {
+        val wheel = Wheel()
+        val view = wheel.view()
+        wheel.root.addView(view)
+        view.button.performClick()
+        wheel.root.removeView(view)
+        wheel.actions.requests.single()(PopupV3WheelReply.Success(1, "promo", "SPIN-5", false))
+        wheel.root.addView(view)
+        assertEquals("SPIN-5", view.result)
+        assertFalse(view.button.isEnabled)
+        assertEquals(1, wheel.actions.prizes)
+
+        // A rotation: a new view of the same popup.
+        wheel.root.removeView(view)
+        val rotated = wheel.view()
+        wheel.root.addView(rotated)
+        assertEquals("SPIN-5", rotated.result)
+        assertFalse(rotated.button.isEnabled)
+        assertEquals(1, wheel.actions.prizes)
+    }
+
+    @Test fun `a prize that comes after a rotation took the wheel away is shown by the new view, prize once`() {
+        val wheel = Wheel()
+        val view = wheel.view()
+        wheel.root.addView(view)
+        view.button.performClick()
+        wheel.root.removeView(view)
+        wheel.actions.requests.single()(PopupV3WheelReply.Success(null, "text", "A gift", false))
+        assertEquals(0, wheel.actions.prizes)
+        val rotated = wheel.view()
+        wheel.root.addView(rotated)
+        assertEquals("A gift", rotated.result)
+        assertFalse(rotated.button.isEnabled)
+        assertEquals(1, wheel.actions.prizes)
+    }
+
     @Test fun `text prize is not interpreted as formatting`() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         val actions = Actions()

@@ -81,7 +81,13 @@ internal class PopupV3WheelView(private val element: PopupV3Element, private val
         }
         handler.postDelayed(timeout, 10_000L)
         ctx.actions.wheelSpin(element.id, spec.requireForm) { reply ->
-            if (disposed || request != sequence || settled) return@wheelSpin
+            if (request != sequence) return@wheelSpin
+            // The prize is the visitor's even when the wheel is off the screen: the view that comes back, or a new one
+            // of the same popup after a rotation, shows it from the state.
+            if (reply is PopupV3WheelReply.Success && ctx.state.get<PopupV3WheelReply.Success>(element, "wheelResult") == null) {
+                ctx.state[element, "wheelResult"] = reply
+            }
+            if (disposed || settled) return@wheelSpin
             handler.removeCallbacks(timeout)
             val late = !waiting
             waiting = false
@@ -139,8 +145,10 @@ internal class PopupV3WheelView(private val element: PopupV3Element, private val
             ctx.state.get<PopupV3WheelReply.Success>(element, "wheelResult")?.let { show(it) }
             if (waiting) {
                 waiting = false
-                button.isEnabled = true
-                result.text = ctx.texts.wheelError
+                if (!settled) {
+                    button.isEnabled = true
+                    result.text = ctx.texts.wheelError
+                }
             }
         }
     }
