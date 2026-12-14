@@ -520,6 +520,29 @@ class PopupsV3EngineTest {
     }
 
     @Test
+    fun `automatic presentation turned off while the popup is prepared — no popup and no show, a manual one still shows`() {
+        val design = JSONObject(Fixtures.read("popups-v3/element-promo-code.json")).getJSONObject("design")
+        val env = Env(listOf(popup(519, "design" to design)))
+        env.transport.promo = "ABC"
+        // The host turns it off while the promo code is asked for: it opens a screen of its own over the app.
+        env.transport.onPromoCode = { env.autoPresentation = false }
+        env.engine.start()
+        assertEquals(1, env.transport.promoCalls.size)
+        assertTrue(env.presenter.shown.isEmpty())
+        assertTrue(env.showEvents.isEmpty())
+        assertTrue(env.logs.any { it.contains("popup 519 skipped: automatic popup presentation is off") })
+        assertNull("not shown — not counted", env.storage.getLong(PopupsV3Frequency.lastKey(519)))
+
+        val manual = Env(listOf(popup(519, "design" to design)))
+        manual.transport.promo = "ABC"
+        manual.transport.onPromoCode = { manual.autoPresentation = false }
+        manual.engine.showManual(519)
+        assertEquals(1, manual.transport.promoCalls.size)
+        assertEquals(listOf(519), manual.presenter.shown)
+        assertEquals(listOf(519), manual.showEvents)
+    }
+
+    @Test
     fun `an empty design is never shown`() {
         val design = JSONObject(Fixtures.read("popups-v3/empty-design.json")).getJSONObject("design")
         val env = Env(listOf(popup(512, "design" to design)))

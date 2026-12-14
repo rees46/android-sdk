@@ -206,7 +206,8 @@ internal class PopupsV3Frequency(
  *   проверяет и не записывает их, как `controller.ts` web).
  *
  * Хост выключил автопоказ попапов ([autoPresentation] — `false`): попапы триггеров
- * пропускаются, ручной показ работает — его хост попросил сам.
+ * пропускаются, в том числе те, что уже готовились к показу (промокод, картинки); ручной
+ * показ работает — его хост попросил сам.
  *
  * Лента живёт `ttl` ответа (60 с, если у попапа общий лимит показов, иначе 300): на переднем
  * плане по истечении она запрашивается заново, в фоне таймер снят, на возврате истёкшая
@@ -596,6 +597,12 @@ internal class PopupsV3Engine(
         if (popup.design.countdownEnded(clock())) {
             showing -= id
             debugLog("popup $id skipped: its countdown is over")
+            return
+        }
+        // Пока ждали промокод и картинки, хост мог выключить автопоказ (например, открывает свой экран поверх).
+        if (!manual && !autoPresentation()) {
+            showing -= id
+            debugLog("popup $id skipped: automatic popup presentation is off")
             return
         }
         // Пока ждали промокод и картинки, могла открыться игра.
