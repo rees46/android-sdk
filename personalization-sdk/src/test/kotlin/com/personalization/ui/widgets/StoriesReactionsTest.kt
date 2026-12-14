@@ -236,7 +236,7 @@ class StoriesReactionsTest {
         buttons(viewer).first { it.action == StoryAction.SAVE }.performClick()
         idle()
 
-        val sent = requests.filter { it.first == "POST" }.map { JSONObject(it.third!!) }
+        val sent = requests.filter { it.first == "POST" }.mapNotNull { it.third?.let(::JSONObject) }
             .filter { it.getString("event") in setOf("like", "unlike", "favorite", "unfavorite") }
             .map { it.getString("event") + ":" + it.getInt("story_id") + ":" + it.getString("slide_id") }
         assertEquals(listOf("unlike:44:50", "favorite:44:50"), sent)
