@@ -504,6 +504,60 @@ class StoriesViewerStateTest {
         assertEquals(2000, state.elapsedMs)
     }
 
+    // --- DEV-4921: complete and the progress of the slide left -------------------------------------------
+
+    @Test
+    fun `the last slide played to its end or tapped forward completes the story, on both feeds`() {
+        for (v3 in listOf(false, true)) {
+            val completed = mutableListOf<Int>()
+            val state = StoriesViewerState(listOf(story(1, slides = 2), story(2, slides = 1)), seen, 0, feedPositions = v3, onComplete = { completed += it })
+            state.enter()
+            state.setPaused(Pause.LOADING, false)
+            assertEquals(Move.Slide, state.tick(StoriesMapping.DEFAULT_DURATION_MS))
+            assertTrue("a slide that is not the last completes nothing", completed.isEmpty())
+            state.setPaused(Pause.LOADING, false)
+            assertEquals(Move.Story(1), state.tick(StoriesMapping.DEFAULT_DURATION_MS))
+            assertEquals(listOf(0), completed)
+            state.selectStory(1)
+            state.enter()
+            assertEquals(Move.Close, state.tap(Zone.NEXT))
+            assertEquals(listOf(0, 1), completed)
+        }
+    }
+
+    @Test
+    fun `a swipe to the next story or off the last one, back and a jump complete nothing`() {
+        val completed = mutableListOf<Int>()
+        val state = StoriesViewerState(listOf(story(1, slides = 1), story(2, slides = 1), story(3, slides = 1)), seen, 0, feedPositions = true, onComplete = { completed += it })
+        state.enter()
+        state.selectStory(1)
+        state.enter()
+        state.previous()
+        state.jumpTo(2)
+        state.selectStory(2)
+        state.enter()
+        state.leaveLast()
+        assertTrue(completed.isEmpty())
+    }
+
+    @Test
+    fun `the progress of the slide left stays for its view_time, a newer slide does not change it`() {
+        val state = entered(story(1, slides = 3, durationMs = 4000))
+        state.setPaused(Pause.LOADING, false)
+        val first = state.slideSeq
+        state.tick(1000)
+        assertEquals(0.25f, state.progressOf(first), 0.001f)
+
+        state.next()
+        val second = state.slideSeq
+        assertEquals(0.25f, state.progressOf(first), 0.001f)
+        assertEquals(0f, state.progressOf(second), 0.001f)
+        state.setPaused(Pause.LOADING, false)
+        state.tick(4000)
+        assertEquals(1f, state.progressOf(second), 0.001f)
+        assertEquals(0f, state.progressOf(first), 0.001f)
+    }
+
     private fun state(vararg stories: StoryShape, start: Int = 0) = StoriesViewerState(stories.toList(), seen, start)
 
     private fun entered(vararg stories: StoryShape, start: Int = 0) =

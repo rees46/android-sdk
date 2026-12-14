@@ -1,6 +1,5 @@
 package com.personalization.ui.widgets
 
-import com.personalization.InternalPersonalizationV3Api
 
 /**
  * Логика карточки опроса — как `createPoll` веб-SDK, без вьюх: их рисует [StoryPollView].
@@ -22,7 +21,6 @@ import com.personalization.InternalPersonalizationV3Api
  * Слайд стоит, пока карточку держат, пишут в поле или ждут ответа: [onHold] зовётся при
  * смене `pressed || focused || sending`.
  */
-@OptIn(InternalPersonalizationV3Api::class)
 internal class StoryPollController(
     val poll: StoryPoll,
     private val storyId: Int,
@@ -322,7 +320,6 @@ internal class StoryPollController(
  * Что опросам слайда нужно от просмотра: транспорт, тексты хоста, ответы на устройстве магазина и did
  * (ключ ответа); без SDK — без них.
  */
-@OptIn(InternalPersonalizationV3Api::class)
 internal class StoryPollsContext(
     val transport: StoriesPollsTransport,
     val texts: PollTexts,

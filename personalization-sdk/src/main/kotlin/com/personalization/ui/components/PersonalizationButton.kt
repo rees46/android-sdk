@@ -8,6 +8,7 @@ import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.Gravity
 import android.widget.LinearLayout
+import androidx.annotation.ColorInt
 import androidx.annotation.DrawableRes
 import androidx.appcompat.widget.AppCompatImageView
 import androidx.appcompat.widget.AppCompatTextView
@@ -131,6 +132,27 @@ class PersonalizationButton @JvmOverloads constructor(
             applyColors()
         }
 
+    /** Скругление, px, вместо радиуса размера (кнопка сторис, `border_radius`); `null` — по размеру. */
+    internal var cornerRadiusPx: Float? = null
+        set(value) {
+            field = value
+            applyColors()
+        }
+
+    /** Рамка внутри кнопки (кнопка сторис, `border_width`/`border_color`): толщина, px, и цвет; 0 — рамки нет. */
+    internal var borderWidthPx: Int = 0
+        set(value) {
+            field = value
+            applyColors()
+        }
+
+    @ColorInt
+    internal var borderColor: Int = 0
+        set(value) {
+            field = value
+            applyColors()
+        }
+
     /** Иконка перед текстом. Без текста кнопка становится кнопкой-иконкой. */
     @DrawableRes
     var iconStart: Int? = null
@@ -219,7 +241,7 @@ class PersonalizationButton @JvmOverloads constructor(
             ButtonView.GHOST -> R.color.personalization_background_transparent
         }
 
-        val radius = PersonalizationTheme.radius(
+        val radius = cornerRadiusPx ?: PersonalizationTheme.radius(
             context,
             if (rounded) R.dimen.personalization_radius_rounded else size.radiusRes
         )
@@ -284,6 +306,7 @@ class PersonalizationButton @JvmOverloads constructor(
             shape = GradientDrawable.RECTANGLE
             cornerRadius = radius
             setColor(PersonalizationTheme.color(context, colorRes))
+            if (borderWidthPx > 0) setStroke(borderWidthPx, borderColor)
         }
 
     private fun dpToPx(dp: Int): Int =

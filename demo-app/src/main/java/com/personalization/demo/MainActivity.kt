@@ -277,7 +277,12 @@ class MainActivity : AppCompatActivity() {
         handleLink(intent)
     }
 
-    /** A stories link opened the demo: its campaign opens over whatever tab is shown; the game link, the game. */
+    /**
+     * A stories link opened the demo: its campaign opens over whatever tab is shown; the game link, the game.
+     * App Links: `https://demo.rees46.ru/?r46_stories=<code>&r46_story=<id>&r46_slide=<id>` (see the manifest)
+     * comes here from onCreate on a cold start and from onNewIntent while the demo runs; the minimal call is
+     * `PersonalizationStories.handleLink(this, intent.dataString)`, `false` — not a link to stories.
+     */
     private fun handleLink(intent: Intent?) = openLinkIntent(this, intent, BuildConfig.SHOP_ID)
 
     /**

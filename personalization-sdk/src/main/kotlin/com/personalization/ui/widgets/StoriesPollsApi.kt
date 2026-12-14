@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
-import com.personalization.InternalPersonalizationV3Api
 import com.personalization.LogLevel
 import com.personalization.PreferencesPartition
 import com.personalization.SDK
@@ -20,7 +19,6 @@ import org.json.JSONObject
  * без сеанса — пустая строка), `stream`, `testmode` в тестовом режиме и поля запроса; без cookies. Запрос, лог и разбор `{status, payload}` — общие
  * с [StoriesApiV3]; did ждётся там же, как у ленты. Не дождались за [DID_TIMEOUT_MS] — ошибка.
  */
-@OptIn(InternalPersonalizationV3Api::class)
 internal class StoriesPollsApi(private val sdk: SDK, private val domain: String) : StoriesPollsTransport {
 
     override fun answerMiniPoll(code: String, body: Map<String, Any>, callback: (StoriesPollsResult) -> Unit) =
@@ -107,7 +105,6 @@ internal class StoriesPollsApi(private val sdk: SDK, private val domain: String)
  * ничего не читается и не пишется: чужой ответ не должен показаться. Свой файл SharedPreferences рядом
  * с файлом магазина — то же разбиение, что у SDK ([PreferencesPartition.keyFor]), как у увиденных слайдов.
  */
-@OptIn(InternalPersonalizationV3Api::class)
 internal class StoryPollAnswers internal constructor(
     private val preferences: SharedPreferences,
     private val now: () -> Long = System::currentTimeMillis

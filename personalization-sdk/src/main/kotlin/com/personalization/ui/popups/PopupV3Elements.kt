@@ -60,11 +60,33 @@ internal interface PopupV3Actions {
     fun saveProfile(spec: PopupV3Specs.Form, values: Map<String, String>, consent: Boolean, callback: (String?) -> Unit)
     fun review(spec: PopupV3Specs.Survey, rate: Int, comment: String?, callback: (String?) -> Unit)
     fun product(product: PersonalizationProduct)
+
+    val formSubmitted: Boolean get() = false
+    fun wheelSpin(elementId: String, requireForm: Boolean, callback: (com.personalization.popups.PopupV3WheelReply) -> Unit) {
+        callback(com.personalization.popups.PopupV3WheelReply.Error("error"))
+    }
+    fun prize() {}
+
+    /** Кнопка «Игра» (DEV-4968): открыть игру [code]; не вышло — запасная ссылка [fallback]. */
+    fun game(code: String, fallback: String?) = openLink(fallback)
 }
 
 /** Состояние элементов, которое переживает пересоздание окна (поворот): поля, галочки, оценки. */
 internal class PopupV3State {
     private val values = HashMap<String, Any?>()
+    val runtime = mutableMapOf<String, String>()
+    var hasWheel = false
+    private val bindings = java.util.WeakHashMap<View, (View) -> Unit>()
+
+    fun bind(view: View, update: (View) -> Unit) {
+        bindings[view] = update
+        update(view)
+    }
+
+    fun updateRuntime(values: Map<String, String>) {
+        runtime.putAll(values)
+        bindings.toMap().forEach { (view, update) -> update(view) }
+    }
 
     @Suppress("UNCHECKED_CAST")
     operator fun <T> get(element: PopupV3Element, key: String): T? = values["${element.id}.$key"] as? T
@@ -79,7 +101,7 @@ internal class PopupV3RenderContext(
     val context: Context,
     val texts: PopupV3Texts,
     /** Витринные переменные показа (`promo_code`). */
-    val variables: Map<String, String>,
+    variables: Map<String, String>,
     val state: PopupV3State,
     val actions: PopupV3Actions,
     val sdk: SDK?,
@@ -90,8 +112,16 @@ internal class PopupV3RenderContext(
     /** Строка попапов v3 под магазином [sdk]; с `PopupsV3.debug` — при любом уровне лога. */
     val log: (String) -> Unit = { message ->
         if (sdk != null) popupsV3Log(sdk, LogLevel.DEBUG, message) else SdkLogs.log(LogLevel.DEBUG, LogCodes.POPUPS_V3, message)
-    }
+    },
+    /** Часы обратного отсчёта (мс UTC): системные, как на сайте; в тестах — свои. */
+    val clock: () -> Long = System::currentTimeMillis
 ) {
+    private val initialVariables = variables
+    val variables: Map<String, String> get() = initialVariables + state.runtime
+    fun bindText(view: TextView, template: String?) {
+        if (template?.contains("{{") == true) state.bind(view) { (it as TextView).text = spans(template) }
+        else view.text = spans(template)
+    }
     fun dp(value: Double): Int = context.popupDp(value)
     fun dpF(value: Double): Float = context.popupDpF(value)
     fun spans(text: String?): CharSequence = PopupV3Text.spans(text, variables)
@@ -124,11 +154,15 @@ internal object PopupV3Renderer {
         PopupV3Element.FORM to ElementRenderer(::form),
         PopupV3Element.PROMO_CODE to ElementRenderer(::promo),
         PopupV3Element.SURVEY to ElementRenderer(::survey),
-        PopupV3Element.RECOMMENDATION to ElementRenderer(::recommendation)
+        PopupV3Element.RECOMMENDATION to ElementRenderer(::recommendation),
+        PopupV3Element.SLIDE to ElementRenderer(::slide),
+        PopupV3Element.COUNTDOWN to ElementRenderer(::countdown),
+        PopupV3Element.WHEEL to ElementRenderer { element, ctx -> PopupV3WheelView(element, ctx) }
     )
 
     /** Содержимое рамки: строки сетки или, у старого дизайна, элементы в потоке. */
     fun content(design: PopupV3Design, ctx: PopupV3RenderContext): View {
+        ctx.state.hasWheel = design.elements.any { it.type == PopupV3Element.WHEEL }
         val stack = PopupV3StackLayout(ctx.context, ctx.dp(PopupV3Design.ROWS_GAP))
         val free = design.free
         if (free != null) {
@@ -207,7 +241,7 @@ internal object PopupV3Renderer {
         return PopupV3TextView(ctx.context).apply {
             PopupV3Text.style(this, box.fontFamily, spec.fontSize, spec.fontWeight, box.textColor, box.lineHeight, box.letterSpacing)
             gravity = PopupV3Text.gravity(spec.align)
-            text = ctx.spans(message)
+            ctx.bindText(this, message)
         }
     }
 
@@ -218,7 +252,7 @@ internal object PopupV3Renderer {
             gravity = Gravity.CENTER
             background = popupBackground(ctx.context, spec.background, spec.radius)
             setPadding(ctx.dp(spec.paddingX), ctx.dp(spec.paddingY), ctx.dp(spec.paddingX), ctx.dp(spec.paddingY))
-            text = ctx.spans(spec.label)
+            ctx.bindText(this, spec.label)
             isClickable = true
             isFocusable = true
             popupPressFeedback()
@@ -235,6 +269,10 @@ internal object PopupV3Renderer {
         view.setOnClickListener {
             when (spec.action) {
                 "close" -> ctx.actions.close()
+                "game" -> {
+                    ctx.actions.click()
+                    ctx.actions.game(spec.gameCode.orEmpty(), ctx.runtime(spec.href))
+                }
                 "copy" -> {
                     ctx.actions.click()
                     ctx.actions.copy(ctx.runtime(spec.copyText).orEmpty())
@@ -317,7 +355,7 @@ internal object PopupV3Renderer {
             gravity = Gravity.CENTER
             background = popupBackground(ctx.context, spec.background, spec.radius)
             setPadding(ctx.dp(spec.paddingX), ctx.dp(spec.paddingY), ctx.dp(spec.paddingX), ctx.dp(spec.paddingY))
-            text = ctx.spans(label)
+            ctx.bindText(this, label)
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
             isClickable = true
@@ -354,7 +392,7 @@ internal object PopupV3Renderer {
         }
         val text = PopupV3TextView(ctx.context).apply {
             PopupV3Text.style(this, family, 11.0, 400.0, color, 1.35)
-            text = ctx.spans(label)
+            ctx.bindText(this, label)
             setOnClickListener { checkbox.performClick() }
         }
         return LinearLayout(ctx.context).apply {
@@ -382,14 +420,14 @@ internal object PopupV3Renderer {
             addView(PopupV3TextView(ctx.context).apply {
                 PopupV3Text.style(this, family, success?.titleFontSize ?: 16.0, 600.0, success?.titleColor ?: 0xFF0F172A.toInt(), 1.3)
                 gravity = PopupV3Text.gravity(align)
-                text = ctx.spans(it)
+                ctx.bindText(this, it)
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         message?.let {
             addView(PopupV3TextView(ctx.context).apply {
                 PopupV3Text.style(this, family, success?.fontSize ?: 13.0, 400.0, success?.color ?: 0xFF0F172A.toInt(), 1.4)
                 gravity = PopupV3Text.gravity(align)
-                text = ctx.spans(it)
+                ctx.bindText(this, it)
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 if (title != null) topMargin = ctx.dp(6.0)
             })
@@ -516,7 +554,7 @@ internal object PopupV3Renderer {
             if (field.label.isNotEmpty()) {
                 column.addView(PopupV3TextView(ctx.context).apply {
                     PopupV3Text.style(this, family, 11.0, 500.0, box.textColor, 1.35)
-                    text = ctx.spans(field.label + if (field.required) " *" else "")
+                    ctx.bindText(this, field.label + if (field.required) " *" else "")
                 }, matchWidth())
             }
             val view = input(ctx, spec.input, family).apply {
@@ -653,7 +691,7 @@ internal object PopupV3Renderer {
         val box = PopupV3Specs.box(element)
         val text = PopupV3Specs.text(element)
         val code = ctx.runtime(spec.code).orEmpty()
-        if (code.isEmpty() || code.contains("{{")) {
+        if ((spec.static || !ctx.state.hasWheel) && (code.isEmpty() || code.contains("{{"))) {
             ctx.log("popups v3: promo code ${element.id} has no code")
             return null
         }
@@ -663,7 +701,7 @@ internal object PopupV3Renderer {
             column.addView(PopupV3TextView(ctx.context).apply {
                 PopupV3Text.style(this, box.fontFamily, text.fontSize, text.fontWeight, box.textColor, box.lineHeight, box.letterSpacing)
                 this.gravity = gravity
-                this.text = ctx.spans(label)
+                ctx.bindText(this, label)
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         val plate = LinearLayout(ctx.context).apply {
@@ -674,7 +712,7 @@ internal object PopupV3Renderer {
         }
         plate.addView(TextView(ctx.context).apply {
             PopupV3Text.style(this, "monospace", spec.codeFontSize, 700.0, spec.codeColor, null, 1.0)
-            this.text = code
+            ctx.state.bind(this) { (it as TextView).text = ctx.runtime(spec.code).orEmpty() }
             setTextIsSelectable(false)
         })
         if (spec.showCopy) {
@@ -691,13 +729,17 @@ internal object PopupV3Renderer {
             plate.popupPressFeedback()
             plate.setOnClickListener {
                 ctx.actions.click()
-                ctx.actions.copy(code)
+                ctx.actions.copy(ctx.runtime(spec.code).orEmpty())
                 ctx.state[element, "copied"] = true
                 copy.text = ctx.spans(spec.copiedText)
                 spec.applyHref?.let { ctx.actions.openLink(PopupV3Variables.applyRuntime(it, ctx.variables)) }
             }
         }
         column.addView(plate, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        if (!spec.static) ctx.state.bind(column) {
+            val current = ctx.runtime(spec.code).orEmpty()
+            it.visibility = if (current.isEmpty() || current.contains("{{")) View.GONE else View.VISIBLE
+        }
         return column
     }
 
@@ -714,12 +756,12 @@ internal object PopupV3Renderer {
         spec.question?.let {
             column.addView(PopupV3TextView(ctx.context).apply {
                 PopupV3Text.style(this, family, box.fontSize, 600.0, box.textColor, box.lineHeight)
-                text = ctx.spans(it)
+                ctx.bindText(this, it)
             }, matchWidth())
         }
         val thanks = PopupV3TextView(ctx.context).apply {
             PopupV3Text.style(this, family, box.fontSize, 600.0, box.textColor, box.lineHeight)
-            text = ctx.spans(spec.thanks)
+            ctx.bindText(this, spec.thanks)
         }
         val interactive = column(ctx, 10.0)
         val scale = PersonalizationFlowLayout(ctx.context, ctx.dp(6.0), ctx.dp(6.0))
@@ -778,12 +820,12 @@ internal object PopupV3Renderer {
                 alpha = 0.7f
                 addView(PopupV3TextView(ctx.context).apply {
                     PopupV3Text.style(this, family, 11.0, 400.0, box.textColor)
-                    text = ctx.spans(spec.minLabel)
+                    ctx.bindText(this, spec.minLabel)
                 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 addView(PopupV3TextView(ctx.context).apply {
                     PopupV3Text.style(this, family, 11.0, 400.0, box.textColor)
                     gravity = Gravity.END
-                    text = ctx.spans(spec.maxLabel)
+                    ctx.bindText(this, spec.maxLabel)
                 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             }, matchWidth())
         }
@@ -836,6 +878,27 @@ internal object PopupV3Renderer {
             addView(block, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             ctx.sdk?.let(block::attach)
         }
+    }
+
+    /** Обратный отсчёт (DEV-4954): оформление как у `text`. */
+    private fun countdown(element: PopupV3Element, ctx: PopupV3RenderContext): View {
+        val spec = PopupV3Specs.countdown(element)
+        val text = PopupV3Specs.text(element)
+        val box = PopupV3Specs.box(element)
+        return PopupV3CountdownView(ctx.context, spec, ctx).apply {
+            PopupV3Text.style(this, box.fontFamily, text.fontSize, text.fontWeight, box.textColor, box.lineHeight, box.letterSpacing)
+            gravity = PopupV3Text.gravity(text.align)
+        }
+    }
+
+    /** Карусель (DEV-4953); без слайдов не рисуется. */
+    private fun slide(element: PopupV3Element, ctx: PopupV3RenderContext): View? {
+        val spec = PopupV3Specs.carousel(element, ctx.texts)
+        if (spec.slides.isEmpty()) {
+            ctx.log("popups v3: carousel ${element.id} has no slides")
+            return null
+        }
+        return PopupV3SlideView(ctx.context, spec, ctx)
     }
 
     fun isEmail(value: String): Boolean = Patterns.EMAIL_ADDRESS.matcher(value).matches()

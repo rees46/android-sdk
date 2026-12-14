@@ -34,8 +34,9 @@ import com.personalization.demo.shop.spacing
  *
  * The page gets the theme of the app in its address; the screen and the page's view take the kit's page
  * background, so nothing flashes white while it loads. A rotation keeps the game (the activity handles
- * it itself, see the manifest); a theme switch starts it again in the new theme. While the game is on screen
- * the popups of triggers do not show ([GamePopups]): they would cover it.
+ * it itself, see the manifest); a theme switch starts it again in the new theme. From the moment the game is
+ * asked for ([start]) and while it is on screen the popups of triggers do not show ([GamePopups]): they would
+ * cover it, or come up under it.
  *
  * No action bar, edge to edge: the screen makes room for the system bars itself.
  */
@@ -64,6 +65,8 @@ class GameActivity : AppCompatActivity() {
     /** One more game link while the game is on top: another game opens in its place, the same one stays. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // The opening of [start] that brought the link starts no screen of its own.
+        popups.openingEnded()
         setIntent(intent)
         load(intent)
     }
@@ -145,12 +148,22 @@ class GameActivity : AppCompatActivity() {
         /** `null` — the shop did not initialize. */
         private fun shopSdk(): SDK? = runCatching { Rees46.instance(BuildConfig.SHOP_ID) }.getOrNull()
 
-        /** Opens the game of the game link [link] over the screen of [context]. */
+        /**
+         * Opens the game of the game link [link] over the screen of [context]. The popups of triggers go off
+         * before the game screen is started: a popup's game button closes the popup right after this, and the
+         * SDK would show the next popup of its queue at once — on the screen under the game.
+         */
         fun start(context: Context, link: String) {
             val intent = Intent(context, GameActivity::class.java).putExtra(EXTRA_LINK, link)
             // Outside an activity there is no screen to go over: the game starts the demo's task.
             if (context.activity == null) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(intent)
+            popups.opening()
+            try {
+                context.startActivity(intent)
+            } catch (exception: RuntimeException) {
+                popups.openingEnded()
+                throw exception
+            }
         }
 
         private val Context.activity: Activity?

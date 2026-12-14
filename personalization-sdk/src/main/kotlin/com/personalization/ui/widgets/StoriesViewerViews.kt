@@ -68,6 +68,23 @@ internal fun Context.findActivity(): Activity? {
     return null
 }
 
+/**
+ * Открыть ссылку сторис (кнопка, шапка, товар, кампания-ссылка) — `ACTION_VIEW` из активности хоста, без неё —
+ * новой задачей. `false` — открыть нечем.
+ */
+internal fun Context.openStoriesUrl(url: String): Boolean {
+    if (url.isEmpty()) return true
+    val activity = findActivity()
+    val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+    if (activity == null) intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+    return try {
+        (activity ?: this).startActivity(intent)
+        true
+    } catch (_: android.content.ActivityNotFoundException) {
+        false
+    }
+}
+
 internal fun Context.findLifecycleOwner(): LifecycleOwner? {
     var current: Context? = this
     while (current is ContextWrapper) {

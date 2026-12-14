@@ -16,6 +16,7 @@ import com.google.firebase.FirebaseApp
 import com.personalization.Rees46
 import com.personalization.Rees46Config
 import com.personalization.SDK
+import com.personalization.ui.widgets.PersonalizationStories
 import com.personalization.demo.httplogger.HttpLogStore
 import com.personalization.sdk.data.models.dto.notification.NotificationData
 import java.io.PrintWriter
@@ -52,6 +53,11 @@ class DemoApplication : MultiDexApplication() {
             )
             // Popups v3 of the demo shop: shown on their triggers over whatever screen is open.
             sdk.enablePopupsV3()
+            // Stories on API v3 for every widget, show() and handleLink(): block rules, polls, sharing and
+            // links to stories. Without an argument — app.rees46.ru; a shop with its own dashboard domain passes it.
+            PersonalizationStories.enableApiV3(STORIES_API_V3_DOMAIN)
+            // Events of stories and popups for an external analytics (AppMetrica and the like): here, logcat.
+            Rees46.addEventListener { event -> android.util.Log.d("SdkEvent", event.toMap().toString()) }
             // Second shop for the Multi-instance tab: registered but not initialized here. It comes
             // to life lazily the first time that tab resolves it (getInstance / a StoriesWidget with
             // its shopId) — demonstrating per-shop lazy materialization alongside the eager default.

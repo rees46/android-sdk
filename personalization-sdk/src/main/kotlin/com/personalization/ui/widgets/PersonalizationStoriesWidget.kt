@@ -6,7 +6,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
-import com.personalization.InternalPersonalizationV3Api
 import com.personalization.OnClickListener
 import com.personalization.SDK
 
@@ -88,11 +87,9 @@ fun PersonalizationStoriesWidget(
 }
 
 /**
- * [PersonalizationStoriesWidget] на API v3 (за шлюзом v3): [apiV3Domain], [shareLabel],
+ * [PersonalizationStoriesWidget] на API v3: [apiV3Domain], [shareLabel],
  * [shareUrlTransform], тексты опросов и [pollsTransport] — как у [PersonalizationStories].
  */
-@InternalPersonalizationV3Api
-@JvmSynthetic
 @Composable
 fun PersonalizationStoriesWidget(
     code: String,

@@ -66,6 +66,7 @@ class PopupsV3EngineTest {
         val events = ArrayList<Triple<Int, String, String?>>()
         var promo: String? = null
         val promoCalls = ArrayList<String>()
+        var onPromoCode: () -> Unit = {}
 
         override fun list(testMode: Boolean, debug: Boolean, callback: (PopupsV3ListResult) -> Unit) {
             listCalls++
@@ -87,6 +88,7 @@ class PopupsV3EngineTest {
 
         override fun promoCode(listId: String, callback: (String?) -> Unit) {
             promoCalls += listId
+            onPromoCode()
             callback(promo)
         }
     }
@@ -120,6 +122,7 @@ class PopupsV3EngineTest {
         var sid: String = "SID1",
         var testMode: Boolean = false,
         var autoPresentation: Boolean = true,
+        var gameOpen: Boolean = false,
         val storage: PopupsV3MemoryStorage = PopupsV3MemoryStorage(),
         val clock: Clock = Clock()
     ) {
@@ -137,7 +140,8 @@ class PopupsV3EngineTest {
             testMode = { testMode },
             debug = { true },
             log = { logs += it },
-            autoPresentation = { autoPresentation }
+            autoPresentation = { autoPresentation },
+            gameOpen = { gameOpen }
         )
 
         fun at(seconds: Double, step: () -> Unit = {}) {
@@ -516,11 +520,147 @@ class PopupsV3EngineTest {
     }
 
     @Test
+    fun `automatic presentation turned off while the popup is prepared — no popup and no show, a manual one still shows`() {
+        val design = JSONObject(Fixtures.read("popups-v3/element-promo-code.json")).getJSONObject("design")
+        val env = Env(listOf(popup(519, "design" to design)))
+        env.transport.promo = "ABC"
+        // The host turns it off while the promo code is asked for: it opens a screen of its own over the app.
+        env.transport.onPromoCode = { env.autoPresentation = false }
+        env.engine.start()
+        assertEquals(1, env.transport.promoCalls.size)
+        assertTrue(env.presenter.shown.isEmpty())
+        assertTrue(env.showEvents.isEmpty())
+        assertTrue(env.logs.any { it.contains("popup 519 skipped: automatic popup presentation is off") })
+        assertNull("not shown — not counted", env.storage.getLong(PopupsV3Frequency.lastKey(519)))
+
+        val manual = Env(listOf(popup(519, "design" to design)))
+        manual.transport.promo = "ABC"
+        manual.transport.onPromoCode = { manual.autoPresentation = false }
+        manual.engine.showManual(519)
+        assertEquals(1, manual.transport.promoCalls.size)
+        assertEquals(listOf(519), manual.presenter.shown)
+        assertEquals(listOf(519), manual.showEvents)
+    }
+
+    @Test
     fun `an empty design is never shown`() {
         val design = JSONObject(Fixtures.read("popups-v3/empty-design.json")).getJSONObject("design")
         val env = Env(listOf(popup(512, "design" to design)))
         env.engine.start()
         assertTrue(env.presenter.shown.isEmpty())
         assertTrue(env.logs.any { it.contains("empty design") })
+    }
+
+    @Test
+    fun `a popup that comes while a game is on the screen is not shown and sends no show, after the game it shows once`() {
+        val env = Env(listOf(popup(512)), gameOpen = true)
+        env.engine.start()
+        assertTrue(env.presenter.shown.isEmpty())
+        assertTrue(env.showEvents.isEmpty())
+        assertTrue(env.logs.any { it.contains("popup 512 postponed: a game is on the screen") })
+        assertNull("not shown — not counted", env.storage.getLong(PopupsV3Frequency.lastKey(512)))
+
+        env.gameOpen = false
+        env.engine.onGameClosed()
+        assertEquals(listOf(512), env.presenter.shown)
+        assertEquals(listOf(512), env.showEvents)
+        env.presenter.close(512)
+        env.engine.onGameClosed()
+        assertEquals("once", listOf(512), env.showEvents)
+    }
+
+    @Test
+    fun `the next modal of the queue waits for the game the closed popup opened`() {
+        // A popup's game button closes the popup once the game is on the screen: the queue goes on under the game.
+        val env = Env(listOf(popup(513), popup(513, "id" to 613)))
+        env.engine.start()
+        env.engine.screenOpened("product")
+        assertEquals(listOf(513), env.presenter.shown)
+        env.gameOpen = true
+        env.presenter.close(513)
+        assertEquals(listOf(513), env.presenter.shown)
+        assertEquals(listOf(513), env.showEvents)
+
+        env.gameOpen = false
+        env.engine.onGameClosed()
+        assertEquals(listOf(513, 613), env.presenter.shown)
+        assertEquals(listOf(513, 613), env.showEvents)
+    }
+
+    @Test
+    fun `a game that is still on the screen at its close notice keeps the popups waiting`() {
+        val env = Env(listOf(popup(512)), gameOpen = true)
+        env.engine.start()
+        // Another game replaced the closed one.
+        env.engine.onGameClosed()
+        assertTrue(env.presenter.shown.isEmpty())
+        env.gameOpen = false
+        env.engine.onGameClosed()
+        assertEquals(listOf(512), env.presenter.shown)
+    }
+
+    @Test
+    fun `a popup held back by a game is not shown when the screen changed or the app went to the background meanwhile`() {
+        val env = Env(listOf(popup(513, "frequency" to "every_page", "cooldown_minutes" to 0)), gameOpen = true)
+        env.engine.start()
+        env.engine.screenOpened("product")
+        env.engine.screenOpened("home")
+        env.gameOpen = false
+        env.engine.onGameClosed()
+        assertTrue(env.presenter.shown.isEmpty())
+        assertTrue(env.showEvents.isEmpty())
+        assertTrue(env.logs.any { it.contains("popup 513 skipped: the screen changed while a game was on the screen") })
+
+        env.gameOpen = true
+        env.engine.screenOpened("cart")
+        env.engine.onBackground()
+        env.gameOpen = false
+        env.engine.onGameClosed()
+        assertTrue(env.presenter.shown.isEmpty())
+        assertTrue(env.logs.any { it.contains("popup 513 skipped: the app is in the background") })
+    }
+
+    @Test
+    fun `a popup held back by a game that left the list meanwhile is not shown`() {
+        val env = Env(listOf(popup(513, "frequency" to "every_page", "cooldown_minutes" to 0), popup(513, "id" to 613)), gameOpen = true)
+        env.engine.start()
+        env.engine.screenOpened("product")
+        // The list came again without 613 while the game was on the screen.
+        env.transport.popups = listOf(popup(513, "frequency" to "every_page", "cooldown_minutes" to 0))
+        env.at(0.0) { env.engine.onPurchase() }
+        env.at(2.0)
+        env.gameOpen = false
+        env.engine.onGameClosed()
+        assertEquals(listOf(513), env.presenter.shown)
+        assertTrue(env.logs.any { it.contains("popup 613 skipped: it is no longer in the list") })
+    }
+
+    @Test
+    fun `a manual show during a game waits for it`() {
+        val env = Env(listOf(popup(516)), gameOpen = true)
+        env.engine.start()
+        env.engine.screenOpened("home")
+        env.engine.showManual(516)
+        assertTrue(env.presenter.shown.isEmpty())
+        assertTrue(env.showEvents.isEmpty())
+        env.gameOpen = false
+        env.engine.onGameClosed()
+        assertEquals(listOf(516), env.presenter.shown)
+        assertEquals(listOf(516), env.showEvents)
+    }
+
+    @Test
+    fun `a game that opens while the promo code is asked for holds the popup back too`() {
+        val design = JSONObject(Fixtures.read("popups-v3/element-promo-code.json")).getJSONObject("design")
+        val env = Env(listOf(popup(519, "design" to design)))
+        env.transport.promo = "ABC"
+        env.transport.onPromoCode = { env.gameOpen = true }
+        env.engine.start()
+        assertTrue(env.presenter.shown.isEmpty())
+        assertTrue(env.showEvents.isEmpty())
+        env.gameOpen = false
+        env.engine.onGameClosed()
+        assertEquals(listOf(519), env.presenter.shown)
+        assertEquals(mapOf("promo_code" to "ABC"), env.presenter.variables[519])
     }
 }

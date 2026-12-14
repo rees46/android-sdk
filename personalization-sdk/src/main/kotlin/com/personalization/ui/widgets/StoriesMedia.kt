@@ -9,7 +9,9 @@ import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
@@ -21,6 +23,7 @@ import androidx.media3.exoplayer.source.MediaSource
 import com.personalization.PreferencesPartition
 import com.personalization.SDK
 import java.io.File
+import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executors
 
 /**
@@ -53,10 +56,36 @@ internal object StoriesMediaCache {
         StandaloneDatabaseProvider(context.applicationContext)
     ).also { cache = it }
 
+    /** Кто слушает байты видео из сети ([addBytesListener]). */
+    private val bytesListeners = CopyOnWriteArraySet<(String) -> Unit>()
+
+    /**
+     * Байты видео из сети — у плеера и у предзагрузки (плеер может ждать её на кэше), для наблюдения за стартом
+     * видео (DEV-4951). Зовётся на потоке загрузки.
+     */
+    private val transferListener = object : TransferListener {
+        override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+        override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+        override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+        override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) {
+            if (isNetwork && bytesTransferred > 0 && bytesListeners.isNotEmpty()) {
+                val url = dataSpec.uri.toString()
+                bytesListeners.forEach { it(url) }
+            }
+        }
+    }
+
+    /** Слушать, что из сети пришли байты видео: адрес ролика, поток загрузки. Возвращает отписку. */
+    fun addBytesListener(listener: (url: String) -> Unit): () -> Unit {
+        bytesListeners.add(listener)
+        return { bytesListeners.remove(listener) }
+    }
+
     private fun dataSourceFactory(context: Context): CacheDataSource.Factory {
         val http = DefaultHttpDataSource.Factory()
             .setUserAgent(SDK.userAgent())
             .setAllowCrossProtocolRedirects(true)
+            .setTransferListener(transferListener)
         return CacheDataSource.Factory()
             .setCache(cache(context))
             .setUpstreamDataSourceFactory(DefaultDataSource.Factory(context.applicationContext, http))

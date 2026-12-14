@@ -134,7 +134,7 @@ class StoriesShareTest {
         val link = StoriesShare.Link("main", 40, "37")
         val identity = StoriesApiV3.Identity("shop1", "did1", sid = "s 1", segment = "A", stream = "android")
         assertEquals(
-            "https://app.rees46.ru/api/v3/storefront/stories/main?shop_id=shop1&did=did1&sid=s+1&segment=A&stream=android",
+            "https://app.rees46.ru/api/v3/storefront/stories/main?shop_id=shop1&did=did1&sid=s+1&segment=A&stream=android&campaign_types=link",
             StoriesApiV3.feedUrl("app.rees46.ru", "main", identity)
         )
         assertEquals(

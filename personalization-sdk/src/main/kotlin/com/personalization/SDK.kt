@@ -154,7 +154,7 @@ private const val GAID_KEY = "google_advertising_id"
  * and the namespaces, such as [cart] — may clash with members of the same name in such a subclass: a
  * subclass that declares one of them needs to rename its own.
  */
-@OptIn(InternalPersonalizationV3Api::class, BridgeApi::class)
+@OptIn(BridgeApi::class)
 open class SDK {
 
     internal lateinit var context: Context
@@ -597,6 +597,14 @@ open class SDK {
     internal val requestStream: String
         get() = if (::userSettingsRepository.isInitialized) userSettingsRepository.getStream() else ""
 
+    /** [Rees46Config.apiDomain] of the last initialization: the CDN of the cluster follows it (games). */
+    @Volatile
+    internal var configApiDomain: String? = null
+
+    /** [Rees46Config.appDomain] of the last initialization: the dashboard host of API v3. */
+    @Volatile
+    internal var configAppDomain: String? = null
+
     /** `popups_v3` of the last `/init` answer; null while `/init` has not answered. */
     @Volatile
     internal var popupsV3InitFlag: Boolean? = null
@@ -609,11 +617,8 @@ open class SDK {
 
     /**
      * Popups v3 — native rendering of the new popup builder's documents. Asleep until the host turns
-     * them on (`popups.enabled`) and `/init` reports `popups_v3`; see [PopupsV3]. Behind the v3 gate
-     * ([InternalPersonalizationV3Api]) and hidden from Java.
+     * them on (`popups.enabled`) and `/init` reports `popups_v3`; see [PopupsV3].
      */
-    @InternalPersonalizationV3Api
-    @get:JvmSynthetic
     val popups: PopupsV3
         get() = popupsV3 ?: synchronized(this) { popupsV3 ?: PopupsV3(this).also { popupsV3 = it } }
 
@@ -915,6 +920,8 @@ open class SDK {
 
         initNetworkUseCase(url = baseUrl)
         networkRepository.appDomain = config.appDomain
+        configApiDomain = config.apiDomain
+        configAppDomain = config.appDomain
         released = false
         val coreV2 = CoreSelection.resolve(coreV2Requested, shopId)
         if (coreV2) {

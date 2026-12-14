@@ -67,9 +67,6 @@ android {
 
     kotlinOptions {
         jvmTarget = '17'
-        // v3 (попапы нового конструктора, сторис на API v3) не публичный API и закрыт маркером
-        // opt-in; библиотека использует его сама.
-        freeCompilerArgs += ['-opt-in=com.personalization.InternalPersonalizationV3Api']
         // Interface methods with a body become Java default methods, so a Java implementation of a
         // public interface does not break when a method with a default body is added to it.
         // "compatibility" keeps the DefaultImpls classes that Kotlin code compiled earlier calls.
@@ -125,6 +122,9 @@ dependencies {
     // so popups can find one however late the host initializes the SDK. Already on the classpath
     // through lifecycle-process; declared because the SDK now relies on it directly.
     implementation 'androidx.startup:startup-runtime:1.1.1'
+    // The game page's bridge takes messages from the page's origin only (WebViewCompat.addWebMessageListener).
+    // 1.15.0: the last line with minSdk 23 like the SDK's (1.16+ needs 24); compileSdk 33+, AGP 7.2+.
+    implementation 'androidx.webkit:webkit:1.15.0'
     implementation 'com.google.code.gson:gson:2.11.0'
     // The new core's HTTP client (Rees46.initializeBridge): one connection pool for the process. 4.12, not 5:
     // OkHttp 5 brings kotlin-stdlib 2.2, which asks apps for a Kotlin compiler of 2.1 or later, and adds an

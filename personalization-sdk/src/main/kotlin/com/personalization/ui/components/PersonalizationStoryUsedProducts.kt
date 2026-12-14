@@ -91,6 +91,16 @@ class PersonalizationStoryUsedProducts @JvmOverloads constructor(
 
     var onSoundClick: (() -> Unit)? = null
 
+    /**
+     * Свободная раскладка сторис (DEV-4949): свёрнутую шторку открывает кнопка «Товары» на холсте слайда, своей кнопки
+     * у свёрнутой нет — строка тогда видна, только если в ней есть кнопка звука.
+     */
+    internal var toggleWhenCollapsed: Boolean = true
+        set(value) {
+            field = value
+            applyState()
+        }
+
     /** Описание кнопки звука для TalkBack: звук включён — [soundOnDescription], выключен — [soundOffDescription]. */
     var soundOnDescription: CharSequence = "Sound on"
     var soundOffDescription: CharSequence = "Sound off"
@@ -134,11 +144,12 @@ class PersonalizationStoryUsedProducts @JvmOverloads constructor(
             if (open) PersonalizationTheme.color(context, R.color.personalization_background_card) else 0
         )
 
-        toggle.visibility = if (hasProducts) View.VISIBLE else View.GONE
+        toggle.visibility = if (hasProducts && (open || toggleWhenCollapsed)) View.VISIBLE else View.GONE
         toggle.text = if (open) hideText else showText
         toggle.iconEnd = if (open) R.drawable.personalization_ic_angle_down else R.drawable.personalization_ic_angle_up
 
         sound.visibility = if (showSoundButton) View.VISIBLE else View.GONE
+        row.visibility = if (toggleWhenCollapsed || toggle.visibility == View.VISIBLE || showSoundButton) View.VISIBLE else View.GONE
         sound.setImageResource(if (muted) R.drawable.personalization_ic_speaker_off else R.drawable.personalization_ic_speaker)
         // В макете выключенный звук — иконка на 65%, включённый — непрозрачная.
         sound.alpha = if (muted) MUTED_ALPHA else 1f
@@ -148,7 +159,7 @@ class PersonalizationStoryUsedProducts @JvmOverloads constructor(
     }
 
     /** Высота строки с кнопками (без карусели): над ней слайд ставит карточку опроса. */
-    internal val rowHeight: Int get() = dp(ROW_DP)
+    internal val rowHeight: Int get() = if (row.visibility == View.VISIBLE) dp(ROW_DP) else 0
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
