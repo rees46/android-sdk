@@ -301,6 +301,26 @@ class GamesTest {
     }
 
     @Test
+    fun `a game waiting for did counts as opening, its cancel is heard as a close`() {
+        val pending = mutableListOf<() -> Unit>()
+        PersonalizationGames.whenDid = { _, task -> pending += task }
+        var heardClose = 0
+        val closeListener: () -> Unit = { heardClose++ }
+        PersonalizationGames.addCloseListener(closeListener)
+        try {
+            assertTrue(Games.open(activity, "box", sdk))
+            assertFalse(Games.isOpen)
+            assertTrue(PersonalizationGames.isOpenOrOpening)
+            Games.close()
+            idle()
+            assertFalse(PersonalizationGames.isOpenOrOpening)
+            assertEquals(1, heardClose)
+        } finally {
+            PersonalizationGames.removeCloseListener(closeListener)
+        }
+    }
+
+    @Test
     fun `close before did is ready prevents a delayed game from opening`() {
         val pending = mutableListOf<() -> Unit>()
         PersonalizationGames.whenDid = { _, task -> pending += task }

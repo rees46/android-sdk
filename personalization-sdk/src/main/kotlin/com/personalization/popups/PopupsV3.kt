@@ -102,7 +102,7 @@ class PopupsV3 internal constructor(private val sdk: SDK) {
             log = { message -> log(LogLevel.DEBUG, message) },
             autoPresentation = { sdk.enableAutoPopupPresentation },
             images = PopupV3GlideImages(sdk.context),
-            gameOpen = { PersonalizationGames.isOpen }
+            gameOpen = { PersonalizationGames.isOpenOrOpening }
         ).also {
             ForegroundActivity.addListener(lifecycle)
             PersonalizationGames.addCloseListener(gameClosed)

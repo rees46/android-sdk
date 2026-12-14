@@ -77,6 +77,9 @@ object PersonalizationGames {
     @JvmStatic
     val isOpen: Boolean get() = current != null
 
+    /** Игра на экране или уже открывается (ждёт инстанс или did): попапы v3 её ждут. */
+    internal val isOpenOrOpening: Boolean get() = current != null || synchronized(requestLock) { pending != null }
+
     // Written on the main thread, read by isOpen and close() on any thread.
     @Volatile
     private var current: GameSession? = null
@@ -87,7 +90,7 @@ object PersonalizationGames {
     @Volatile
     private var currentGeneration = 0L
 
-    /** Слушатели закрытия игры (движки попапов v3 ждут его); зовутся на главном потоке. */
+    /** Слушатели закрытия игры или отмены открывающейся (движки попапов v3 ждут его); зовутся на главном потоке. */
     private val closeListeners = java.util.concurrent.CopyOnWriteArraySet<() -> Unit>()
 
     internal fun addCloseListener(listener: () -> Unit) {
@@ -143,7 +146,10 @@ object PersonalizationGames {
             ++generation to cancelled
         }
         MainThread.run {
-            cancelled?.finish()
+            cancelled?.let {
+                it.finish()
+                notifyClosed()
+            }
             if (currentGeneration < closedGeneration) current?.close()
         }
     }
@@ -185,6 +191,7 @@ object PersonalizationGames {
             true
         } catch (throwable: Throwable) {
             synchronized(requestLock) { if (pending === request) pending = null }
+            MainThread.run { notifyClosed() }
             SdkLogs.log(LogLevel.ERROR, LogCodes.UI, "games: no SDK instance for shopId=$shopId: ${throwable.message}")
             false
         }
