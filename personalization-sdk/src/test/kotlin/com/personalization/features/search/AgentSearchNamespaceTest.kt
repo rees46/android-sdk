@@ -103,7 +103,7 @@ class AgentSearchNamespaceTest {
         app.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 appPaths += request.requestUrl?.encodedPath?.removePrefix("/").orEmpty()
-                return MockResponse().setBody("""{"sessions":[{"id":12,"title":"Flash drive"}],"session":null}""")
+                return MockResponse().setBody("""{"status":"success","payload":{"sessions":[{"id":12,"title":"Flash drive"}],"session":null}}""")
             }
         }
         api.start()
