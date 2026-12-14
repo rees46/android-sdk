@@ -17,7 +17,9 @@ import com.personalization.Fixtures
 import com.personalization.Product
 import com.personalization.stories.models.Slide
 import com.personalization.stories.models.elements.ButtonElement
+import com.personalization.ui.components.PersonalizationButton
 import com.personalization.ui.components.PersonalizationStoryTextBlock
+import com.personalization.ui.components.PersonalizationStoryUsedProducts
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -434,6 +436,65 @@ class StoryPollViewTest {
         idle()
         assertEquals("the card got the touch and held the slide", listOf(true, false), host.pollHolds)
         assertTrue("the slide did not page", host.taps.isEmpty())
+    }
+
+    @Test
+    @Config(qualifiers = "w400dp-h1000dp")
+    fun `the open products sheet lies over the poll card and keeps the touches on it from the card`() {
+        var outside = 0
+        val sheetHost = object : StorySlideHost by host {
+            override fun onOutsideSheetTap() {
+                outside++
+            }
+        }
+        val view = StorySlideView(activity, 0, 0, Slide(JSONObject("""{"id":"1","type":"","elements":[
+            {"type":"poll","poll_type":"mini_poll","y_offset":95,
+             "poll":{"code":"s","kind":"single_choice","question":"Q","options":[{"id":1,"label":"A"},{"id":2,"label":"B"}]}},
+            {"type":"button","title":"Go"},
+            {"type":"products","labels":{"show_carousel":"Товары","hide_carousel":"Скрыть"},
+             "products":[{"id":"p1","name":"Кеды","price":100}]}]}""")), 1, sheetHost, null, 9001)
+        activity.setContentView(view, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        idle()
+        val card = view.pollCards.single()
+        val used = all(view).filterIsInstance<PersonalizationStoryUsedProducts>().single()
+        val button = all(view).filterIsInstance<PersonalizationButton>().single { it.text == "Go" }
+        fun branch(child: View): Int {
+            var node = child
+            while (node.parent !== view) node = node.parent as View
+            return view.indexOfChild(node)
+        }
+        assertTrue("the sheet is drawn over the polls", branch(used) > branch(card))
+        assertTrue("the navigation over the sheet", branch(view.navigation) > branch(used))
+        assertTrue("the button stays under the polls", branch(button) < branch(card))
+        val collapsedTop = windowTop(used)
+        assertTrue("collapsed, the row is under the card", windowTop(card) + card.height <= collapsedTop)
+
+        used.expanded = true
+        idle()
+        assertTrue("the open sheet covers the card", windowTop(used) < windowTop(card) + card.height)
+        assertTrue("the column above the sheet shrinks as before", windowTop(button) + button.height <= windowTop(used))
+
+        // Where the open sheet covers the card, the touch stays with the sheet.
+        val origin = IntArray(2).also(view::getLocationInWindow)
+        val x = windowLeft(card) - origin[0] + card.width / 2f
+        val y = windowTop(used) - origin[1] + 4f
+        assertTrue(y < windowTop(card) - origin[1] + card.height)
+        val now = SystemClock.uptimeMillis()
+        view.dispatchTouchEvent(MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0))
+        view.dispatchTouchEvent(MotionEvent.obtain(now, now + 50, MotionEvent.ACTION_UP, x, y, 0))
+        idle()
+        assertTrue("the card under the sheet got no touch", host.pollHolds.isEmpty())
+        assertTrue("the slide did not page", host.taps.isEmpty())
+
+        // An empty part of the open sheet closes it, as the tap layer under it did.
+        val before = outside
+        val rowY = windowTop(used) - origin[1] + used.height - 8f
+        view.dispatchTouchEvent(MotionEvent.obtain(now, now + 100, MotionEvent.ACTION_DOWN, 4f, rowY, 0))
+        view.dispatchTouchEvent(MotionEvent.obtain(now, now + 150, MotionEvent.ACTION_UP, 4f, rowY, 0))
+        assertEquals(before + 1, outside)
+        used.expanded = false
+        idle()
+        assertEquals(collapsedTop, windowTop(used))
     }
 
     /** A tap at the middle of [target], dispatched to [root] as the window would. */

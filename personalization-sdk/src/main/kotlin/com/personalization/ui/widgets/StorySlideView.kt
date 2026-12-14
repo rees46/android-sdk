@@ -8,6 +8,7 @@ import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -28,6 +29,7 @@ import com.personalization.ui.PersonalizationTheme
 import com.personalization.ui.components.PersonalizationButton
 import com.personalization.ui.components.PersonalizationStoryNavigation
 import com.personalization.ui.components.PersonalizationStoryUsedProducts
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Что слайд просит у просмотра: загрузку картинок, навигацию, клики. */
@@ -109,8 +111,9 @@ internal interface StorySlideHost {
  * Вёрстка одного слайда (Card/Story). Медиа-слайд строится в тёмном контексте (C1),
  * слайд без медиа — в теме хоста на Background/Card (C2). Слои снизу вверх: поля вокруг
  * медиа, фото/видео целиком (fit), скрим (C3), слой касаний, органы управления с отступами
- * от системных панелей и выреза, опросы, навигация (прогресс, крестик, «Поделиться» — поверх
- * опросов, как в веб-SDK), кнопка «Повторить» (C5). Медиа идёт под панели, органы управления — нет.
+ * от системных панелей и выреза, опросы, ряд низа со шторкой товаров (открытая накрывает карточку
+ * опроса, как на iOS), навигация (прогресс, крестик, «Поделиться» — поверх опросов, как в веб-SDK),
+ * кнопка «Повторить» (C5). Медиа идёт под панели, органы управления — нет.
  */
 @androidx.annotation.OptIn(markerClass = [UnstableApi::class])
 @SuppressLint("ViewConstructor")
@@ -175,7 +178,10 @@ internal class StorySlideView(
     private val navigationBar = FrameLayout(context)
     private val retry = PersonalizationButton(context)
     private var usedProducts: PersonalizationStoryUsedProducts? = null
+
+    /** Ряд низа со шторкой товаров: лежит над опросами, в колонке — его место ([usedSlot]). */
     private var usedHost: View? = null
+    private var usedSlot: View? = null
     private var sheetTapPending = false
     private var pollLayer: StoryPollLayer? = null
 
@@ -244,8 +250,9 @@ internal class StorySlideView(
         buildContent()
         addView(column, matchParent())
         buildCanvas()
-        // Опросы — над содержимым слайда и его кнопками, как в веб-SDK; навигация — над ними.
+        // Опросы — над содержимым слайда и его кнопками, как в веб-SDK; шторка товаров и навигация — над ними.
         buildPolls()?.let { layer -> addView(layer, matchParent()) }
+        usedHost?.let { addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)) }
         addView(navigationBar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.TOP))
 
         retry.text = host.texts.retryText
@@ -537,6 +544,8 @@ internal class StorySlideView(
             onProductClick = { item -> products.firstOrNull { it.id == item.id }?.let(host::onCarouselProduct) }
             onExpandedChange = { open ->
                 canvasProducts?.visibility = if (open) View.INVISIBLE else View.VISIBLE
+                // Колонка над шторкой сжимается в том же проходе раскладки.
+                usedSlot?.requestLayout()
                 host.onSheet(open)
             }
             // На холсте свёрнутую шторку открывает кнопка «Товары» по рамке (DEV-4949).
@@ -552,7 +561,37 @@ internal class StorySlideView(
         val wrapper = StoryNestedScrollHost(context, used.carousel)
         wrapper.addView(used, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         usedHost = wrapper
-        column.addView(wrapper, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        keepSheetTouches(wrapper, used)
+        // Сам ряд лежит над опросами (init), в колонке — его место той же высоты: содержимое и кнопки стоят как прежде.
+        val slot = SheetSlot(context, wrapper)
+        usedSlot = slot
+        wrapper.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ -> if (bottom - top != slot.height) slot.requestLayout() }
+        column.addView(slot, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+    }
+
+    /**
+     * Открытая шторка берёт касания на себе: пустое место в ней не пропускает их к карточке опроса под ней, а тап
+     * по нему закрывает шторку, как раньше слой касаний под колонкой.
+     */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun keepSheetTouches(wrapper: View, used: PersonalizationStoryUsedProducts) {
+        val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+        var downX = 0f
+        var downY = 0f
+        var moved = false
+        wrapper.setOnTouchListener { _, event ->
+            if (!used.expanded) return@setOnTouchListener false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.x
+                    downY = event.y
+                    moved = false
+                }
+                MotionEvent.ACTION_MOVE -> if (abs(event.x - downX) > touchSlop || abs(event.y - downY) > touchSlop) moved = true
+                MotionEvent.ACTION_UP -> if (!moved) host.onOutsideSheetTap()
+            }
+            true
+        }
     }
 
     private fun columnParams(width: Int, height: Int, weight: Float = 0f) =
@@ -572,6 +611,15 @@ internal class StorySlideView(
         column.setPadding(insets.left, insets.top, insets.right, if (used == null) insets.bottom + padding else 0)
         navigationBar.setPadding(insets.left, insets.top, insets.right, 0)
         used?.setPadding(0, 0, 0, insets.bottom)
+        // Ряд низа — шириной колонки, как когда он стоял в ней.
+        (usedHost?.layoutParams as? MarginLayoutParams)?.let { params ->
+            if (params.leftMargin != insets.left || params.rightMargin != insets.right) {
+                params.leftMargin = insets.left
+                params.rightMargin = insets.right
+                usedHost?.layoutParams = params
+            }
+        }
+        usedSlot?.requestLayout()
         pollLayer?.setInsets(insets.top, insets.bottom)
     }
 
@@ -749,5 +797,19 @@ private class NavigationSlot(context: Context, private val navigation: View) : V
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         navigation.measure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
         setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), navigation.measuredHeight)
+    }
+}
+
+/**
+ * Место ряда низа со шторкой товаров в колонке слайда: высотой с сам ряд, который лежит над опросами
+ * ([StorySlideView]). Ширина та же — поля ряда совпадают с отступами колонки; скрытого ряда места нет.
+ */
+@SuppressLint("ViewConstructor")
+private class SheetSlot(context: Context, private val sheet: View) : View(context) {
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val width = MeasureSpec.getSize(widthMeasureSpec)
+        if (sheet.visibility == GONE) return setMeasuredDimension(width, 0)
+        sheet.measure(widthMeasureSpec, heightMeasureSpec)
+        setMeasuredDimension(width, sheet.measuredHeight)
     }
 }
