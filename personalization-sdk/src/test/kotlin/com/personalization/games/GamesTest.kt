@@ -285,6 +285,22 @@ class GamesTest {
     }
 
     @Test
+    fun `close listeners hear a game once it is off the screen`() {
+        val openWhenHeard = mutableListOf<Boolean>()
+        val closeListener: () -> Unit = { openWhenHeard += Games.isOpen }
+        PersonalizationGames.addCloseListener(closeListener)
+        try {
+            assertTrue(Games.open(activity, "box", sdk))
+            assertTrue(openWhenHeard.isEmpty())
+            Games.close()
+            idle()
+            assertEquals(listOf(false), openWhenHeard)
+        } finally {
+            PersonalizationGames.removeCloseListener(closeListener)
+        }
+    }
+
+    @Test
     fun `close before did is ready prevents a delayed game from opening`() {
         val pending = mutableListOf<() -> Unit>()
         PersonalizationGames.whenDid = { _, task -> pending += task }

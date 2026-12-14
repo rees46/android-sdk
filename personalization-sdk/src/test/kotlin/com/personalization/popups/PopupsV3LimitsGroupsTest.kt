@@ -143,7 +143,8 @@ class PopupsV3LimitsGroupsTest {
         var testMode: Boolean = false,
         val storage: PopupsV3MemoryStorage = PopupsV3MemoryStorage(),
         val clock: Clock = Clock(),
-        val images: Images = Images().apply { instant = true }
+        val images: Images = Images().apply { instant = true },
+        val gameOpen: Boolean = false
     ) {
         val scheduler = Scheduler(clock)
         val transport = Transport(popups, ttl)
@@ -159,7 +160,8 @@ class PopupsV3LimitsGroupsTest {
             testMode = { testMode },
             debug = { false },
             log = {},
-            images = images
+            images = images,
+            gameOpen = { gameOpen }
         )
         val shows: List<Int> get() = transport.events.filter { it.second == "show" }.map { it.first }
     }
@@ -467,6 +469,15 @@ class PopupsV3LimitsGroupsTest {
         assertEquals(listOf(4, 2, 3), env.engine.banners("home_top", keep = setOf(3)).map { it.id })
         assertEquals(listOf(3 to "show"), env.transport.events)
         assertEquals(1 to 1, env.frequency.showCount(3))
+    }
+
+    @Test
+    fun `a game on the screen does not hold back the banners of a group`() {
+        val env = Env(listOf(inline(1, priority = 10)), gameOpen = true)
+        env.engine.start()
+        val banner = env.engine.banners("home_top").single()
+        env.engine.bannerShown(banner)
+        assertEquals(listOf(1), env.shows)
     }
 
     @Test

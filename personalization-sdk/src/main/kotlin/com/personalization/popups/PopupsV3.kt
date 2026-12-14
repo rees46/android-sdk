@@ -8,6 +8,7 @@ import com.personalization.SDK
 import com.personalization.logs.LogCodes
 import com.personalization.logs.SdkLogs
 import com.personalization.features.inAppNotification.impl.ForegroundActivity
+import com.personalization.games.PersonalizationGames
 import com.personalization.ui.components.PersonalizationProduct
 import com.personalization.ui.popups.PopupV3GlideImages
 import com.personalization.ui.popups.PopupV3Presenter
@@ -73,6 +74,9 @@ class PopupsV3 internal constructor(private val sdk: SDK) {
 
     internal val transport: PopupsV3Transport by lazy { PopupsV3Events(PopupsV3Api(sdk) { appHost }) }
 
+    /** Игра закрылась: на следующем шаге главного потока, когда её окно уже снято, отложенные попапы могут показаться. */
+    private val gameClosed: () -> Unit = { handler.post { engine.onGameClosed() } }
+
     /** Движок; группы баннеров ([com.personalization.ui.popups.PersonalizationBannerGroupView]) берут из него ленту. */
     internal val engine: PopupsV3Engine by lazy {
         val shopId = runCatching { sdk.getUserSettingsValueUseCase.getShopId() }.getOrDefault("")
@@ -97,8 +101,12 @@ class PopupsV3 internal constructor(private val sdk: SDK) {
             debug = { debug },
             log = { message -> log(LogLevel.DEBUG, message) },
             autoPresentation = { sdk.enableAutoPopupPresentation },
-            images = PopupV3GlideImages(sdk.context)
-        ).also { ForegroundActivity.addListener(lifecycle) }
+            images = PopupV3GlideImages(sdk.context),
+            gameOpen = { PersonalizationGames.isOpen }
+        ).also {
+            ForegroundActivity.addListener(lifecycle)
+            PersonalizationGames.addCloseListener(gameClosed)
+        }
     }
 
     private val lifecycle = object : ForegroundActivity.Listener {

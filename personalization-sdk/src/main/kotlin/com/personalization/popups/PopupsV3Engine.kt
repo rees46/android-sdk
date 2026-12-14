@@ -212,6 +212,12 @@ internal class PopupsV3Frequency(
  * плане по истечении она запрашивается заново, в фоне таймер снят, на возврате истёкшая
  * лента запрашивается сразу. Встроенные баннеры (`inline`) триггеров не имеют: их берёт группа
  * ([banners]), частота и лимиты действуют и на них.
+ *
+ * Пока на экране игра ([gameOpen]: открыта или ещё закрывается), оверлейные попапы — по триггеру и
+ * ручные — не показываются, а ждут [onGameClosed]: тогда попап показывается, если он всё ещё подходит
+ * (тот же экран, передний план, частота и лимиты), и `show` уходит только при настоящем показе.
+ * Встроенных баннеров это не касается. Веб так не делает — это осознанное отличие мобильных SDK:
+ * здесь игра — своё окно поверх приложения, и попап под ней или поверх неё пользователь не увидит.
  */
 internal class PopupsV3Engine(
     private val transport: PopupsV3Transport,
@@ -226,13 +232,18 @@ internal class PopupsV3Engine(
     /** Показывать ли попапы триггеров (`enableAutoPopupPresentation` SDK); ручной — всегда. */
     private val autoPresentation: () -> Boolean = { true },
     /** Загрузка картинок для предзагрузки; по умолчанию — «уже загружено». */
-    images: PopupsV3ImageLoader = PopupsV3ImageLoader { _, _, done -> done() }
+    images: PopupsV3ImageLoader = PopupsV3ImageLoader { _, _, done -> done() },
+    /** Игра на экране (открыта или ещё закрывается): оверлейные попапы ждут [onGameClosed]. */
+    private val gameOpen: () -> Boolean = { false }
 ) {
     private val preload = PopupsV3Preload(images, scheduler)
 
     private class Cache(val sid: String, val test: Boolean, val expires: Long, val popups: List<PopupV3>)
 
     private class BufferedEvent(val name: String, val at: Long)
+
+    /** Попап, отложенный до закрытия игры, и экран, на котором он должен был показаться. */
+    private class AfterGame(val popup: PopupV3, val manual: Boolean, val screenSeq: Int)
 
     private var cache: Cache? = null
     private var loading = false
@@ -251,6 +262,7 @@ internal class PopupsV3Engine(
     private val queue = ArrayList<Int>()
     private val showing = HashSet<Int>()
     private val open = HashSet<Int>()
+    private val afterGame = LinkedHashMap<Int, AfterGame>()
     private val buffer = ArrayList<BufferedEvent>()
 
     private val signatures = HashMap<String, String>()
@@ -523,6 +535,10 @@ internal class PopupsV3Engine(
             debugLog("popup $id skipped: its countdown is over")
             return
         }
+        if (gameOpen()) {
+            waitForGame(popup, manual)
+            return
+        }
         presenter.canOpen(popup)?.let { reason ->
             debugLog("popup $id postponed: $reason")
             if (!manual) enqueue(id)
@@ -582,6 +598,12 @@ internal class PopupsV3Engine(
             debugLog("popup $id skipped: its countdown is over")
             return
         }
+        // Пока ждали промокод и картинки, могла открыться игра.
+        if (gameOpen()) {
+            showing -= id
+            waitForGame(popup, manual)
+            return
+        }
         // Пока ждали промокод, могла открыться другая модалка.
         presenter.canOpen(popup)?.let { reason ->
             showing -= id
@@ -614,6 +636,30 @@ internal class PopupsV3Engine(
 
     private fun enqueue(id: Int) {
         if (id !in queue) queue += id
+    }
+
+    private fun waitForGame(popup: PopupV3, manual: Boolean) {
+        debugLog("popup ${popup.id} postponed: a game is on the screen")
+        afterGame[popup.id] = AfterGame(popup, manual, screenSeq)
+    }
+
+    /**
+     * Игра закрылась: отложенные попапы показываются, если всё ещё подходят — тот же экран и передний
+     * план; попап триггера — ещё в ленте, частоту и лимиты проверяет [show]. Игра снова на экране — ждут дальше.
+     */
+    fun onGameClosed() {
+        if (afterGame.isEmpty()) return
+        val waiting = afterGame.values.toList()
+        afterGame.clear()
+        waiting.forEach { item ->
+            val id = item.popup.id
+            when {
+                item.screenSeq != screenSeq -> debugLog("popup $id skipped: the screen changed while a game was on the screen")
+                !foreground -> debugLog("popup $id skipped: the app is in the background")
+                item.manual -> show(item.popup, manual = true)
+                else -> popups[id]?.let { show(it, manual = false) } ?: debugLog("popup $id skipped: it is no longer in the list")
+            }
+        }
     }
 
     private fun processQueue() {

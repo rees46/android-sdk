@@ -87,6 +87,25 @@ object PersonalizationGames {
     @Volatile
     private var currentGeneration = 0L
 
+    /** Слушатели закрытия игры (движки попапов v3 ждут его); зовутся на главном потоке. */
+    private val closeListeners = java.util.concurrent.CopyOnWriteArraySet<() -> Unit>()
+
+    internal fun addCloseListener(listener: () -> Unit) {
+        closeListeners += listener
+    }
+
+    internal fun removeCloseListener(listener: () -> Unit) {
+        closeListeners -= listener
+    }
+
+    private fun notifyClosed() = closeListeners.forEach { listener ->
+        try {
+            listener()
+        } catch (throwable: Throwable) {
+            SdkLogs.log(LogLevel.ERROR, LogCodes.CALLBACK_FAILED, "games: a close listener threw", throwable = throwable)
+        }
+    }
+
     /** Запрос принадлежит pending до показа; затем его callback принадлежит сессии. */
     private class OpenRequest(val generation: Long, onClose: (() -> Unit)?) {
         private var callback = onClose
@@ -229,7 +248,10 @@ object PersonalizationGames {
                         currentGeneration = request.generation
                     }
                 }
-                session.onFinished = { if (current === session) current = null }
+                session.onFinished = {
+                    if (current === session) current = null
+                    notifyClosed()
+                }
                 // The container closes the session when it cannot show the game.
                 val shown = try {
                     presenter(context, sdk, session)
