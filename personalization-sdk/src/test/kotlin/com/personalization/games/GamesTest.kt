@@ -5,6 +5,11 @@ import android.content.Context
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.TextView
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.personalization.SDK
 import com.personalization.SdkEvent
 import com.personalization.SdkEventListener
@@ -417,6 +422,31 @@ class GamesTest {
         assertFalse(dialog.isShowing)
         assertFalse(Games.isOpen)
         assertEquals(listOf("game_open", "game_close"), heard.map { it.type })
+    }
+
+    @Test
+    @Config(sdk = [33])
+    fun `the fallback cross stays below the status bar and the cutout and off the navigation bar`() {
+        PersonalizationGames.presenter = { context, instance, session -> GameDialog.show(context, instance, session) }
+        Games.open(activity, "wheel", sdk)
+        idle()
+        val decor = checkNotNull(ShadowDialog.getLatestDialog().window).decorView
+        val cross = decor.all().filterIsInstance<TextView>().single { it.text == "×" }
+        val root = cross.parent as View
+        val insets = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 120, 0, 0))
+            .setInsets(WindowInsetsCompat.Type.displayCutout(), Insets.of(0, 200, 0, 0))
+            .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 60, 0))
+            .build()
+
+        val passed = ViewCompat.dispatchApplyWindowInsets(root, insets)
+        idle()
+
+        val margin = (8 * activity.resources.displayMetrics.density).toInt()
+        val params = cross.layoutParams as FrameLayout.LayoutParams
+        assertEquals(listOf(margin, margin + 200, margin + 60), listOf(params.leftMargin, params.topMargin, params.rightMargin))
+        // The page under the cross gets the insets as well.
+        assertFalse(passed.isConsumed)
     }
 
     // --- Кнопка сторис ---

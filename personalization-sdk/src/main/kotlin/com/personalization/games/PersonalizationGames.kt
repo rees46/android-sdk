@@ -32,7 +32,9 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import com.personalization.LogLevel
 import com.personalization.R
 import com.personalization.Rees46
@@ -404,6 +406,16 @@ internal class GameDialog private constructor(
         root.addView(fallbackClose, FrameLayout.LayoutParams(size, size, Gravity.TOP or Gravity.END).apply {
             setMargins(margin, margin * 4, margin, margin)
         })
+        // Окно — под системными панелями (edge-to-edge): крестик — ниже статус-бара и выреза, в стороне от панели
+        // навигации. Отступы ловит корень, раньше детей, и не поглощает: их получает и WebView.
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            (fallbackClose.layoutParams as? FrameLayout.LayoutParams)?.let { params ->
+                params.setMargins(margin + safe.left, margin + safe.top, margin + safe.right, margin)
+                fallbackClose.layoutParams = params
+            }
+            insets
+        }
         setContentView(root)
         session.dismiss = { finish() }
         session.attach(this)
