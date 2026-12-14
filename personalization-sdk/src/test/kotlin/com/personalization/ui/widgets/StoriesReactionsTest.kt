@@ -222,6 +222,32 @@ class StoriesReactionsTest {
     }
 
     @Test
+    fun `after a link campaign in the feed the buttons show and send the state of their own campaign`() {
+        feed = LINKED
+        val widget = widget()
+        assertEquals(listOf(40, 41, 42, 43, 44), widget.stories.map { it.id })
+        // The player has no link campaign: the last campaign is the fourth in it, the fifth in the feed.
+        val viewer = open(widget, 4)
+        requests.clear()
+
+        // The last campaign is liked and not saved, the one before it has neither.
+        assertEquals(listOf(true, false, false), buttons(viewer).map { it.active })
+        buttons(viewer).first { it.action == StoryAction.LIKE }.performClick()
+        buttons(viewer).first { it.action == StoryAction.SAVE }.performClick()
+        idle()
+
+        val sent = requests.filter { it.first == "POST" }.map { JSONObject(it.third!!) }
+            .filter { it.getString("event") in setOf("like", "unlike", "favorite", "unfavorite") }
+            .map { it.getString("event") + ":" + it.getInt("story_id") + ":" + it.getString("slide_id") }
+        assertEquals(listOf("unlike:44:50", "favorite:44:50"), sent)
+        assertEquals(listOf(false, false, true), buttons(viewer).map { it.active })
+        assertNull(widget.stories[4].reaction)
+        assertTrue(widget.stories[4].isFavorite)
+        assertNull(widget.stories[3].reaction)
+        assertFalse(widget.stories[3].isFavorite)
+    }
+
+    @Test
     fun `a tap or a long press on a button neither pauses nor moves the slide, a swipe from it does not close`() {
         val host = ActionsHost()
         val slide = Slide(JSONObject("""{"id":"36","type":"image","background":"https://cdn.test/a.jpg"}"""))
@@ -329,8 +355,8 @@ class StoriesReactionsTest {
         idle()
     }
 
-    private fun open(widget: PersonalizationStories): PersonalizationStoriesViewer {
-        widget.open(0)
+    private fun open(widget: PersonalizationStories, index: Int = 0): PersonalizationStoriesViewer {
+        widget.open(index)
         idle()
         return (ShadowDialog.getLatestDialog() as PersonalizationStoriesViewer).also {
             it.pause()
@@ -408,6 +434,15 @@ class StoriesReactionsTest {
             {"id":36,"type":"image","background":"https://cdn.test/a.jpg","elements":[]},
             {"id":37,"type":"image","background":"https://cdn.test/b.jpg","elements":[]}]},
             {"id":41,"name":"Second","start_position":0,"slides":[{"id":38,"type":"image","background":"https://cdn.test/c.jpg","elements":[]}]}]}}"""
+
+        /** A, B, a link campaign, D and E: E is liked, D has nothing. */
+        const val LINKED = """{"status":"success","payload":{"id":1,"saved_count":0,"settings":{"like_button":"visible",
+            "dislike_button":"visible","save_button":"visible"},"stories":[
+            {"id":40,"name":"A","start_position":0,"slides":[{"id":36,"type":"image","background":"https://cdn.test/a.jpg","elements":[]}]},
+            {"id":41,"name":"B","start_position":0,"slides":[{"id":38,"type":"image","background":"https://cdn.test/b.jpg","elements":[]}]},
+            {"id":42,"type":"link","name":"Tariffs","link":"https://shop.test/t","link_android":"t2app://tariff/1","slides":[]},
+            {"id":43,"name":"D","start_position":0,"slides":[{"id":49,"type":"image","background":"https://cdn.test/d.jpg","elements":[]}]},
+            {"id":44,"name":"E","reaction":"like","start_position":0,"slides":[{"id":50,"type":"image","background":"https://cdn.test/e.jpg","elements":[]}]}]}}"""
 
         const val SAVED = """{"status":"success","payload":{"id":1,"stories":[
             {"id":40,"name":"Media","reaction":"like","favorite":true,"start_position":0,"slides":[

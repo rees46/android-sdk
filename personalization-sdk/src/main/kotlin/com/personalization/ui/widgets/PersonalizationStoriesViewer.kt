@@ -782,7 +782,7 @@ class PersonalizationStoriesViewer(
         override val actionActiveColor: Int get() = StoryActionButton.activeColor(feedSettings)
 
         override fun isActionActive(view: StorySlideView, action: StoryAction): Boolean =
-            stories.getOrNull(view.storyIndex)?.let { StoriesActions.isActive(action, it) } ?: false
+            storyOf(view)?.let { StoriesActions.isActive(action, it) } ?: false
 
         /**
          * Лайк и дизлайк: повторное нажатие снимает реакцию, другая — переключает; «Сохранить» — сохраняет или
@@ -790,7 +790,7 @@ class PersonalizationStoriesViewer(
          */
         override fun onAction(view: StorySlideView, action: StoryAction) {
             if (!created || dismissed) return
-            val story = stories.getOrNull(view.storyIndex) ?: return
+            val story = storyOf(view) ?: return
             if (action == StoryAction.SAVE) {
                 StoriesActions.favorite(sdk, apiV3Domain, code, story, !story.isFavorite, view.slide.id)
                 onSavedChange?.invoke(story.isFavorite)
@@ -800,6 +800,13 @@ class PersonalizationStoriesViewer(
             updateActions()
         }
     }
+
+    /**
+     * Кампания слайда [view] — из показываемого списка: по нему считается [StorySlideView.storyIndex]. В инициализаторах
+     * свойств (как [slideHost]) имя `stories` — параметр конструктора, вся лента с кампаниями-ссылками: индекс по ней
+     * после ссылки указывает на соседнюю кампанию.
+     */
+    private fun storyOf(view: StorySlideView): Story? = stories.getOrNull(view.storyIndex)
 
     /**
      * Опросы: свой транспорт, иначе HTTP на хост API v3 сторис с SDK. Ответы хранятся на устройстве
@@ -838,7 +845,7 @@ class PersonalizationStoriesViewer(
      * (при долях 1,5 с), если зритель всё ещё на этом слайде.
      */
     private fun onWidgetAnswer(view: StorySlideView, widget: StoryWidget, reply: StoryWidgetReply, fresh: Boolean) {
-        val story = stories.getOrNull(view.storyIndex) ?: return
+        val story = storyOf(view) ?: return
         reply.widgetScore?.let { story.widgetScore = it }
         if (fresh) {
             val answer = reply.answer
