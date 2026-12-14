@@ -20,6 +20,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.view.Gravity
@@ -35,6 +36,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import com.personalization.Cancellable
 import com.personalization.LogLevel
 import com.personalization.R
 import com.personalization.Rees46
@@ -79,7 +81,7 @@ object PersonalizationGames {
     @JvmStatic
     val isOpen: Boolean get() = current != null
 
-    /** Игра на экране или уже открывается (ждёт инстанс или did): попапы v3 её ждут. */
+    /** Игра на экране или уже открывается (ждёт инстанс или did, не дольше [OPEN_TIMEOUT_MS]): попапы v3 её ждут. */
     internal val isOpenOrOpening: Boolean get() = current != null || synchronized(requestLock) { pending != null }
 
     // Written on the main thread, read by isOpen and close() on any thread.
@@ -91,6 +93,9 @@ object PersonalizationGames {
 
     @Volatile
     private var currentGeneration = 0L
+
+    /** Пределы ожидания открытий; токен сообщения — запрос. */
+    private val limits by lazy { Handler(Looper.getMainLooper()) }
 
     /** Слушатели закрытия игры или отмены открывающейся (движки попапов v3 ждут его); зовутся на главном потоке. */
     private val closeListeners = java.util.concurrent.CopyOnWriteArraySet<() -> Unit>()
@@ -115,6 +120,10 @@ object PersonalizationGames {
     private class OpenRequest(val generation: Long, onClose: (() -> Unit)?) {
         private var callback = onClose
 
+        /** Ожидание инстанса (открытие без [SDK]); снимается, когда запрос уходит из pending. */
+        @Volatile
+        var instanceWait: Cancellable? = null
+
         // Только на main, обнуляем до вызова пользовательского кода (возможен повторный open/close).
         fun finish() {
             val onClose = callback
@@ -129,9 +138,37 @@ object PersonalizationGames {
 
     private fun isPending(request: OpenRequest): Boolean = synchronized(requestLock) { pending === request }
 
+    /** Запрос ушёл из pending (дошёл до показа, отменён, заменён, не дождался): его предел и ожидание инстанса больше не нужны. */
+    private fun settle(request: OpenRequest) {
+        limits.removeCallbacksAndMessages(request)
+        request.instanceWait?.cancel()
+        request.instanceWait = null
+    }
+
+    /**
+     * Открытие не дождалось инстанса или did за [OPEN_TIMEOUT_MS]: отменяется, как неудавшийся показ, — onClose, слушатели
+     * закрытия (попапы v3 больше не ждут), `onShown(false)` (кнопка попапа уходит на запасную ссылку). Прежняя игра остаётся.
+     */
+    private fun expire(request: OpenRequest, onShown: ((Boolean) -> Unit)?) {
+        synchronized(requestLock) {
+            if (pending !== request) return
+            pending = null
+        }
+        settle(request)
+        SdkLogs.log(LogLevel.WARNING, LogCodes.UI, "games: no SDK instance or did in ${OPEN_TIMEOUT_MS / 1000} s, the game is not opened")
+        request.finish()
+        notifyClosed()
+        try {
+            onShown?.invoke(false)
+        } catch (throwable: Throwable) {
+            SdkLogs.log(LogLevel.ERROR, LogCodes.CALLBACK_FAILED, "games: onShown threw", throwable = throwable)
+        }
+    }
+
     /**
      * Открыть игру [code] (`source=sdk`) поверх активности на экране. [sdk] — инстанс (иначе по
-     * [shopId] или единственный зарегистрированный); показ ждёт did. [onClose] — игру закрыли или отменили ожидающее открытие.
+     * [shopId] или единственный зарегистрированный); показ ждёт did. Инстанс и did открытие ждёт не дольше 15 с:
+     * не дождалось — отменяется. [onClose] — игру закрыли или отменили ожидающее открытие.
      * `false` — пустой код или инстанса нет.
      */
     @JvmStatic
@@ -147,6 +184,7 @@ object PersonalizationGames {
             pending = null
             ++generation to cancelled
         }
+        cancelled?.let(::settle)
         MainThread.run {
             cancelled?.let {
                 it.finish()
@@ -159,7 +197,8 @@ object PersonalizationGames {
     /**
      * Открытие с источником: кнопки сторис и попапов. [sourceHost] — хост ЛК ленты, откуда открыта игра.
      * [onShown] — на главном потоке, когда дошло до показа: `true` — игра на экране, `false` — показать её не вышло
-     * (нет активности, окно не открылось). Отменённое или заменённое до показа открытие его не зовёт.
+     * (нет активности, окно не открылось, инстанс или did не пришли за [OPEN_TIMEOUT_MS]). Отменённое или заменённое
+     * до показа открытие его не зовёт.
      */
     internal fun open(
         context: Context,
@@ -180,19 +219,25 @@ object PersonalizationGames {
             pending = request
             request to replaced
         }
+        replaced?.let(::settle)
         MainThread.run { replaced?.finish() }
         // Callback отменённого запроса мог уже заменить или закрыть новый запрос.
         if (!isPending(request)) return true
+        // Не дождалось инстанса или did — открытие отменяется, попапы v3 его больше не ждут.
+        limits.postAtTime(Runnable { expire(request, onShown) }, request, SystemClock.uptimeMillis() + OPEN_TIMEOUT_MS)
         val start = { instance: SDK -> prepare(context, instance, game, source, sourceId, sourceHost, request, onShown) }
         if (sdk != null) {
             start(sdk)
             return true
         }
         return try {
-            Rees46.awaitInstance(shopId) { start(it) }
+            request.instanceWait = Rees46.awaitInstance(shopId) { start(it) }
+            // Пока ждали, запрос мог уйти из pending: ожидание ему больше не нужно.
+            if (!isPending(request)) settle(request)
             true
         } catch (throwable: Throwable) {
             synchronized(requestLock) { if (pending === request) pending = null }
+            settle(request)
             MainThread.run { notifyClosed() }
             SdkLogs.log(LogLevel.ERROR, LogCodes.UI, "games: no SDK instance for shopId=$shopId: ${throwable.message}")
             false
@@ -257,6 +302,7 @@ object PersonalizationGames {
                         currentGeneration = request.generation
                     }
                 }
+                settle(request)
                 session.onFinished = {
                     if (current === session) current = null
                     notifyClosed()
@@ -281,6 +327,7 @@ object PersonalizationGames {
 
     internal fun resetForTests() {
         synchronized(requestLock) { pending = null }
+        limits.removeCallbacksAndMessages(null)
         current = null
         cdnHost = null
         apiHost = null
@@ -289,6 +336,9 @@ object PersonalizationGames {
     }
 
     const val DEFAULT_API_HOST = "app.rees46.ru"
+
+    /** Сколько открытие ждёт инстанс и did (как did во Flutter SDK). */
+    internal const val OPEN_TIMEOUT_MS = 15_000L
 }
 
 /** Короткое имя [PersonalizationGames] (`Games.open(context, "spring_wheel")`), как у iOS SDK. */

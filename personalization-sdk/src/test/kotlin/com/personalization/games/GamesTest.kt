@@ -15,6 +15,7 @@ import com.personalization.SdkEvent
 import com.personalization.SdkEventListener
 import com.personalization.SdkEventSource
 import com.personalization.SdkEvents
+import com.personalization.SdkRegistry
 import com.personalization.popups.PopupV3
 import com.personalization.popups.PopupV3Texts
 import com.personalization.popups.PopupsV3ListResult
@@ -33,8 +34,10 @@ import com.personalization.ui.widgets.StoriesViewerState
 import com.personalization.ui.widgets.StorySlideView
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import java.net.URLDecoder
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -95,6 +98,9 @@ class GamesTest {
     }
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
+
+    /** The main thread [ms] later. */
+    private fun idleFor(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(ms, TimeUnit.MILLISECONDS)
 
     private fun hash(url: String): Map<String, String> = url.substringAfter('#').split('&').associate {
         it.substringBefore('=') to URLDecoder.decode(it.substringAfter('='), "UTF-8")
@@ -401,6 +407,79 @@ class GamesTest {
     }
 
     @Test
+    fun `a game that gets no did in 15 s is not opened, its opening is cancelled and heard as a close`() {
+        val pending = mutableListOf<() -> Unit>()
+        PersonalizationGames.whenDid = { _, task -> pending += task }
+        var heardClose = 0
+        val closeListener: () -> Unit = { heardClose++ }
+        PersonalizationGames.addCloseListener(closeListener)
+        try {
+            var closed = 0
+            assertTrue(Games.open(activity, "box", sdk, onClose = { closed++ }))
+            idleFor(PersonalizationGames.OPEN_TIMEOUT_MS - 1)
+            assertTrue("still opening", PersonalizationGames.isOpenOrOpening)
+            assertEquals(0, closed)
+            idleFor(1)
+            assertFalse("the popups are let go", PersonalizationGames.isOpenOrOpening)
+            assertEquals(1, closed)
+            assertEquals(1, heardClose)
+            // did comes later: the game does not open.
+            pending.single().invoke()
+            idle()
+            assertTrue(sessions.isEmpty())
+            assertFalse(Games.isOpen)
+            assertTrue(heard.isEmpty())
+            Games.close()
+            assertEquals(1, closed)
+            assertEquals(1, heardClose)
+        } finally {
+            PersonalizationGames.removeCloseListener(closeListener)
+        }
+    }
+
+    @Test
+    fun `a game that waits for its instance longer than 15 s is not opened and stops waiting`() {
+        try {
+            var closed = 0
+            assertTrue(Games.open(activity, "box", shopId = "shop-late", onClose = { closed++ }))
+            assertTrue(PersonalizationGames.isOpenOrOpening)
+            idleFor(PersonalizationGames.OPEN_TIMEOUT_MS)
+            assertFalse(PersonalizationGames.isOpenOrOpening)
+            assertEquals(1, closed)
+            // The shop comes later: nobody waits for it any more, the game does not open.
+            SdkRegistry.register("shop-late", sdk)
+            idle()
+            verify(exactly = 0) { sdk.handedToApp() }
+            assertTrue(sessions.isEmpty())
+            assertFalse(Games.isOpen)
+        } finally {
+            SdkRegistry.reset()
+        }
+    }
+
+    @Test
+    fun `the limit counts from each opening, a game shown in time stays after it`() {
+        val pending = mutableListOf<() -> Unit>()
+        PersonalizationGames.whenDid = { _, task -> pending += task }
+        val closed = mutableListOf<String>()
+        Games.open(activity, "first", sdk, onClose = { closed += "first" })
+        idleFor(10_000)
+        Games.open(activity, "second", sdk, onClose = { closed += "second" })
+        assertEquals(listOf("first"), closed)
+        // The limit of the replaced opening does not cancel the one that replaced it.
+        idleFor(PersonalizationGames.OPEN_TIMEOUT_MS - 1)
+        assertTrue(PersonalizationGames.isOpenOrOpening)
+        assertEquals(listOf("first"), closed)
+        pending[1].invoke()
+        idle()
+        assertTrue(Games.isOpen)
+        idleFor(PersonalizationGames.OPEN_TIMEOUT_MS)
+        assertTrue("shown in time — the limit is off", Games.isOpen)
+        assertEquals(listOf("first"), closed)
+        assertEquals(listOf("second"), sessions.map { it.code })
+    }
+
+    @Test
     fun `the test mode of popups opens test games`() {
         val popups = mockk<com.personalization.popups.PopupsV3>(relaxed = true)
         every { popups.testMode } returns true
@@ -630,6 +709,26 @@ class GamesTest {
         assertEquals(0, closedPopup)
         assertEquals(listOf(31 to "click"), events)
         assertFalse(Games.isOpen)
+    }
+
+    @Test
+    fun `a popup game that gets no did in 15 s falls back to its link and the popup stays`() {
+        val pending = mutableListOf<() -> Unit>()
+        PersonalizationGames.whenDid = { _, task -> pending += task }
+        popupButton("""{"buttonText":"Играть","buttonAction":"game","gameCode":"wheel","linkHref":"https://shop.ru/fallback"}""", gamesHandler).performClick()
+        idleFor(PersonalizationGames.OPEN_TIMEOUT_MS - 1)
+        assertTrue(links.isEmpty())
+        idleFor(1)
+        assertEquals(listOf("https://shop.ru/fallback?recommended_by=popup&recommended_code=31"), links)
+        assertEquals(0, closedPopup)
+        assertEquals(listOf(31 to "click"), events)
+        assertFalse(PersonalizationGames.isOpenOrOpening)
+        // did comes later: no game, the popup does not close.
+        pending.single().invoke()
+        idle()
+        assertTrue(sessions.isEmpty())
+        assertEquals(0, closedPopup)
+        assertEquals(1, links.size)
     }
 
     @Test
