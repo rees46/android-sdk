@@ -67,6 +67,16 @@ internal object GamePage {
         return text?.substringBefore(':')?.lowercase()?.takeIf { it.isNotEmpty() }
     }
 
+    /**
+     * Origin страницы игры [pageUrl] — `https://{host}`, единственный, откуда мост принимает сообщения; не https-адрес
+     * или без хоста — `null`. Адрес страницы ([url]) без порта.
+     */
+    fun origin(pageUrl: String): String? {
+        val page = pageUrl.trim()
+        if (!page.startsWith("https://", ignoreCase = true)) return null
+        return host(page)?.let { "https://$it" }
+    }
+
     /** CDN кластера по хосту API SDK: `api.rees46.ru` → `cdn.rees46.ru`, иначе `cdn.` + хост. */
     fun cdnHost(apiDomain: String?): String {
         val host = host(apiDomain) ?: return DEFAULT_CDN_HOST

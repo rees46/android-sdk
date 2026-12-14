@@ -2,6 +2,7 @@ package com.personalization.games
 
 import android.app.Activity
 import android.content.Context
+import android.net.Uri
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
@@ -10,6 +11,8 @@ import android.widget.TextView
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.WebMessageCompat
 import com.personalization.SDK
 import com.personalization.SdkEvent
 import com.personalization.SdkEventListener
@@ -194,6 +197,47 @@ class GamesTest {
         assertTrue(device.sent.isEmpty())
         bridge.receive(JSONObject.quote(msg("ready")))
         assertEquals(1, device.sent.size)
+    }
+
+    @Test
+    fun `the origin of the game page is its https host, other addresses have none`() {
+        assertEquals("https://cdn.rees46.ru", GamePage.origin("https://cdn.rees46.ru/games/index.html#shop_id=1&code=wheel"))
+        assertEquals("https://cdn.test.rees46.ru", GamePage.origin(" HTTPS://CDN.test.rees46.ru/games/index.html"))
+        assertNull(GamePage.origin("http://cdn.rees46.ru/games/index.html"))
+        assertNull(GamePage.origin("file:///android_asset/index.html"))
+        assertNull(GamePage.origin("https:///games/index.html"))
+    }
+
+    @Test
+    fun `the bridge listener takes messages from the main frame of the game page only`() {
+        val device = Device()
+        val bridge = GameBridge("wheel", PersonalizationGameSource.SDK, null, device)
+        val heardMessages = mutableListOf<String?>()
+        val listener = GamePageMessages("https://cdn.rees46.ru") { message ->
+            heardMessages += message
+            bridge.receive(message)
+        }
+        val web = android.webkit.WebView(activity)
+        val reply = mockk<JavaScriptReplyProxy>(relaxed = true)
+        val post = { origin: String, mainFrame: Boolean ->
+            listener.onPostMessage(web, WebMessageCompat(msg("ready")), Uri.parse(origin), mainFrame, reply)
+        }
+        // Another site, a look-alike host, plain http, another port, an opaque origin, an iframe of the page itself.
+        listOf("https://evil.example", "https://cdn.rees46.ru.evil.example", "http://cdn.rees46.ru", "https://cdn.rees46.ru:8443", "null")
+            .forEach { post(it, true) }
+        post("https://cdn.rees46.ru", false)
+        listener.onPostMessage(web, WebMessageCompat(byteArrayOf(1, 2)), Uri.parse("https://cdn.rees46.ru"), true, reply)
+        assertTrue(heardMessages.isEmpty())
+        assertTrue(device.sent.isEmpty())
+        assertFalse(bridge.isReady)
+
+        post("https://cdn.rees46.ru", true)
+        assertEquals(listOf(msg("ready")), heardMessages)
+        assertEquals("the page's ready is answered with init", "init", device.sent.single().getString("type"))
+        assertTrue(bridge.isReady)
+        verify(exactly = 0) { reply.postMessage(any<String>()) }
+        assertTrue(listener.accepts("https://cdn.rees46.ru/", true))
+        assertFalse(listener.accepts(null, true))
     }
 
     @Test

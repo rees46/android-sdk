@@ -36,6 +36,10 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.WebMessageCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import com.personalization.Cancellable
 import com.personalization.LogLevel
 import com.personalization.R
@@ -390,9 +394,14 @@ internal class GameSession(
 
 /**
  * Контейнер игры: окно во весь экран поверх активности (тёмная подложка 85 %), WebView со страницей
- * игры и интерфейсом `R46GameAndroid.postMessage(json)`; ответы — `window.r46GameHost.receive(json)`.
+ * игры и объектом моста `R46GameAndroid.postMessage(json)`; ответы — `window.r46GameHost.receive(json)`.
  * Запасной крестик — пока страница не прислала `ready`. Навигация — только страница игры: другая
  * http(s)-ссылка открывается системно. «Назад» и пересоздание активности закрывают игру.
+ *
+ * Мост принимает сообщения только от страницы игры: где WebView умеет `WEB_MESSAGE_LISTENER`, объект моста —
+ * слушатель androidx.webkit с одним разрешённым origin `https://{cdn}` страницы ([GamePageMessages]), его нет
+ * в других фреймах и на других адресах. Известный риск: на старом WebView без этой функции мост — прежний
+ * `addJavascriptInterface`, его видят все фреймы страницы (и чужой iframe на ней), источник сообщения не проверить.
  */
 @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
 internal class GameDialog private constructor(
@@ -404,6 +413,9 @@ internal class GameDialog private constructor(
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var web: WebView
     private lateinit var fallbackClose: TextView
+
+    /** Мост — слушатель androidx.webkit (`true`) или `addJavascriptInterface` старого WebView. */
+    private var listening = false
     private var sensors: SensorManager? = null
     private var sensorListener: SensorEventListener? = null
 
@@ -427,7 +439,6 @@ internal class GameDialog private constructor(
             settings.domStorageEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
             settings.allowFileAccess = false
-            addJavascriptInterface(JsBridge(), JS_INTERFACE)
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     if (!request.isForMainFrame) return false
@@ -438,6 +449,8 @@ internal class GameDialog private constructor(
                 override fun shouldOverrideUrlLoading(view: WebView, url: String?): Boolean = leavePage(url)
             }
         }
+        // До загрузки: объект моста вставляется в документы, загруженные после.
+        listening = listenToPage(web)
         root.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val size = (40 * context.resources.displayMetrics.density).toInt()
         val margin = (8 * context.resources.displayMetrics.density).toInt()
@@ -473,6 +486,33 @@ internal class GameDialog private constructor(
         web.loadUrl(session.url)
     }
 
+    /**
+     * Объект моста `R46GameAndroid` на [web]: слушатель androidx.webkit только для origin страницы игры, где WebView
+     * его умеет (`true`), иначе — прежний `addJavascriptInterface` (известный риск, см. класс).
+     */
+    private fun listenToPage(web: WebView): Boolean {
+        val origin = GamePage.origin(session.url)
+        // Нет провайдера WebView, с которым говорит androidx.webkit, — как старый WebView.
+        val supported = runCatching { WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) }.getOrDefault(false)
+        if (origin != null && supported) {
+            try {
+                WebViewCompat.addWebMessageListener(web, JS_INTERFACE, setOf(origin), GamePageMessages(origin, ::onPageMessage))
+                return true
+            } catch (exception: RuntimeException) {
+                SdkLogs.log(LogLevel.WARNING, LogCodes.UI, "games: the page's message listener could not be added", sdk.logShopId, throwable = exception)
+            }
+        }
+        log("games: the WebView has no message listener, the bridge is a JavaScript interface open to every frame")
+        web.addJavascriptInterface(JsBridge(), JS_INTERFACE)
+        return false
+    }
+
+    /** Сообщение страницы — на главном потоке. */
+    private fun onPageMessage(message: String?) {
+        session.receive(message)
+        if (session.isReady) fallbackClose.visibility = android.view.View.GONE
+    }
+
     /** Ссылка с другого адреса: страница игры остаётся, http(s) уходит в систему. */
     private fun leavePage(url: String?): Boolean {
         val target = url ?: return true
@@ -498,7 +538,7 @@ internal class GameDialog private constructor(
         ForegroundActivity.removeListener(this)
         stopMotion()
         runCatching {
-            web.removeJavascriptInterface(JS_INTERFACE)
+            if (listening) WebViewCompat.removeWebMessageListener(web, JS_INTERFACE) else web.removeJavascriptInterface(JS_INTERFACE)
             web.stopLoading()
             web.destroy()
         }
@@ -590,14 +630,11 @@ internal class GameDialog private constructor(
 
     private fun log(message: String) = SdkLogs.log(LogLevel.DEBUG, LogCodes.UI, message, sdk.logShopId)
 
-    /** Интерфейс страницы: зовётся на потоке WebView, мост — на главном. */
+    /** Интерфейс страницы старого WebView: зовётся на потоке WebView, мост — на главном. */
     private inner class JsBridge {
         @JavascriptInterface
         fun postMessage(message: String?) {
-            handler.post {
-                session.receive(message)
-                if (session.isReady) fallbackClose.visibility = android.view.View.GONE
-            }
+            handler.post { onPageMessage(message) }
         }
     }
 
@@ -622,4 +659,32 @@ internal class GameDialog private constructor(
             }
         }
     }
+}
+
+/**
+ * Сообщения страницы игры через androidx.webkit: WebView вставляет объект моста только во фреймы с origin страницы
+ * [origin] (`https://{cdn}`), и страница зовёт его `postMessage(json)`. Слушатель сам ещё раз проверяет источник
+ * ([accepts]) и отдаёт [onMessage] строку только главного фрейма страницы игры; ответы страница получает, как прежде,
+ * через `window.r46GameHost.receive` — `replyProxy` она не слушает. Зовётся на главном потоке.
+ */
+internal class GamePageMessages(
+    private val origin: String,
+    private val onMessage: (String?) -> Unit
+) : WebViewCompat.WebMessageListener {
+
+    override fun onPostMessage(
+        view: WebView,
+        message: WebMessageCompat,
+        sourceOrigin: Uri,
+        isMainFrame: Boolean,
+        replyProxy: JavaScriptReplyProxy
+    ) {
+        if (!accepts(sourceOrigin.toString(), isMainFrame)) return
+        if (message.type != WebMessageCompat.TYPE_STRING) return
+        onMessage(message.data)
+    }
+
+    /** Из главного фрейма и с origin страницы игры: схема, хост и порт те же. */
+    fun accepts(sourceOrigin: String?, isMainFrame: Boolean): Boolean =
+        isMainFrame && sourceOrigin != null && sourceOrigin.trimEnd('/').lowercase(java.util.Locale.ROOT) == origin
 }
