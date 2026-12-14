@@ -60,6 +60,8 @@ class GamesTest {
     private val heard = mutableListOf<SdkEvent>()
     private val listener = SdkEventListener { heard += it }
     private val sessions = mutableListOf<GameSession>()
+    /** The SDK's delivery of events to the main thread: the tests replace it and give it back, other classes need it. */
+    private val mainThreadPost = SdkEvents.post
 
     @Before
     fun setUp() {
@@ -85,6 +87,7 @@ class GamesTest {
         PersonalizationGames.close()
         PersonalizationGames.resetForTests()
         SdkEvents.clear()
+        SdkEvents.post = mainThreadPost
         StoriesApiV3.runner = { Thread(it).start() }
         StoriesApiV3.http = StoriesApiV3.defaultHttp
         ShadowDialog.getShownDialogs().forEach { it.dismiss() }
