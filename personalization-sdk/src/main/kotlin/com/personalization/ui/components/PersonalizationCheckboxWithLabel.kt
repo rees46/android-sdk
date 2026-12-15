@@ -2,11 +2,11 @@ package com.personalization.ui.components
 
 import android.content.Context
 import android.util.AttributeSet
-import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.CheckBox
 import android.widget.LinearLayout
-import androidx.appcompat.widget.AppCompatTextView
-import androidx.core.widget.TextViewCompat
 import com.personalization.ui.PersonalizationTheme
 import com.personalization.R
 
@@ -14,8 +14,8 @@ import com.personalization.R
  * Чекбокс с подписью.
  *
  * Источник: Figma Mobile SDK UI Kit, фрейм Checkbox with Label (205:10151).
- * Зазор 8, подпись 16/20 обычного начертания; в disabled подпись уходит
- * в Text/Hint.
+ * Зазор 8, подпись обычного начертания 16/20 (MD) или 14/20 (SM); в disabled
+ * подпись уходит в Text/Hint. Чекбокс в обоих размерах один и тот же.
  */
 class PersonalizationCheckboxWithLabel @JvmOverloads constructor(
     context: Context,
@@ -23,8 +23,19 @@ class PersonalizationCheckboxWithLabel @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : LinearLayout(context, attrs, defStyleAttr) {
 
+    enum class Size(internal val textSizeSp: Int, internal val lineHeightSp: Int) {
+        MD(16, 20),
+        SM(14, 20)
+    }
+
     private val checkbox = PersonalizationCheckbox(context)
-    private val label = AppCompatTextView(context)
+    private val label = PersonalizationTextView(context)
+
+    var size: Size = Size.MD
+        set(value) {
+            field = value
+            applySize()
+        }
 
     var text: CharSequence?
         get() = label.text
@@ -54,17 +65,23 @@ class PersonalizationCheckboxWithLabel @JvmOverloads constructor(
             marginStart = resources.getDimensionPixelSize(R.dimen.personalization_spacing_md)
         })
 
-        label.includeFontPadding = false
-        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-        TextViewCompat.setLineHeight(
-            label,
-            TypedValue.applyDimension(
-                TypedValue.COMPLEX_UNIT_SP, 20f, resources.displayMetrics
-            ).toInt()
-        )
+        // Для чтеца строка — один чекбокс с подписью.
+        checkbox.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        PersonalizationTouchTarget.install(this)
 
         setOnClickListener { checkbox.performClick() }
+        applySize()
         applyEnabledState()
+    }
+
+    private fun applySize() = label.kitText(size.textSizeSp, size.lineHeightSp)
+
+    override fun getAccessibilityClassName(): CharSequence = CheckBox::class.java.name
+
+    override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        info.isCheckable = true
+        info.isChecked = checkState == PersonalizationCheckbox.CheckState.CHECKED
     }
 
     override fun setEnabled(enabled: Boolean) {

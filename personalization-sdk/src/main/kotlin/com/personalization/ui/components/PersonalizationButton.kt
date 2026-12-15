@@ -7,8 +7,10 @@ import android.graphics.drawable.StateListDrawable
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.Gravity
+import android.widget.Button
 import android.widget.LinearLayout
 import androidx.annotation.ColorInt
+import androidx.annotation.ColorRes
 import androidx.annotation.DrawableRes
 import androidx.appcompat.widget.AppCompatImageView
 import androidx.appcompat.widget.AppCompatTextView
@@ -43,7 +45,7 @@ class PersonalizationButton @JvmOverloads constructor(
         val paddingWideRes: Int,
         /** Горизонтальный отступ со стороны с иконкой. */
         val paddingNarrowRes: Int,
-        /** Горизонтальный отступ кнопки-иконки: у LG он 12 при вертикальном 8, у остальных равен вертикальному. */
+        /** Отступ кнопки-иконки со всех сторон; кнопка при этом не меньше [MIN_ICON_ONLY_DP] (SM). */
         val paddingIconOnlyRes: Int,
         val iconSizeDp: Int
     ) {
@@ -57,7 +59,7 @@ class PersonalizationButton @JvmOverloads constructor(
             R.dimen.personalization_spacing_md,
             R.dimen.personalization_spacing_xl3,
             R.dimen.personalization_spacing_xl,
-            R.dimen.personalization_spacing_lg,
+            R.dimen.personalization_spacing_md,
             32
         ),
         MD(
@@ -153,6 +155,21 @@ class PersonalizationButton @JvmOverloads constructor(
             applyColors()
         }
 
+    /** Заливка Semantic/Danger со светлой подписью и иконкой — удаление в просмотре фото. */
+    internal var danger: Boolean = false
+        set(value) {
+            field = value
+            applyColors()
+        }
+
+    /** Цвет иконок вместо цвета подписи; у неактивной кнопки он общий. `null` — как у подписи. */
+    @ColorRes
+    internal var iconColorRes: Int? = null
+        set(value) {
+            field = value
+            applyColors()
+        }
+
     /** Иконка перед текстом. Без текста кнопка становится кнопкой-иконкой. */
     @DrawableRes
     var iconStart: Int? = null
@@ -199,6 +216,8 @@ class PersonalizationButton @JvmOverloads constructor(
         applyStyle()
     }
 
+    override fun getAccessibilityClassName(): CharSequence = Button::class.java.name
+
     private fun applyStyle() {
         applyTypography()
         applyColors()
@@ -210,7 +229,11 @@ class PersonalizationButton @JvmOverloads constructor(
             TypedValue.COMPLEX_UNIT_PX,
             resources.getDimension(size.fontSizeRes)
         )
-        TextViewCompat.setLineHeight(label, resources.getDimensionPixelSize(size.lineHeightRes))
+        val lineHeight = resources.getDimensionPixelSize(size.lineHeightRes)
+        TextViewCompat.setLineHeight(label, lineHeight)
+        // Интерлиньяж последней строки Android не добавляет: кнопка с одной подписью
+        // выходила ниже макета (MD около 35 вместо 40).
+        label.minHeight = lineHeight
         // В макете трекинг задан в px, у Android он в em.
         label.setLetterSpacingCompat(
             if (size.letterSpacingPx == 0f) {
@@ -222,7 +245,7 @@ class PersonalizationButton @JvmOverloads constructor(
     }
 
     private fun applyColors() {
-        val backgroundDefault = when (buttonView) {
+        val backgroundDefault = if (danger) R.color.personalization_semantic_danger else when (buttonView) {
             // Кнопка привязана к Brand/Primary, а не к Button/Primary — так в макете.
             ButtonView.PRIMARY -> R.color.personalization_brand_primary
             ButtonView.SECONDARY ->
@@ -230,7 +253,7 @@ class PersonalizationButton @JvmOverloads constructor(
                 else R.color.personalization_button_secondary
             ButtonView.GHOST -> R.color.personalization_background_transparent
         }
-        val backgroundPressed = when (buttonView) {
+        val backgroundPressed = if (danger) R.color.personalization_semantic_danger_subtle else when (buttonView) {
             ButtonView.PRIMARY -> R.color.personalization_button_primary_focus
             // Ghost в нажатии красится тем же, что и Secondary.
             ButtonView.SECONDARY, ButtonView.GHOST -> R.color.personalization_button_secondary_focus
@@ -251,27 +274,25 @@ class PersonalizationButton @JvmOverloads constructor(
             addState(intArrayOf(), fill(backgroundDefault, radius))
         }
 
-        val foregroundDefault = if (buttonView == ButtonView.PRIMARY || onDark) {
-            R.color.personalization_text_light_primary
-        } else {
-            R.color.personalization_text_primary
-        }
-        val foregroundDisabled = if (buttonView == ButtonView.PRIMARY || onDark) {
-            R.color.personalization_text_light_hint
-        } else {
-            R.color.personalization_text_hint
-        }
-        val foreground = ColorStateList(
+        val light = buttonView == ButtonView.PRIMARY || onDark || danger
+        val foregroundDefault =
+            if (light) R.color.personalization_text_light_primary else R.color.personalization_text_primary
+        val foregroundDisabled =
+            if (light) R.color.personalization_text_light_hint else R.color.personalization_text_hint
+        label.setTextColor(foreground(foregroundDefault, foregroundDisabled))
+        val icons = foreground(iconColorRes ?: foregroundDefault, foregroundDisabled)
+        ImageViewCompat.setImageTintList(iconStartView, icons)
+        ImageViewCompat.setImageTintList(iconEndView, icons)
+    }
+
+    private fun foreground(default: Int, disabled: Int): ColorStateList =
+        ColorStateList(
             arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
             intArrayOf(
-                PersonalizationTheme.color(context, foregroundDisabled),
-                PersonalizationTheme.color(context, foregroundDefault)
+                PersonalizationTheme.color(context, disabled),
+                PersonalizationTheme.color(context, default)
             )
         )
-        label.setTextColor(foreground)
-        ImageViewCompat.setImageTintList(iconStartView, foreground)
-        ImageViewCompat.setImageTintList(iconEndView, foreground)
-    }
 
     private fun applyMetrics() {
         val iconSize = dpToPx(size.iconSizeDp)
@@ -288,9 +309,13 @@ class PersonalizationButton @JvmOverloads constructor(
         val narrow = resources.getDimensionPixelSize(size.paddingNarrowRes)
 
         if (!label.isVisible) {
-            // Кнопка-иконка: по вертикали как у текстовой, по горизонтали своё — 12/8/4.
-            val horizontal = resources.getDimensionPixelSize(size.paddingIconOnlyRes)
-            setPadding(horizontal, vertical, horizontal, vertical)
+            // Кнопка-иконка квадратная: 48, 40 и 32. У SM иконка 20 с отступом 4 меньше 32 —
+            // недостающее добавлено отступу поровну.
+            val padding = resources.getDimensionPixelSize(size.paddingIconOnlyRes)
+            val extra = (dpToPx(MIN_ICON_ONLY_DP) - iconSize - padding * 2).coerceAtLeast(0)
+            val start = padding + extra / 2
+            val end = padding + extra - extra / 2
+            setPadding(start, start, end, end)
             return
         }
         setPadding(
@@ -314,4 +339,8 @@ class PersonalizationButton @JvmOverloads constructor(
 
     private fun pxToSp(px: Float): Float =
         px / resources.displayMetrics.scaledDensity
+
+    private companion object {
+        const val MIN_ICON_ONLY_DP = 32
+    }
 }

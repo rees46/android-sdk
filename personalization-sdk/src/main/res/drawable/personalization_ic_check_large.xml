@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Иконка check-large дизайн-системы. Перекрашивается через android:tint
+  или app:tint на ImageView — цвет здесь чёрный по умолчанию.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp"
+    android:height="20dp"
+    android:viewportWidth="20"
+    android:viewportHeight="20">
+    <path
+        android:pathData="M16.1206 4.87056C16.3646 4.62648 16.7603 4.62648 17.0043 4.87056C17.2484 5.11464 17.2484 5.51027 17.0043 5.75435L8.56685 14.1918C8.32277 14.4359 7.92714 14.4359 7.68306 14.1918L3.62056 10.1293C3.37648 9.88527 3.37648 9.48964 3.62056 9.24556C3.86464 9.00148 4.26027 9.00148 4.50435 9.24556L8.12495 12.8662L16.1206 4.87056Z"
+        android:fillColor="#000000"/>
+</vector>

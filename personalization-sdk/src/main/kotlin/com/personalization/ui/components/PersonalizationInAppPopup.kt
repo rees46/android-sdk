@@ -15,6 +15,7 @@ import android.widget.LinearLayout
 import androidx.appcompat.widget.AppCompatImageView
 import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.view.isVisible
+import androidx.core.widget.ImageViewCompat
 import androidx.core.widget.TextViewCompat
 import com.personalization.R
 import com.personalization.ui.PersonalizationTheme
@@ -121,11 +122,14 @@ class PersonalizationInAppPopup @JvmOverloads constructor(
             applyVisibility()
         }
 
-    /** Иконка вида [ContentView.ICON]. */
+    /**
+     * Иконка вида [ContentView.ICON]. `null` — иконка макета, щит с галочкой Semantic/Success;
+     * своя иконка хоста идёт в своих цветах.
+     */
     var icon: Int? = null
         set(value) {
             field = value
-            value?.let(iconView::setImageResource)
+            applyIcon()
         }
 
     /** Картинку грузит хост — кит не тянет сеть. */
@@ -142,6 +146,7 @@ class PersonalizationInAppPopup @JvmOverloads constructor(
         backgroundImage.scaleType = ImageView.ScaleType.CENTER_CROP
         topImage.scaleType = ImageView.ScaleType.FIT_CENTER
         iconView.adjustViewBounds = true
+        applyIcon()
 
         titleView.includeFontPadding = false
         titleView.typeface = PersonalizationTheme.typeface(context, emphasized = true)
@@ -160,6 +165,8 @@ class PersonalizationInAppPopup @JvmOverloads constructor(
         closeIcon.buttonView = PersonalizationButton.ButtonView.SECONDARY
         closeIcon.rounded = true
         closeIcon.iconStart = R.drawable.personalization_ic_cross_large
+        // Button/Close button: иконка Text/Secondary.
+        closeIcon.iconColorRes = R.color.personalization_text_secondary
         closeIcon.setOnClickListener { onClose?.invoke() }
         closeBacking.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
@@ -268,6 +275,17 @@ class PersonalizationInAppPopup @JvmOverloads constructor(
         closeButton.onDark = overImage
 
         imageLoader?.invoke(if (overImage) backgroundImage else topImage)
+    }
+
+    private fun applyIcon() {
+        val own = icon
+        if (own != null) {
+            iconView.setImageResource(own)
+            ImageViewCompat.setImageTintList(iconView, null)
+        } else {
+            iconView.setImageResource(R.drawable.personalization_ic_check_shield)
+            ImageViewCompat.setImageTintList(iconView, PersonalizationTheme.colorStateList(context, R.color.personalization_semantic_success))
+        }
     }
 
     private fun applyTypography(modal: Boolean) {

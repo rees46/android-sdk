@@ -7,7 +7,6 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.widget.LinearLayout
 import androidx.appcompat.widget.AppCompatImageView
-import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.view.isVisible
 import androidx.core.widget.ImageViewCompat
 import androidx.core.widget.TextViewCompat
@@ -18,7 +17,8 @@ import com.personalization.R
  * Тег дизайн-системы.
  *
  * Источник: Figma Mobile SDK UI Kit, секция Tag (243:10993).
- * В макете только размер MD, поэтому размера в API нет.
+ * В макете только размер MD, поэтому размера в API нет. Крестик бледнее текста: у основного
+ * тега Text/Light Hint, у второстепенного Text/Hint.
  */
 class PersonalizationTag @JvmOverloads constructor(
     context: Context,
@@ -28,7 +28,7 @@ class PersonalizationTag @JvmOverloads constructor(
 
     enum class TagView { PRIMARY, SECONDARY }
 
-    private val label = AppCompatTextView(context)
+    private val label = PersonalizationTextView(context)
     private val removeIcon = AppCompatImageView(context)
 
     var text: CharSequence?
@@ -82,9 +82,13 @@ class PersonalizationTag @JvmOverloads constructor(
             else R.color.personalization_text_primary
         )
         label.setTextColor(textColor)
+        val crossColor = PersonalizationTheme.color(context,
+            if (isPrimary) R.color.personalization_text_light_hint
+            else R.color.personalization_text_hint
+        )
         ImageViewCompat.setImageTintList(
             removeIcon,
-            android.content.res.ColorStateList.valueOf(textColor)
+            android.content.res.ColorStateList.valueOf(crossColor)
         )
 
         background = GradientDrawable().apply {

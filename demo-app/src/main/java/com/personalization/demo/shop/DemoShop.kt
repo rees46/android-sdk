@@ -9,13 +9,11 @@ import com.personalization.OnClickListener
 import com.personalization.R as SdkR
 import com.personalization.Product
 import com.personalization.SDK
-import com.personalization.api.OnApiCallbackListener
-import com.personalization.api.models.tracking.TrackingItem
 import com.personalization.demo.openGameLink
 import com.personalization.ui.PersonalizationTheme
+import com.personalization.ui.components.PersonalizationProduct
 import com.personalization.ui.components.PersonalizationToast
 import com.personalization.ui.widgets.PersonalizationSearchResultsScreen
-import org.json.JSONObject
 
 /**
  * "Shop" tab — a small shop put together from the UI kit and the public SDK methods, the way a host
@@ -24,14 +22,18 @@ import org.json.JSONObject
  *   top-level categories;
  * - Category ([ShopCategory]) — the kit's category screen: `getCategory` with filters and sorting;
  * - Product ([ShopProduct]) — `getProductInfo`, the view tracked, similar products under it;
- * - Search ([ShopSearch]) — the kit's search results screen.
+ * - Search ([ShopSearch]) — the kit's search results screen;
+ * - Cart ([ShopCart]) — the lines of [cart] with "Select all", the cart bar and the simplified purchase;
+ * - Order placed ([ShopOrderPlaced]) — "Thank you for your order" after it.
  *
- * Home has the instant search field behind its search button ([ShopSearchBar]); Search and Category sort
- * with the shop's sheet ([pickSort]). There is no app bar over the shop: every screen starts under the
- * status bar.
+ * Every screen has the kit's Header on top ([header]): the shop's title and the cart with the number of
+ * units in it. Home has the instant search field under it ([ShopSearchBar]); Search and Category sort with
+ * the shop's sheet ([pickSort]). There is no app bar over the shop.
  *
- * There is no cart screen: "Add to cart" anywhere tracks the event and shows the kit's toast.
- * Attribution of the recommender block is set by the block itself before it hands over a product.
+ * The cart and the favorites are the demo's own stores ([CartStore], [FavoritesStore]), kept between
+ * launches, and send the SDK's cart and favorites events. "Add to cart" anywhere puts a snapshot of the
+ * product into the cart and shows the kit's toast. Attribution of the recommender block is set by the
+ * block itself before it hands over a product.
  */
 internal class DemoShop(
     val context: Context,
@@ -41,6 +43,18 @@ internal class DemoShop(
     container: FrameLayout
 ) {
     private val navigator = ShopNavigator(container, ::screen) { route -> onScreen?.invoke(route.screen) }
+
+    private val stores = storesOf(context, sdk, shopId)
+    private val server get() = stores.server
+
+    /**
+     * The demo's cart: lines of product snapshots, kept between launches. One per shop for the whole process:
+     * a recreated activity (rotation, the theme) finds the same cart, and late answers land in it.
+     */
+    val cart: CartStore get() = stores.cart
+
+    /** The demo's favorites: the hearts of the cart rows. One per shop for the whole process, as [cart]. */
+    val favorites: FavoritesStore get() = stores.favorites
 
     /** Code of the shop screen on top, for popups v3. */
     val currentScreen: String get() = navigator.top.screen
@@ -58,6 +72,19 @@ internal class DemoShop(
     /** A screen's own back button. */
     fun close() {
         navigator.pop()
+    }
+
+    /** "Continue shopping": back to Home. */
+    fun home() = navigator.home()
+
+    /**
+     * The simplified purchase of the cart lines [ids]: Order placed takes the cart's place first, then the
+     * bought lines leave the cart — the empty cart never flashes.
+     */
+    fun buy(ids: List<String>) {
+        if (cart.lines.none { it.id in ids }) return
+        navigator.replace(ShopRoute.OrderPlaced)
+        cart.purchase(ids)
     }
 
     /** System back; `false` — the shop is at Home with nothing open. */
@@ -83,32 +110,57 @@ internal class DemoShop(
         }
     }
 
-    /** The cart of the demo: the `cart` event and a toast, no cart screen. */
-    fun addToCart(anchor: View, itemId: String, price: Double? = null) {
-        sdk.tracking.addToCart(
-            item = TrackingItem(id = itemId, price = price),
-            listener = object : OnApiCallbackListener() {
-                override fun onSuccess(response: JSONObject?) {
-                    Log.d(TAG, "addToCart($itemId) sent")
-                }
+    /** "Add to cart": the product's snapshot goes into the cart (with its cart event), and the toast. */
+    fun addToCart(anchor: View, product: CartProduct) {
+        PersonalizationToast.show(anchor, if (cart.add(product)) ADDED_TEXT else NOT_ADDED_TEXT)
+    }
 
-                override fun onError(code: Int, msg: String?) {
-                    Log.w(TAG, "addToCart($itemId) failed: $code $msg")
-                }
-            }
-        )
-        PersonalizationToast.show(anchor, "Added to cart")
+    /**
+     * "Add to cart" of a kit recommender card of the block [blockCode], whose prices are text: the product
+     * info first, for the numbers, the currency, the name and the picture; the card's own texts when it does
+     * not come, and nothing when neither has a price. The event carries the block's source of this tap. The
+     * toast shows once the line is in the cart, and only while the screen that asked is on screen; a repeat
+     * tap while the product info is on its way is ignored.
+     */
+    fun addToCart(anchor: View, card: PersonalizationProduct, blockCode: String?) {
+        cart.addFrom(server, card.id, blockCode?.let(::CartSource), fallback = { card.toCartProduct() }) { added ->
+            if (anchor.isShown) PersonalizationToast.show(anchor, if (added) ADDED_TEXT else NOT_ADDED_TEXT)
+        }
     }
 
     private fun screen(route: ShopRoute, restored: Boolean): ShopScreen = when (route) {
-        ShopRoute.Home -> ShopHome(this)
-        is ShopRoute.Category -> ShopCategory(this, route)
-        is ShopRoute.Product -> ShopProduct(this, route, trackView = !restored)
-        is ShopRoute.Search -> ShopSearch(this, route)
+        ShopRoute.Home -> HeaderedScreen(this, ShopHome(this))
+        is ShopRoute.Category -> HeaderedScreen(this, ShopCategory(this, route))
+        is ShopRoute.Product -> HeaderedScreen(this, ShopProduct(this, route, trackView = !restored))
+        is ShopRoute.Search -> HeaderedScreen(this, ShopSearch(this, route))
+        ShopRoute.Cart -> HeaderedScreen(this, ShopCart(this), onCartScreen = true)
+        ShopRoute.OrderPlaced -> HeaderedScreen(this, ShopOrderPlaced(this))
     }
 
     private companion object {
         const val TAG = "DemoShop"
+        const val ADDED_TEXT = "Added to cart"
+        const val NOT_ADDED_TEXT = "Could not add to cart"
+
+        /** The cart, the favorites and their server of a shop: one set per process. */
+        class Stores(val cart: CartStore, val favorites: FavoritesStore, val server: SdkCartServer)
+
+        private val stores = mutableMapOf<String, Stores>()
+
+        /**
+         * The stores of [shopId], made once per process; the first time, an empty cart takes the customer's
+         * cart from the server.
+         */
+        fun storesOf(context: Context, sdk: SDK, shopId: String): Stores = stores.getOrPut(shopId) {
+            val storage = PrefsStorage(context.applicationContext, shopId)
+            val events = SdkShopEvents(sdk)
+            val server = SdkCartServer(sdk)
+            Stores(
+                cart = CartStore(storage, events, log = { Log.w(TAG, it) }),
+                favorites = FavoritesStore(storage, events, log = { Log.w(TAG, it) }),
+                server = server
+            ).also { it.cart.restore(server) }
+        }
     }
 }
 
@@ -126,7 +178,7 @@ internal class ShopSearch(private val shop: DemoShop, route: ShopRoute.Search) :
         useShopFacetTitles()
         onBack = { shop.close() }
         onProductClick = { product -> shop.open(ShopRoute.Product(product.id)) }
-        onProductAction = { product -> shop.addToCart(this, product.id, product.price) }
+        onProductAction = { product -> shop.addToCart(this, product.toCartProduct()) }
         query = route.query
     }
 

@@ -128,5 +128,7 @@ dependencies {
     }
 
     testImplementation 'junit:junit:4.13.2'
+    // The cart store keeps its lines as JSON: the real org.json in unit tests, not the stub of android.jar.
+    testImplementation 'org.json:json:20231013'
 }
 

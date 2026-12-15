@@ -146,7 +146,7 @@ class PersonalizationStoryUsedProducts @JvmOverloads constructor(
 
         toggle.visibility = if (hasProducts && (open || toggleWhenCollapsed)) View.VISIBLE else View.GONE
         toggle.text = if (open) hideText else showText
-        toggle.iconEnd = if (open) R.drawable.personalization_ic_angle_down else R.drawable.personalization_ic_angle_up
+        toggle.iconEnd = if (open) R.drawable.personalization_ic_angle_large_down else R.drawable.personalization_ic_angle_large_up
 
         sound.visibility = if (showSoundButton) View.VISIBLE else View.GONE
         row.visibility = if (toggleWhenCollapsed || toggle.visibility == View.VISIBLE || showSoundButton) View.VISIBLE else View.GONE

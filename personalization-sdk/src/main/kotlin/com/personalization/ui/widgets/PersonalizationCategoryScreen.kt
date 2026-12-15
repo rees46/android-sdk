@@ -34,6 +34,13 @@ class PersonalizationCategoryScreen @JvmOverloads constructor(
             if (changed) scheduleReload()
         }
 
+    /** Нажатие на стрелку рядом с названием: подкатегории показывает хост. `null` — без стрелки. */
+    var onSubcategories: (() -> Unit)?
+        get() = title.onSubcategories
+        set(value) {
+            title.onSubcategories = value
+        }
+
     // Категория, просмотр которой уже отправлен этим экраном.
     private var trackedCategory: String? = null
 

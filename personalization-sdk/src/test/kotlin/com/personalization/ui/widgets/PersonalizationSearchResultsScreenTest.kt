@@ -21,6 +21,7 @@ import com.personalization.api.responses.search.SizeFilter
 import com.personalization.ui.components.PersonalizationButton
 import com.personalization.ui.components.PersonalizationEmptyState
 import com.personalization.ui.components.PersonalizationFilters
+import com.personalization.ui.components.PersonalizationHeartBadge
 import com.personalization.ui.components.PersonalizationProductCard
 import io.mockk.Runs
 import io.mockk.every
@@ -69,6 +70,15 @@ class PersonalizationSearchResultsScreenTest {
         every { tracking.search(any(), any<OnApiCallbackListener>()) } just Runs
         screen = PersonalizationSearchResultsScreen(context)
         screen.attach(sdk)
+    }
+
+    @Test
+    fun `the title stands right under the host's header, the paddings of the design`() {
+        val dp = context.resources.displayMetrics.density
+        assertEquals(0, screen.catalog.paddingTop)
+        assertEquals((16 * dp).toInt(), screen.catalog.paddingLeft)
+        assertEquals(0, screen.filters.paddingTop)
+        assertEquals((8 * dp).toInt(), screen.title.paddingBottom)
     }
 
     @Test
@@ -171,6 +181,36 @@ class PersonalizationSearchResultsScreenTest {
         screen.catalog.scrollBy(0, 20_000)
 
         verify(exactly = 2) { search.searchFull(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a heart gives the SDK product to the host and tracks nothing`() {
+        screen.query = "boots"
+        idle()
+        answers.last()(response(total = 40, page = 0))
+        assertNull(screen.catalog.onFavoriteChange)
+
+        val favorites = mutableListOf<Pair<Product, Boolean>>()
+        screen.favoriteIds = setOf("p1")
+        screen.onFavoriteChange = { product, favorite -> favorites += product to favorite }
+        assertEquals(setOf("p1"), screen.catalog.favoriteIds)
+        layOut(screen)
+        val hearts = descendants<PersonalizationHeartBadge>(screen)
+        assertEquals(listOf(false, true), hearts.take(2).map { it.isChecked })
+        hearts[0].performClick()
+        hearts[1].performClick()
+
+        assertEquals(listOf("p0" to true, "p1" to false), favorites.map { it.first.id to it.second })
+        assertEquals(setOf("p0"), screen.favoriteIds)
+        verify(exactly = 0) { tracking.setSource(any()) }
+
+        // The next page reads the same set.
+        screen.favoriteIds = setOf("p25")
+        screen.loadMore()
+        answers.last()(response(total = 40, page = 1))
+        assertEquals(setOf("p25"), screen.favoriteIds)
+        screen.onFavoriteChange = null
+        assertNull(screen.catalog.onFavoriteChange)
     }
 
     @Test

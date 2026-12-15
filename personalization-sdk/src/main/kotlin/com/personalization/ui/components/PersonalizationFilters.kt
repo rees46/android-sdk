@@ -19,8 +19,8 @@ import com.personalization.ui.PersonalizationTheme
  *
  * Источник: Figma Mobile SDK UI Kit, страница SearchResultsScreen — Search Results/Filters
  * (203:8083) и /Filters Dark Theme (241:10831). Заголовок — [PersonalizationTitle] c
- * ghost-кнопкой `cross-large` (Title/Filters, 204:8340). Секции двух видов: диапазон
- * «From — to» из двух [PersonalizationInputField] MD и список
+ * ghost-кнопкой `cross-large` Text/Hint (Title/Filters, 204:8340). Секции двух видов: диапазон
+ * «From — to» из двух [PersonalizationInputField] MD, поровну по ширине, и список
  * [PersonalizationCheckboxWithLabel] с [PersonalizationAccordion] «показать ещё».
  * Внизу [PersonalizationButton] MD: secondary «Reset» и primary «Apply» поровну.
  * Шаг между секциями 16, внутри секции 12, заголовок секции — LG/Emphasized 18/28.
@@ -116,6 +116,7 @@ class PersonalizationFilters @JvmOverloads constructor(
         closeButton.size = PersonalizationButton.Size.MD
         closeButton.buttonView = PersonalizationButton.ButtonView.GHOST
         closeButton.iconStart = R.drawable.personalization_ic_cross_large
+        closeButton.iconColorRes = R.color.personalization_text_hint
         closeButton.setOnClickListener { onClose?.invoke() }
         title.setTrailing(closeButton)
         addView(title, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -174,7 +175,7 @@ class PersonalizationFilters @JvmOverloads constructor(
     }
 
     private fun heading(text: CharSequence): AppCompatTextView =
-        AppCompatTextView(context).apply {
+        PersonalizationTextView(context).apply {
             this.text = text
             includeFontPadding = false
             typeface = PersonalizationTheme.typeface(context, emphasized = true)
@@ -184,7 +185,7 @@ class PersonalizationFilters @JvmOverloads constructor(
         }
 
     private fun bodyLabel(text: CharSequence): AppCompatTextView =
-        AppCompatTextView(context).apply {
+        PersonalizationTextView(context).apply {
             this.text = text
             includeFontPadding = false
             typeface = PersonalizationTheme.typeface(context, emphasized = false)
@@ -209,6 +210,8 @@ class PersonalizationFilters @JvmOverloads constructor(
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(bodyLabel(section.fromLabel), LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+            // Поля делят ширину поровну: в светлом макете они по 80, в тёмном растянуты, а 80
+            // обрезает длинные цены и крупный шрифт.
             addView(fromField, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = gap })
             addView(bodyLabel(section.toLabel), LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = gap })
             addView(toField, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = gap })

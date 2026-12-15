@@ -110,6 +110,25 @@ class PersonalizationCheckboxTest {
     }
 
     @Test
+    fun `the mark of a disabled checkbox is the light hint, an own colour wins`() {
+        val checkbox = PersonalizationCheckbox(context).apply { isEnabled = false }
+        val hint = listOf(token(R.color.personalization_text_light_hint))
+        assertEquals(hint, draw(checkbox, PersonalizationCheckbox.CheckState.CHECKED).glyphs)
+        assertEquals(hint, draw(checkbox, PersonalizationCheckbox.CheckState.INDETERMINATE).glyphs)
+        checkbox.checkmarkColor = 0xFF111827.toInt()
+        assertEquals(listOf(0xFF111827.toInt()), draw(checkbox, PersonalizationCheckbox.CheckState.CHECKED).glyphs)
+    }
+
+    @Test
+    fun `a screen reader gets a checkbox with its state`() {
+        val checkbox = PersonalizationCheckbox(context)
+        assertEquals("android.widget.CheckBox", checkbox.node().className)
+        assertEquals(false, checkbox.node().isChecked)
+        checkbox.checkState = PersonalizationCheckbox.CheckState.CHECKED
+        assertEquals(true, checkbox.node().isChecked)
+    }
+
+    @Test
     fun `colors can be set back to the tokens`() {
         val checkbox = PersonalizationCheckbox(context).apply { uncheckedColor = 0xFFFEF3C7.toInt() }
         checkbox.uncheckedColor = null

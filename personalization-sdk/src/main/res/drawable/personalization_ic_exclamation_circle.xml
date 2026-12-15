@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Иконка exclamation-circle дизайн-системы. Перекрашивается через android:tint
+  или app:tint на ImageView — цвет здесь чёрный по умолчанию.
+  fillType требует API 24; ниже отрабатывает VectorDrawableCompat
+  из appcompat, который уже в зависимостях.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:pathData="M24 31.5C25.2426 31.5 26.25 32.5074 26.25 33.75C26.25 34.9926 25.2426 36 24 36C22.7574 36 21.75 34.9926 21.75 33.75C21.75 32.5074 22.7574 31.5 24 31.5Z"
+        android:fillColor="#000000"/>
+    <path
+        android:pathData="M24 12C24.8284 12 25.5 12.6716 25.5 13.5V27C25.5 27.8284 24.8284 28.5 24 28.5C23.1716 28.5 22.5 27.8284 22.5 27V13.5C22.5 12.6716 23.1716 12 24 12Z"
+        android:fillColor="#000000"/>
+    <path
+        android:pathData="M24 3C35.598 3 45 12.402 45 24C45 35.598 35.598 45 24 45C12.402 45 3 35.598 3 24C3 12.402 12.402 3 24 3ZM24 6C14.0589 6 6 14.0589 6 24C6 33.9411 14.0589 42 24 42C33.9411 42 42 33.9411 42 24C42 14.0589 33.9411 6 24 6Z"
+        android:fillColor="#000000"
+        android:fillType="evenOdd"/>
+</vector>

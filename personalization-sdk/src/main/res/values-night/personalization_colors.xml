@@ -2,7 +2,7 @@
 <!--
   Цвета дизайн-системы, тёмная тема.
   Figma Mobile SDK UI Kit (SSwS49L1fG1psWA7xbakV6), коллекция переменных Color,
-  режимы Light и Dark. Сверено 2026-09-23.
+  режимы Light и Dark. Сверено 2026-11-24.
 
   Формат #AARRGGBB. Значения ниже уже с прозрачностью,
   отдельного альфа-канала выставлять не нужно.
@@ -11,16 +11,59 @@
 
     <!-- brand -->
     <color name="personalization_brand_primary">#FF007DF2</color>
+    <color name="personalization_brand_primary_heavy">#FF32AFFF</color>
+    <!-- Brand/Primary с прозрачностью 65%. -->
+    <color name="personalization_brand_primary_subtle">#A6007DF2</color>
+    <color name="personalization_brand_secondary">#FF737373</color>
+    <color name="personalization_brand_secondary_heavy">#FFCCCCCC</color>
+    <!-- Brand/Secondary с прозрачностью 65%. -->
+    <color name="personalization_brand_secondary_subtle">#A6737373</color>
+    <color name="personalization_brand_white">#FFFFFFFF</color>
+    <color name="personalization_brand_black">#FF000000</color>
+    <color name="personalization_brand_background">#FF0D0D0D</color>
 
     <!-- neutral: полупрозрачная ступень, одинаково заметна на любом фоне — заглушки картинок -->
     <color name="personalization_neutral_50">#0DFFFFFF</color>
     <color name="personalization_neutral_100">#1AFFFFFF</color>
+    <!-- старшие ступени той же шкалы -->
+    <color name="personalization_neutral_200">#33FFFFFF</color>
+    <color name="personalization_neutral_300">#4DFFFFFF</color>
+    <color name="personalization_neutral_400">#66FFFFFF</color>
+    <color name="personalization_neutral_500">#80FFFFFF</color>
+    <color name="personalization_neutral_600">#99FFFFFF</color>
+    <color name="personalization_neutral_700">#B2FFFFFF</color>
+    <color name="personalization_neutral_800">#CCFFFFFF</color>
+    <color name="personalization_neutral_900">#E5FFFFFF</color>
+
+    <!-- neutral solid: та же шкала без прозрачности, для поверхностей -->
+    <color name="personalization_neutral_50_solid">#FF0D0D0D</color>
+    <color name="personalization_neutral_100_solid">#FF1A1A1A</color>
+    <color name="personalization_neutral_200_solid">#FF262626</color>
+    <color name="personalization_neutral_300_solid">#FF333333</color>
+    <color name="personalization_neutral_400_solid">#FF4D4D4D</color>
+    <color name="personalization_neutral_500_solid">#FF737373</color>
+    <color name="personalization_neutral_600_solid">#FF8C8C8C</color>
+    <color name="personalization_neutral_700_solid">#FFB2B2B2</color>
+    <color name="personalization_neutral_800_solid">#FFCCCCCC</color>
+    <color name="personalization_neutral_900_solid">#FFF2F2F2</color>
 
     <!-- semantic -->
     <color name="personalization_semantic_danger">#FFE51919</color>
     <color name="personalization_semantic_warning">#FFF37A17</color>
     <color name="personalization_semantic_info">#FF0087E8</color>
-    <color name="personalization_semantic_neutral_subtle">#FF262626</color>
+    <color name="personalization_semantic_neutral_subtle">#FF333333</color>
+    <!-- Heavy и Subtle — тёмная и светлая пара к основному; в тёмной теме меняются местами -->
+    <color name="personalization_semantic_info_heavy">#FF32B9FF</color>
+    <color name="personalization_semantic_info_subtle">#FF0068B2</color>
+    <color name="personalization_semantic_warning_heavy">#FFFFAE5C</color>
+    <color name="personalization_semantic_warning_subtle">#FFAF4A09</color>
+    <color name="personalization_semantic_success">#FF16AE13</color>
+    <color name="personalization_semantic_success_heavy">#FF71FF6A</color>
+    <color name="personalization_semantic_success_subtle">#FF0A770A</color>
+    <color name="personalization_semantic_danger_heavy">#FFFF8C8C</color>
+    <color name="personalization_semantic_danger_subtle">#FF9A0000</color>
+    <color name="personalization_semantic_neutral">#FF737373</color>
+    <color name="personalization_semantic_neutral_heavy">#FFCCCCCC</color>
 
     <!-- background -->
     <color name="personalization_background_generic">#FF0D0D0D</color>
@@ -30,6 +73,8 @@
     <color name="personalization_background_input">#FF0D0D0D</color>
     <color name="personalization_background_transparent">#00FFFFFF</color>
     <color name="personalization_background_input_disabled">#0DFFFFFF</color>
+    <!-- карточка опроса поверх слайда: чёрная 50% -->
+    <color name="personalization_background_survey">#80000000</color>
 
     <!-- button -->
     <color name="personalization_button_primary">#FF007DF2</color>

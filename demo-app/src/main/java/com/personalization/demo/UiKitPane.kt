@@ -37,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.widget.ImageViewCompat
@@ -68,7 +69,6 @@ import com.personalization.ui.components.PersonalizationProductCard
 import com.personalization.ui.components.PersonalizationProductImage
 import com.personalization.ui.components.PersonalizationProductsBlock
 import com.personalization.ui.components.PersonalizationProductsGrid
-import com.personalization.ui.components.PersonalizationRating
 import com.personalization.ui.components.PersonalizationSearchResultsTitle
 import com.personalization.ui.components.PersonalizationTag
 import com.personalization.ui.components.PersonalizationTitle
@@ -186,6 +186,7 @@ private fun ComponentsShowcase() {
                 ctx.button("Disabled", PersonalizationButton.Size.MD).apply { isEnabled = false }
             ))
         }
+        ButtonSizeExhibits()
         Exhibit("Button Group — MD and SM") { ctx ->
             ctx.row(ctx.buttonGroup(PersonalizationButtonGroup.Size.MD), ctx.buttonGroup(PersonalizationButtonGroup.Size.SM))
         }
@@ -197,6 +198,7 @@ private fun ComponentsShowcase() {
                 PersonalizationInputField(ctx).apply { size = PersonalizationInputField.Size.MD; type = PersonalizationInputField.Type.INPUT; placeholder = "Disabled"; isEnabled = false }
             )
         }
+        FieldExhibits()
         Exhibit("Title — plain, with trailing action, with leading back") { ctx ->
             ctx.column(
                 PersonalizationTitle(ctx).apply { text = "Recommended for you" },
@@ -206,17 +208,18 @@ private fun ComponentsShowcase() {
                 },
                 PersonalizationTitle(ctx).apply {
                     text = "Sneakers"
-                    setLeading(ctx.button(null, PersonalizationButton.Size.SM, PersonalizationButton.ButtonView.GHOST).apply { iconStart = SdkR.drawable.personalization_ic_arrow_left })
+                    setLeading(ctx.button(null, PersonalizationButton.Size.MD, PersonalizationButton.ButtonView.GHOST).apply { iconStart = SdkR.drawable.personalization_ic_angle_large_left })
                 }
             )
         }
+        CategoryTitleExhibit()
         Exhibit("Link — text action next to a field or a label") { ctx ->
             ctx.row(
                 PersonalizationLink(ctx).apply { text = "Cancel" },
                 PersonalizationLink(ctx).apply { text = "Clear" }
             )
         }
-        Exhibit("Search Results Title") { ctx -> ctx.searchResultsTitle() }
+        Exhibit("Search Results Title — found N products, tags") { ctx -> ctx.searchResultsTitle() }
         Exhibit("Accordion — collapsed with count, expanded") { ctx ->
             ctx.column(
                 PersonalizationAccordion(ctx).apply { text = "Brand"; count = 12 },
@@ -224,7 +227,7 @@ private fun ComponentsShowcase() {
             )
         }
         Exhibit("List Label") { ctx -> PersonalizationListLabel(ctx).apply { text = "Popular categories" } }
-        Exhibit("Badge — warning LG / MD / SM, danger") { ctx ->
+        Exhibit("Badge — with a word and a discount") { ctx ->
             ctx.row(
                 ctx.badge("New", PersonalizationBadge.Size.LG),
                 ctx.badge("New", PersonalizationBadge.Size.MD),
@@ -245,18 +248,22 @@ private fun ComponentsShowcase() {
                     ctx.checkbox(PersonalizationCheckbox.CheckState.UNCHECKED),
                     ctx.checkbox(PersonalizationCheckbox.CheckState.CHECKED),
                     ctx.checkbox(PersonalizationCheckbox.CheckState.INDETERMINATE),
-                    ctx.checkbox(PersonalizationCheckbox.CheckState.CHECKED).apply { isEnabled = false }
+                    ctx.checkbox(PersonalizationCheckbox.CheckState.CHECKED).apply { isEnabled = false },
+                    ctx.checkbox(PersonalizationCheckbox.CheckState.INDETERMINATE).apply { isEnabled = false },
+                    ctx.checkbox(PersonalizationCheckbox.CheckState.UNCHECKED).apply { isEnabled = false }
                 ),
                 PersonalizationCheckboxWithLabel(ctx).apply { text = "In stock only"; checkState = PersonalizationCheckbox.CheckState.CHECKED }
             )
         }
-        Exhibit("Dots, Count, Rating") { ctx ->
+        ControlExhibits()
+        Exhibit("Dots — bars (default) and round, Count") { ctx ->
             ctx.column(
                 PersonalizationDots(ctx).apply { count = 5; selectedIndex = 1 },
-                PersonalizationCount(ctx).apply { set("Showing", 12, "of", 128) },
-                PersonalizationRating(ctx).apply { set("4.7", 128) }
+                PersonalizationDots(ctx).apply { dotsView = PersonalizationDots.DotsView.ROUND; count = 5; selectedIndex = 1 },
+                PersonalizationCount(ctx).apply { set("Showing", 12, "of", 128) }
             )
         }
+        IndicatorExhibits()
         Exhibit("Loader, Favorites Badge") { ctx -> ctx.row(PersonalizationLoader(ctx), PersonalizationFavoritesBadge(ctx)) }
         Exhibit("Product Image — 1:1, 4:3, 3:4") { ctx ->
             ctx.row(
@@ -266,9 +273,19 @@ private fun ComponentsShowcase() {
             )
         }
         Exhibit("Empty State") { ctx -> PersonalizationEmptyState(ctx).apply { text = "No results for your request." } }
+        NavigationExhibits()
+        CartAndOrdersExhibits()
+        MessageExhibits()
+        ProfileExhibits()
+        ProductGalleryExhibits()
+        ReviewExhibits()
         Exhibit("Barcode — Code 128 on a white plate") { ctx -> ctx.barcode("2000012345678") }
         Exhibit("Icons — the full set, 24 dp") { ctx ->
-            ctx.hscroll(ctx.row(*DemoIcons.all.map { ctx.icon(it) }.toTypedArray()))
+            ctx.column(
+                *DemoIcons.all.chunked(10)
+                    .map { line -> ctx.row(*line.map { ctx.icon(it) }.toTypedArray()) }
+                    .toTypedArray()
+            )
         }
     }
 }
@@ -285,6 +302,22 @@ private fun BlocksShowcase(shopId: String) {
                     layoutParams = LinearLayout.LayoutParams(ctx.dp(161), ViewGroup.LayoutParams.WRAP_CONTENT)
                 },
                 ctx.productCard(PersonalizationProductCard.Type.LIST, DemoProducts.all[2])
+            )
+        }
+        Exhibit("Product Card — with a heart") { ctx ->
+            ctx.column(
+                ctx.hscroll(ctx.row(
+                    ctx.productCard(PersonalizationProductCard.Type.CAROUSEL, DemoProducts.all[0]).apply {
+                        onFavoriteChange = {}
+                        layoutParams = LinearLayout.LayoutParams(ctx.dp(220), ViewGroup.LayoutParams.WRAP_CONTENT)
+                    },
+                    ctx.productCard(PersonalizationProductCard.Type.GRID, DemoProducts.all[2]).apply {
+                        isFavorite = true
+                        onFavoriteChange = {}
+                        layoutParams = LinearLayout.LayoutParams(ctx.dp(161), ViewGroup.LayoutParams.WRAP_CONTENT)
+                    }
+                )),
+                ctx.productCard(PersonalizationProductCard.Type.LIST, DemoProducts.all[4]).apply { onFavoriteChange = {} }
             )
         }
         Exhibit("Product Card — image 4:3, 1:1, 3:4 (carousel and list)") { ctx ->
@@ -305,13 +338,17 @@ private fun BlocksShowcase(shopId: String) {
                 }.toTypedArray()
             )
         }
-        Exhibit("Products Block — carousel") { ctx ->
-            ctx.productsBlock(PersonalizationProductsBlock.Layout.CAROUSEL, "Recommended for you", DemoProducts.all)
+        Exhibit("Products Block — carousel, with favorites and dots", edgeToEdge = true) { ctx ->
+            ctx.productsBlock(PersonalizationProductsBlock.Layout.CAROUSEL, "Recommended for you", DemoProducts.all).apply {
+                showDots = true
+                favoriteIds = setOf("2")
+                onFavoriteChange = { _, _ -> }
+            }
         }
-        Exhibit("Products Block — grid") { ctx ->
+        Exhibit("Products Block — grid", edgeToEdge = true) { ctx ->
             ctx.productsBlock(PersonalizationProductsBlock.Layout.GRID, "Similar products", DemoProducts.all.take(4))
         }
-        Exhibit("Products Block — list") { ctx ->
+        Exhibit("Products Block — list", edgeToEdge = true) { ctx ->
             ctx.productsBlock(PersonalizationProductsBlock.Layout.LIST, "Recently viewed", DemoProducts.all.take(3))
         }
         LiveRecommenderExhibit(
@@ -454,7 +491,6 @@ private fun Context.inAppPopup(
     text = "Cheese ranch Philly roll pepperoni hand thin garlic bacon."
     this.actionText = actionText
     this.closeText = closeText
-    icon = R.drawable.ic_tab_ui_kit
     imageLoader = { image -> Glide.with(image).load(DemoProducts.popupImage).into(image) }
     onAction = { toast("Popup action") }
     onClose = { toast("Popup closed") }
@@ -539,23 +575,37 @@ internal fun Showcase(content: @Composable () -> Unit) {
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            .padding(GALLERY_PADDING),
         verticalArrangement = Arrangement.spacedBy(24.dp),
         content = { content() }
     )
 }
 
+/**
+ * One exhibit: a caption and the view. [edgeToEdge] takes the view out of the gallery's side
+ * padding — for the products blocks, which have padding 16 of their own.
+ */
 @Composable
-internal fun Exhibit(title: String, build: (Context) -> View) {
+internal fun Exhibit(title: String, edgeToEdge: Boolean = false, build: (Context) -> View) {
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = title,
             style = MaterialTheme.typography.caption,
             color = MaterialTheme.colors.onBackground.copy(alpha = 0.6f)
         )
-        AndroidView(factory = build, modifier = Modifier.fillMaxWidth())
+        AndroidView(factory = build, modifier = Modifier.fillMaxWidth().let { if (edgeToEdge) it.edgeToEdge() else it })
     }
 }
+
+/** Widens the content by the gallery's side padding on both sides. */
+internal fun Modifier.edgeToEdge(): Modifier = layout { measurable, constraints ->
+    val extra = GALLERY_PADDING.roundToPx() * 2
+    val width = constraints.maxWidth + extra
+    val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+    layout(constraints.maxWidth, placeable.height) { placeable.place(-extra / 2, 0) }
+}
+
+private val GALLERY_PADDING = 16.dp
 
 // --- View factories -----------------------------------------------------------------------------
 
@@ -582,12 +632,12 @@ internal fun Context.column(vararg children: View): LinearLayout = LinearLayout(
     }
 }
 
-private fun Context.hscroll(child: View): HorizontalScrollView = HorizontalScrollView(this).apply {
+internal fun Context.hscroll(child: View): HorizontalScrollView = HorizontalScrollView(this).apply {
     isHorizontalScrollBarEnabled = false
     addView(child, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 }
 
-private fun Context.button(
+internal fun Context.button(
     label: String?,
     size: PersonalizationButton.Size,
     view: PersonalizationButton.ButtonView = PersonalizationButton.ButtonView.PRIMARY
@@ -597,16 +647,16 @@ private fun Context.button(
     buttonView = view
 }
 
-private fun Context.buttonGroup(size: PersonalizationButtonGroup.Size): PersonalizationButtonGroup =
+internal fun Context.buttonGroup(size: PersonalizationButtonGroup.Size): PersonalizationButtonGroup =
     PersonalizationButtonGroup(this).apply {
         this.size = size
         items = listOf(
-            PersonalizationButtonGroup.Item(SdkR.drawable.personalization_ic_grid_2x2, SdkR.drawable.personalization_ic_grid_2x2_fill),
-            PersonalizationButtonGroup.Item(SdkR.drawable.personalization_ic_list, SdkR.drawable.personalization_ic_list_fill)
+            PersonalizationButtonGroup.Item(SdkR.drawable.personalization_ic_grid_2x2),
+            PersonalizationButtonGroup.Item(SdkR.drawable.personalization_ic_list)
         )
     }
 
-private fun Context.badge(
+internal fun Context.badge(
     label: String,
     size: PersonalizationBadge.Size,
     view: PersonalizationBadge.BadgeView = PersonalizationBadge.BadgeView.WARNING
@@ -638,7 +688,7 @@ private fun Context.icon(res: Int): ImageView = AppCompatImageView(this).apply {
 private fun Context.searchResultsTitle(count: Int = 128): PersonalizationSearchResultsTitle =
     PersonalizationSearchResultsTitle(this).apply {
         text = "Sneakers"
-        setResults("Found", count, "products")
+        setResults("found", count, "products")
         setFilters(listOf(
             PersonalizationSearchResultsTitle.Filter("Nike") {},
             PersonalizationSearchResultsTitle.Filter("Size 42") {}
@@ -754,13 +804,13 @@ private fun Context.filters(): PersonalizationFilters =
  */
 private fun Context.catalog(): PersonalizationCatalog {
     val catalog = PersonalizationCatalog(this)
-    val header = PersonalizationTitle(this).apply {
+    val header = PersonalizationSearchResultsTitle(this).apply {
         text = "Sneakers"
-        setTrailing(buttonGroup(PersonalizationButtonGroup.Size.MD).apply {
-            onSelected = { index ->
-                catalog.view = if (index == 0) PersonalizationProductsGrid.View.GRID else PersonalizationProductsGrid.View.LIST
-            }
-        })
+        onSubcategories = {}
+        setResults("showed", DemoProducts.total, "products")
+        onViewChanged = { index ->
+            catalog.view = if (index == 0) PersonalizationProductsGrid.View.GRID else PersonalizationProductsGrid.View.LIST
+        }
     }
     var shown = DemoProducts.all.take(4)
     fun render() {
@@ -813,7 +863,34 @@ private object DemoIcons {
         SdkR.drawable.personalization_ic_magnifier,
         SdkR.drawable.personalization_ic_rosette,
         SdkR.drawable.personalization_ic_spacing_md,
-        SdkR.drawable.personalization_ic_star_fill
+        SdkR.drawable.personalization_ic_star_fill,
+        SdkR.drawable.personalization_ic_angle_large_down,
+        SdkR.drawable.personalization_ic_angle_large_left,
+        SdkR.drawable.personalization_ic_angle_large_up,
+        SdkR.drawable.personalization_ic_angle_right,
+        SdkR.drawable.personalization_ic_arrow_out_up_right,
+        SdkR.drawable.personalization_ic_arrow_right,
+        SdkR.drawable.personalization_ic_arrow_to_top_bar,
+        SdkR.drawable.personalization_ic_bags,
+        SdkR.drawable.personalization_ic_check_circle,
+        SdkR.drawable.personalization_ic_check_large,
+        SdkR.drawable.personalization_ic_check_rosette,
+        SdkR.drawable.personalization_ic_envelope,
+        SdkR.drawable.personalization_ic_exclamation_circle,
+        SdkR.drawable.personalization_ic_eye_slash,
+        SdkR.drawable.personalization_ic_heart,
+        SdkR.drawable.personalization_ic_heart_fill,
+        SdkR.drawable.personalization_ic_log_out,
+        SdkR.drawable.personalization_ic_message_center,
+        SdkR.drawable.personalization_ic_message_left_check,
+        SdkR.drawable.personalization_ic_minus_large,
+        SdkR.drawable.personalization_ic_pen_paper,
+        SdkR.drawable.personalization_ic_plus_large,
+        SdkR.drawable.personalization_ic_shopping_cart,
+        SdkR.drawable.personalization_ic_star,
+        SdkR.drawable.personalization_ic_trash_can_alt,
+        SdkR.drawable.personalization_ic_trash_can_alt_fill,
+        SdkR.drawable.personalization_ic_user_hexagon
     )
 }
 

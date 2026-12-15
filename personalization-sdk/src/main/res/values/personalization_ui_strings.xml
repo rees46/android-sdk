@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- UI kit: labels of the icon-only controls for screen readers. The visible texts are the host's. -->
+<resources>
+    <string name="personalization_ui_back">Back</string>
+    <string name="personalization_ui_close">Close</string>
+    <string name="personalization_ui_menu">Menu</string>
+    <string name="personalization_ui_cart">Cart</string>
+    <string name="personalization_ui_cart_count">Cart: %1$d</string>
+    <string name="personalization_ui_account">Account</string>
+    <string name="personalization_ui_clear">Clear</string>
+    <string name="personalization_ui_increase">Increase</string>
+    <string name="personalization_ui_decrease">Decrease</string>
+    <string name="personalization_ui_show_password">Show password</string>
+    <string name="personalization_ui_hide_password">Hide password</string>
+    <string name="personalization_ui_favorite">Favorite</string>
+    <string name="personalization_ui_rating">Rating: %1$d of %2$d</string>
+    <string name="personalization_ui_subcategories">Subcategories</string>
+    <string name="personalization_ui_remove">Remove</string>
+    <string name="personalization_ui_edit">Edit</string>
+    <string name="personalization_ui_unread">Unread: %1$d</string>
+    <string name="personalization_ui_photo">Photo %1$d of %2$d</string>
+    <string name="personalization_ui_add_photo">Add photo</string>
+    <plurals name="personalization_ui_stars">
+        <item quantity="one">%d star</item>
+        <item quantity="other">%d stars</item>
+    </plurals>
+    <plurals name="personalization_ui_reviews">
+        <item quantity="one">%d review</item>
+        <item quantity="other">%d reviews</item>
+    </plurals>
+</resources>

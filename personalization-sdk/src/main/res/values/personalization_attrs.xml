@@ -51,6 +51,44 @@
     <attr name="personalizationColorTextBrand" format="color" />
     <attr name="personalizationColorTextLink" format="color" />
     <attr name="personalizationColorTextLinkVisited" format="color" />
+    <attr name="personalizationColorBrandPrimaryHeavy" format="color" />
+    <attr name="personalizationColorBrandPrimarySubtle" format="color" />
+    <attr name="personalizationColorBrandSecondary" format="color" />
+    <attr name="personalizationColorBrandSecondaryHeavy" format="color" />
+    <attr name="personalizationColorBrandSecondarySubtle" format="color" />
+    <attr name="personalizationColorBrandWhite" format="color" />
+    <attr name="personalizationColorBrandBlack" format="color" />
+    <attr name="personalizationColorBrandBackground" format="color" />
+    <attr name="personalizationColorNeutral200" format="color" />
+    <attr name="personalizationColorNeutral300" format="color" />
+    <attr name="personalizationColorNeutral400" format="color" />
+    <attr name="personalizationColorNeutral500" format="color" />
+    <attr name="personalizationColorNeutral600" format="color" />
+    <attr name="personalizationColorNeutral700" format="color" />
+    <attr name="personalizationColorNeutral800" format="color" />
+    <attr name="personalizationColorNeutral900" format="color" />
+    <attr name="personalizationColorNeutral50Solid" format="color" />
+    <attr name="personalizationColorNeutral100Solid" format="color" />
+    <attr name="personalizationColorNeutral200Solid" format="color" />
+    <attr name="personalizationColorNeutral300Solid" format="color" />
+    <attr name="personalizationColorNeutral400Solid" format="color" />
+    <attr name="personalizationColorNeutral500Solid" format="color" />
+    <attr name="personalizationColorNeutral600Solid" format="color" />
+    <attr name="personalizationColorNeutral700Solid" format="color" />
+    <attr name="personalizationColorNeutral800Solid" format="color" />
+    <attr name="personalizationColorNeutral900Solid" format="color" />
+    <attr name="personalizationColorSemanticInfoHeavy" format="color" />
+    <attr name="personalizationColorSemanticInfoSubtle" format="color" />
+    <attr name="personalizationColorSemanticWarningHeavy" format="color" />
+    <attr name="personalizationColorSemanticWarningSubtle" format="color" />
+    <attr name="personalizationColorSemanticSuccess" format="color" />
+    <attr name="personalizationColorSemanticSuccessHeavy" format="color" />
+    <attr name="personalizationColorSemanticSuccessSubtle" format="color" />
+    <attr name="personalizationColorSemanticDangerHeavy" format="color" />
+    <attr name="personalizationColorSemanticDangerSubtle" format="color" />
+    <attr name="personalizationColorSemanticNeutral" format="color" />
+    <attr name="personalizationColorSemanticNeutralHeavy" format="color" />
+    <attr name="personalizationColorBackgroundSurvey" format="color" />
 
     <!-- радиусы -->
     <attr name="personalizationRadiusXs" format="dimension" />

@@ -89,4 +89,7 @@
     <dimen name="personalization_elevation_e1">2dp</dimen>
     <dimen name="personalization_elevation_e2">10dp</dimen>
     <dimen name="personalization_elevation_e3">23dp</dimen>
+
+    <!-- Непрозрачность выключенного контрола, Opacity/Disabled: число, не размер. -->
+    <item name="personalization_opacity_disabled" format="float" type="dimen">0.55</item>
 </resources>

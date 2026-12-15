@@ -79,6 +79,30 @@ class PersonalizationCatalogTest {
         assertTrue(header.isAttachedToWindow || header.parent != null)
     }
 
+    private fun checkEmptyIcon() {
+        val catalog = PersonalizationCatalog(context).apply { emptyText = "No results for your request." }
+        layOut(catalog)
+        val empty = descendants<PersonalizationEmptyState>(catalog).single()
+        val icon = empty.compoundDrawablesRelative[1]!!
+        assertEquals(context.px(80), icon.bounds.width())
+        assertEquals(context.px(80), icon.bounds.height())
+        assertEquals(context.px(8), empty.compoundDrawablePadding)
+        empty.assertText(18, 28, com.personalization.R.color.personalization_text_secondary)
+        val color = context.token(com.personalization.R.color.personalization_semantic_neutral_subtle)
+        val pixels = android.graphics.Bitmap.createBitmap(icon.bounds.width(), icon.bounds.height(), android.graphics.Bitmap.Config.ARGB_8888)
+        icon.draw(android.graphics.Canvas(pixels))
+        val drawn = (0 until pixels.width).flatMap { x -> (0 until pixels.height).map { y -> pixels.getPixel(x, y) } }
+            .filter { it ushr 24 == 0xFF }.toSet()
+        assertTrue("$drawn", drawn.isEmpty() || drawn == setOf(color))
+    }
+
+    @Test
+    fun `the empty state shows a magnifier of 80 over its text`() = checkEmptyIcon()
+
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "night")
+    fun `the magnifier of the empty state in the dark theme`() = checkEmptyIcon()
+
     @Test
     fun `an error replaces the empty state and its button retries`() {
         var retries = 0
@@ -176,6 +200,29 @@ class PersonalizationCatalogTest {
 
         assertFalse(catalog.showRating)
         assertTrue(descendants<PersonalizationRating>(catalog).none { it.visibility == View.VISIBLE })
+    }
+
+    @Test
+    fun `gaps as in the design — 16 under the header and between the parts below, 32 from the cards to them`() {
+        val header = View(context).apply { minimumHeight = 100 }
+        val catalog = PersonalizationCatalog(context).apply {
+            setHeader(header)
+            products = products(2)
+            setCount("Showing", 2, "of", 40)
+            loadMoreText = "Load more"
+        }
+        catalog.measure(
+            View.MeasureSpec.makeMeasureSpec(context.px(402), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(context.px(2000), View.MeasureSpec.EXACTLY)
+        )
+        catalog.layout(0, 0, catalog.measuredWidth, catalog.measuredHeight)
+        val rows = (0 until catalog.childCount).map { catalog.getChildAt(it) }
+        val card = rows.first { descendants<PersonalizationProductCard>(it).isNotEmpty() }
+        val count = rows.single { descendants<PersonalizationCount>(it).isNotEmpty() }
+        val more = rows.single { descendants<PersonalizationButton>(it).any { button -> button.text == "Load more" } }
+        assertEquals(context.px(16), card.top - rows.first().bottom)
+        assertEquals(context.px(32), count.top - card.bottom)
+        assertEquals(context.px(16), more.top - count.bottom)
     }
 
     private fun layOut(view: View) {

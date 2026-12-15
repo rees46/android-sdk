@@ -14,7 +14,7 @@ import com.personalization.R
  *
  * Источник: Figma Mobile SDK UI Kit, секция Empty State (319:7736).
  * Горизонтальные отступы 16, вертикальные 92, текст по центру ступенью
- * XL/Default цветом Text/Secondary.
+ * LG/Default 18/28 цветом Text/Secondary.
  *
  * Текст не зашит: в макете стоит «No results for your request.», но строку
  * подставляет потребитель — локализация остаётся на его стороне.
@@ -29,13 +29,17 @@ class PersonalizationEmptyState @JvmOverloads constructor(
         gravity = Gravity.CENTER
         includeFontPadding = false
 
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
-        TextViewCompat.setLineHeight(this, spToPx(32f))
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+        TextViewCompat.setLineHeight(this, spToPx(28f))
         setTextColor(PersonalizationTheme.color(context, R.color.personalization_text_secondary))
 
         val padH = resources.getDimensionPixelSize(R.dimen.personalization_spacing_xl)
         setPadding(padH, dpToPx(92), padH, dpToPx(92))
     }
+
+    override fun getCompoundPaddingTop(): Int = super.getCompoundPaddingTop() + kitLeadingTop
+
+    override fun getCompoundPaddingBottom(): Int = super.getCompoundPaddingBottom() + kitLeadingBottom
 
     private fun dpToPx(dp: Int): Int =
         (dp * resources.displayMetrics.density).toInt()

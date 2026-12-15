@@ -6,14 +6,14 @@ import android.view.inputmethod.InputMethodManager
 import com.personalization.ui.widgets.PersonalizationInstantSearchField
 
 /**
- * The shop's instant search field, behind the search button of Home.
+ * The shop's instant search field, in the search row of Home.
  *
- * The field brings its own panel — recent searches, suggestions, categories, products. It shows only in
- * the search mode: [start] (the button) brings it up with the focus and the keyboard, the panel under
- * it and the rest of the screen out of the way ([onSearching]), as in a store app; "Cancel" or system
- * back takes it away again with the keyboard. Submitting a phrase opens the results, a product its page,
- * a category its page — and the screen under them is back in its normal mode. The panel is switched with
- * the field's own show* flags, and an empty query makes it redraw.
+ * The field brings its own panel — recent searches, suggestions, categories, products. At rest it is the
+ * bare field; a tap focuses it in place and puts the screen in the search mode: the panel under it and
+ * the rest of the screen out of the way ([onSearching]), as in a store app; "Cancel" or system back
+ * leaves it with the keyboard. Submitting a phrase opens the results, a product its page, a category its
+ * page — and the screen under them is back in its normal mode. The panel is switched with the field's
+ * own show* flags, and an empty query makes it redraw.
  *
  * [focusHolder] — a container above the field that holds the focus at rest: a focused field is an open
  * panel, so the field must not get the focus by itself when the screen shows up.
@@ -60,15 +60,6 @@ internal class ShopSearchBar(
             val id = category.id
             shop.open(if (id.isNullOrEmpty()) ShopRoute.Search(category.name) else ShopRoute.Category(id, category.name))
         }
-    }
-
-    /** The search button: the search mode, the field focused and the keyboard up. */
-    fun start() {
-        open()
-        val input = field.view.input.editText
-        input.requestFocus()
-        // The field has just become visible: the keyboard comes once it is laid out.
-        input.post { keyboard?.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT) }
     }
 
     /** System back: leaves the search mode. `false` — the screen was not in it. */

@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
+import com.personalization.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -23,6 +24,18 @@ import org.robolectric.annotation.Config
 class PersonalizationStoryComponentsTest {
 
     private val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+
+    @Test
+    fun `the button of used products points up to open and down to hide, with the large angles`() {
+        val used = PersonalizationStoryUsedProducts(activity).apply {
+            products = listOf(PersonalizationProduct(id = "1", name = "Product", price = "$1"))
+        }
+        val toggle = used.descendants<PersonalizationButton>().single()
+        assertEquals(R.drawable.personalization_ic_angle_large_up, toggle.iconEnd)
+        used.expanded = true
+        assertEquals(R.drawable.personalization_ic_angle_large_down, toggle.iconEnd)
+        assertEquals(PersonalizationButton.Size.SM to PersonalizationButton.ButtonView.SECONDARY, toggle.size to toggle.buttonView)
+    }
 
     @Test
     fun `the currency is split off a formatted price`() {

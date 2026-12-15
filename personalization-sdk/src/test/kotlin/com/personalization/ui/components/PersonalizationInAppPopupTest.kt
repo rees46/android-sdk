@@ -94,6 +94,29 @@ class PersonalizationInAppPopupTest {
         }
     }
 
+    private fun checkIcons() {
+        val popup = PersonalizationInAppPopup(context).apply { contentView = PersonalizationInAppPopup.ContentView.ICON }
+        val cross = buttons(popup).single { it.iconStart != null }
+        val crossIcon = cross.descendants<ImageView>().first { it.visibility == View.VISIBLE }
+        assertEquals(context.token(R.color.personalization_text_secondary), crossIcon.tint)
+        // The icon of the design by default, a host's own one in its own colours.
+        val icon = popup.descendants<ImageView>().first { it.parent !is PersonalizationButton && it.drawable != null && it !== crossIcon }
+        assertEquals(R.drawable.personalization_ic_check_shield, org.robolectric.Shadows.shadowOf(icon.drawable).createdFromResId)
+        assertEquals(context.token(R.color.personalization_semantic_success), icon.tint)
+        popup.icon = R.drawable.personalization_ic_star_fill
+        assertEquals(R.drawable.personalization_ic_star_fill, org.robolectric.Shadows.shadowOf(icon.drawable).createdFromResId)
+        assertEquals(null, icon.tint)
+        popup.icon = null
+        assertEquals(context.token(R.color.personalization_semantic_success), icon.tint)
+    }
+
+    @Test
+    fun `the cross icon is secondary, the icon view shows the shield of the design`() = checkIcons()
+
+    @Test
+    @Config(qualifiers = "night")
+    fun `the icons of the popup in the dark theme`() = checkIcons()
+
     @Test
     fun `the top picture is never cropped, a background one fills`() {
         fun scale(view: PersonalizationInAppPopup.ContentView) =

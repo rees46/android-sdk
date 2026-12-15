@@ -21,15 +21,15 @@ import com.personalization.ui.widgets.PersonalizationRecommenderBlock
 import com.personalization.ui.widgets.PersonalizationStories
 
 /**
- * Shop home: the header — "Shop", the round popup and search buttons — then the stories bar, the
- * recommender block and the shop's top-level categories, a group of rows on the card surface under the
- * same kit title the recommender block has.
+ * Shop home, under the Header: the search row — the shop's search field across the width and the round
+ * popup button at its end, 8 apart — then the stories bar, the recommender block and the shop's top-level
+ * categories, a group of rows on the card surface under the same kit title the recommender block has.
  *
- * The search button puts the page in the search mode ([ShopSearchBar]): the kit's instant search field
- * takes the header's place, focused, with its panel under it, and the rest of the page is out of the
- * way until "Cancel" or back.
+ * A tap on the field puts the page in the search mode ([ShopSearchBar]): the field focuses in place, its
+ * panel opens under it, the popup button and the rest of the page are out of the way until "Cancel" or
+ * back. The Header stays.
  *
- * Rhythm: page edges 16; header → stories 12, then 24 between the sections, 32 at the bottom. The
+ * Rhythm: page edges 16; search row → stories 12, then 24 between the sections, 32 at the bottom. The
  * stories bar runs edge to edge and keeps its own 16 at the sides, so the covers line up with the rest
  * of the page.
  */
@@ -41,13 +41,12 @@ internal class ShopHome(private val shop: DemoShop) : ShopScreen {
     private val categories = LinearLayout(context)
     private val categoriesStatus = ShopStatus(context)
     private val page = LinearLayout(context)
-    private val header = LinearLayout(context)
+    private val searchRow = LinearLayout(context)
+    private lateinit var popupButton: View
     private val search = ShopSearchBar(shop, page) { searching ->
-        header.isVisible = !searching
-        searchField.isVisible = searching
+        popupButton.isVisible = !searching
         sections.isVisible = !searching
     }
-    private val searchField: View get() = search.field
     private var request = 0
 
     override val view: View = ScrollView(context).apply {
@@ -61,49 +60,45 @@ internal class ShopHome(private val shop: DemoShop) : ShopScreen {
         page.orientation = LinearLayout.VERTICAL
         sections.orientation = LinearLayout.VERTICAL
 
-        page.addView(header(), block(edge))
-        searchField.isVisible = false
-        page.addView(searchField, block(edge))
+        page.addView(searchRow(), block(edge))
         sections.addView(stories(), block(0, top = context.spacing(SdkR.dimen.personalization_spacing_lg)))
-        sections.addView(recommenderBlock(), block(edge, top = sectionGap))
-        sections.addView(categoriesSection(), block(edge, top = sectionGap))
+        // The block has padding 16 of its own: no side margins, and 16 less of the gaps around it.
+        val blockPadding = context.spacing(SdkR.dimen.personalization_spacing_xl)
+        sections.addView(recommenderBlock(), block(0, top = sectionGap - blockPadding))
+        sections.addView(categoriesSection(), block(edge, top = sectionGap - blockPadding))
         page.addView(sections, block(0))
         (view as ScrollView).addView(page, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        val top = context.spacing(SdkR.dimen.personalization_spacing_md)
+        // The Header above takes the status bar and the gap of 8 under it.
         val bottom = context.spacing(SdkR.dimen.personalization_spacing_xl4)
-        view.onSystemBars { barTop, barBottom -> page.setPadding(0, barTop + top, 0, barBottom + bottom) }
+        view.onSystemBars { _, barBottom -> page.setPadding(0, 0, 0, barBottom + bottom) }
+        // The field shows at rest without the focus: a focused field is an open panel.
+        page.requestFocus()
         loadCategories()
     }
 
     override fun onBack(): Boolean = search.onBack()
 
+    /** The Header's cart over the search mode: the search closes (keyboard down) before the cart opens. */
+    override fun onCovered() {
+        search.onBack()
+    }
+
     /**
-     * "Shop" on the left; on the right, centred on the title's line, the round buttons: a popup of the
-     * shop shown by hand ([showPopup]) and search, 8 apart.
+     * The search field across the width, unfocused, and the round button of a popup of the shop shown by
+     * hand ([showPopup]) at its end, 8 apart, centred on the field's line.
      */
-    private fun header(): View {
-        header.orientation = LinearLayout.HORIZONTAL
-        header.gravity = Gravity.CENTER_VERTICAL
-        header.addView(
-            context.kitText(
-                SdkR.dimen.personalization_font_size_xl3, SdkR.dimen.personalization_line_height_xl3,
-                SdkR.color.personalization_text_primary, emphasized = true
-            ).apply { text = SHOP_TITLE_TEXT },
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        )
-        lateinit var popupButton: View
+    private fun searchRow(): View {
+        searchRow.orientation = LinearLayout.HORIZONTAL
+        searchRow.gravity = Gravity.CENTER_VERTICAL
+        searchRow.addView(search.field, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         popupButton = context.circleButton(
             SdkR.drawable.personalization_ic_rosette, SdkR.color.personalization_background_card, "Show popup"
         ) { showPopup(popupButton) }
-        header.addView(popupButton, LinearLayout.LayoutParams(popupButton.layoutParams))
-        val searchButton = context.circleButton(
-            SdkR.drawable.personalization_ic_magnifier, SdkR.color.personalization_background_card, "Search"
-        ) { search.start() }
-        header.addView(searchButton, LinearLayout.LayoutParams(searchButton.layoutParams).apply {
+        searchRow.addView(popupButton, LinearLayout.LayoutParams(popupButton.layoutParams).apply {
             marginStart = context.spacing(SdkR.dimen.personalization_spacing_md)
         })
-        return header
+        return searchRow
     }
 
     /** The menu of the demo's popups at [anchor]; the picked one is shown by hand, whatever its trigger. */
@@ -139,7 +134,7 @@ internal class ShopHome(private val shop: DemoShop) : ShopScreen {
         code = SHOP_BLOCK_CODE
         actionText = ADD_TO_CART_TEXT
         onProductClick = { product -> shop.open(ShopRoute.Product(product.id)) }
-        onProductAction = { product -> shop.addToCart(this, product.id) }
+        onProductAction = { product -> shop.addToCart(this, product, code) }
     }
 
     /**

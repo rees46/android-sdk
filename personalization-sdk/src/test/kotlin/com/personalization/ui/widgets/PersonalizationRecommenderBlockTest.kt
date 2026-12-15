@@ -316,6 +316,28 @@ class PersonalizationRecommenderBlockTest {
     }
 
     @Test
+    fun `hearts are the block's own set and set no source`() {
+        val block = block()
+        answers.last()(recommendation())
+        assertTrue(block.favoriteIds.isEmpty())
+        assertNull(block.productsBlock.onFavoriteChange)
+
+        val favorites = mutableListOf<Pair<String, Boolean>>()
+        block.onFavoriteChange = { product, favorite -> favorites += product.id to favorite }
+        val (first, second) = block.products.map { it.id }
+        block.favoriteIds = setOf(second)
+        block.productsBlock.onFavoriteChange?.invoke(block.products[0], true)
+        assertEquals(listOf(first to true), favorites)
+        assertEquals(setOf(second), block.favoriteIds)
+        assertTrue(events.isEmpty())
+
+        // A repeated load keeps the set.
+        block.reload()
+        answers.last()(recommendation())
+        assertEquals(setOf(second), block.productsBlock.favoriteIds)
+    }
+
+    @Test
     fun `the rating is off by default`() {
         val block = block()
 

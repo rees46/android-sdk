@@ -44,7 +44,7 @@ internal fun LiveRecommenderExhibit(title: String, shopId: String, layout: Perso
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Caption(title)
         AndroidView(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().edgeToEdge(),
             factory = { ctx ->
                 PersonalizationRecommenderBlock(ctx).apply {
                     this.shopId = shopId
@@ -80,7 +80,7 @@ internal fun LiveRecommenderComposeExhibit(shopId: String) {
         Caption("Recommender Block — Compose PersonalizationRecommenderBlockWidget, list, own title")
         PersonalizationRecommenderBlockWidget(
             code = DEMO_RECOMMENDER_CODE,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().edgeToEdge(),
             shopId = shopId,
             controller = controller,
             layout = PersonalizationProductsBlock.Layout.LIST,

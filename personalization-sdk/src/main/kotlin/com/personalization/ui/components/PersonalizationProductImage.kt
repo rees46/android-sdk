@@ -13,6 +13,7 @@ import com.personalization.R
  *
  * Источник: Figma Mobile SDK UI Kit, секция Image (88:93), фрейм Product (88:94):
  * три пропорции — 1:1, 4:3, 3:4. Ширину задаёт разметка, высота считается сама.
+ * Скругление Button LG (12) и обрезка по нему; компоненты кита ставят своё, где оно другое.
  *
  * Картинку компонент не грузит: сеть — не его дело. Наружу отдан [imageView],
  * в который хост кладёт изображение своим загрузчиком (в SDK уже есть Glide).
@@ -48,6 +49,7 @@ class PersonalizationProductImage @JvmOverloads constructor(
         )
         imageView.scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
         addView(imageView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        kitClip(R.dimen.personalization_radius_button_lg)
     }
 
     /** Высота при ширине [width] — по ней меряется и сама картинка. */

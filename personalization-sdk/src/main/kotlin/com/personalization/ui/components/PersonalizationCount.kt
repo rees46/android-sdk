@@ -23,10 +23,10 @@ class PersonalizationCount @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : LinearLayout(context, attrs, defStyleAttr) {
 
-    private val prefixView = AppCompatTextView(context)
-    private val shownView = AppCompatTextView(context)
-    private val separatorView = AppCompatTextView(context)
-    private val totalView = AppCompatTextView(context)
+    private val prefixView = PersonalizationTextView(context)
+    private val shownView = PersonalizationTextView(context)
+    private val separatorView = PersonalizationTextView(context)
+    private val totalView = PersonalizationTextView(context)
 
     init {
         orientation = HORIZONTAL

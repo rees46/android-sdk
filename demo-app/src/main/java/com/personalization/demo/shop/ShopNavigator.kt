@@ -13,6 +13,8 @@ internal sealed class ShopRoute {
     data class Category(val id: String, val name: String) : ShopRoute()
     data class Product(val id: String) : ShopRoute()
     data class Search(val query: String) : ShopRoute()
+    object Cart : ShopRoute()
+    object OrderPlaced : ShopRoute()
 
     /** Code of the screen for popups v3 (`sdk.popups.screenOpened`). */
     val screen: String
@@ -21,6 +23,8 @@ internal sealed class ShopRoute {
             is Category -> DemoScreens.CATEGORY
             is Product -> DemoScreens.PRODUCT
             is Search -> DemoScreens.SEARCH
+            Cart -> DemoScreens.CART
+            OrderPlaced -> DemoScreens.ORDER_PLACED
         }
 
     /** Three strings per route, so the stack fits a plain string list in the saved state. */
@@ -29,6 +33,8 @@ internal sealed class ShopRoute {
         is Category -> listOf(CATEGORY, id, name)
         is Product -> listOf(PRODUCT, id, "")
         is Search -> listOf(SEARCH, query, "")
+        Cart -> listOf(CART, "", "")
+        OrderPlaced -> listOf(ORDER_PLACED, "", "")
     }
 
     companion object {
@@ -36,12 +42,16 @@ internal sealed class ShopRoute {
         private const val CATEGORY = "category"
         private const val PRODUCT = "product"
         private const val SEARCH = "search"
+        private const val CART = "cart"
+        private const val ORDER_PLACED = "order_placed"
 
         fun of(fields: List<String>): ShopRoute? = when (fields.getOrNull(0)) {
             HOME -> Home
             CATEGORY -> Category(fields[1], fields[2])
             PRODUCT -> Product(fields[1])
             SEARCH -> Search(fields[1])
+            CART -> Cart
+            ORDER_PLACED -> OrderPlaced
             else -> null
         }
     }
@@ -55,6 +65,9 @@ internal interface ShopScreen {
 
     /** System back inside the screen — closing an open panel. `false` — the screen itself goes. */
     fun onBack(): Boolean = false
+
+    /** Another screen opens over this one: a passing mode (Home's search) ends, so coming back finds the page. */
+    fun onCovered() = Unit
 }
 
 /**
@@ -79,7 +92,10 @@ internal class ShopNavigator(
     }
 
     private fun add(route: ShopRoute, restored: Boolean) {
-        stack.lastOrNull()?.screen?.view?.visibility = View.GONE
+        stack.lastOrNull()?.screen?.let { below ->
+            below.onCovered()
+            below.view.visibility = View.GONE
+        }
         val screen = build(route, restored)
         stack += Entry(route, screen)
         container.addView(
@@ -102,6 +118,26 @@ internal class ShopNavigator(
         stack.last().screen.view.visibility = View.VISIBLE
         onTop(stack.last().route)
         return true
+    }
+
+    /** [route] takes the place of the screen on top: Order placed replaces the cart. */
+    fun replace(route: ShopRoute) {
+        if (stack.size > 1) {
+            val top = stack.removeAt(stack.lastIndex)
+            container.removeView(top.screen.view)
+        }
+        push(route)
+    }
+
+    /** Back to Home: every screen above it goes. */
+    fun home() {
+        if (stack.size < 2) return
+        while (stack.size > 1) {
+            val top = stack.removeAt(stack.lastIndex)
+            container.removeView(top.screen.view)
+        }
+        stack.last().screen.view.visibility = View.VISIBLE
+        onTop(stack.last().route)
     }
 
     /** System back: the top screen first, then the stack. `false` — nothing left to go back to. */

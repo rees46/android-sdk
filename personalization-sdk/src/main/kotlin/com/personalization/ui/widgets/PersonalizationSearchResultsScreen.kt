@@ -36,6 +36,8 @@ class PersonalizationSearchResultsScreen @JvmOverloads constructor(
         }
 
     init {
+        // У заголовка выдачи поиска снизу поле 8 (Title/Page/Search results), у категории его нет.
+        title.setPadding(0, 0, 0, resources.getDimensionPixelSize(R.dimen.personalization_spacing_md))
         context.theme.obtainStyledAttributes(attrs, R.styleable.PersonalizationSearchResultsScreen, 0, 0).apply {
             try {
                 shopId = getString(R.styleable.PersonalizationSearchResultsScreen_shop_id)

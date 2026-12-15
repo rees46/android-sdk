@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Иконка envelope дизайн-системы. Перекрашивается через android:tint
+  или app:tint на ImageView — цвет здесь чёрный по умолчанию.
+  fillType требует API 24; ниже отрабатывает VectorDrawableCompat
+  из appcompat, который уже в зависимостях.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="32dp"
+    android:height="32dp"
+    android:viewportWidth="32"
+    android:viewportHeight="32">
+    <path
+        android:pathData="M24.3359 8.25293C24.7487 7.88601 25.3802 7.92315 25.7471 8.33594C26.114 8.74872 26.0768 9.38015 25.6641 9.74707L16.6641 17.7471C16.2852 18.0839 15.7148 18.0839 15.3359 17.7471L6.33594 9.74707C5.92315 9.38015 5.88601 8.74872 6.25293 8.33594C6.61985 7.92315 7.25128 7.88601 7.66406 8.25293L16 15.6621L24.3359 8.25293Z"
+        android:fillColor="#000000"/>
+    <path
+        android:pathData="M26 4C28.2091 4 30 5.79086 30 8V24C30 26.2091 28.2091 28 26 28H6C3.79086 28 2 26.2091 2 24V8C2 5.79086 3.79086 4 6 4H26ZM6 6C4.89543 6 4 6.89543 4 8V24C4 25.1046 4.89543 26 6 26H26C27.1046 26 28 25.1046 28 24V8C28 6.89543 27.1046 6 26 6H6Z"
+        android:fillColor="#000000"
+        android:fillType="evenOdd"/>
+</vector>

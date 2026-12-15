@@ -9,6 +9,8 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import androidx.appcompat.content.res.AppCompatResources
+import androidx.core.graphics.drawable.DrawableCompat
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.ConcatAdapter
 import androidx.recyclerview.widget.GridLayoutManager
@@ -24,11 +26,12 @@ import com.personalization.R
  * [PersonalizationSearchResultsTitle], у категории [PersonalizationTitle] с
  * переключателем вида. Поэтому заголовок здесь — слот, а не вариант.
  * Три нижних элемента в макете скрываемые (showLoader, showCount, showLoadMore).
- * Шаг блока 12.
+ * Шаг блока 16, от плитки до нижних элементов 32.
  *
- * Пустая выдача — страница SearchResultsScreen, Search Results/Empty State (319:7743):
- * заголовок тот же, вместо плитки [PersonalizationEmptyState]. Показывается, когда
- * задан [emptyText] и товаров нет.
+ * Пустая выдача — страница SearchResultsScreen, Search Results/Empty State (319:7743), и пустая
+ * категория (733:19676): заголовок тот же, вместо плитки [PersonalizationEmptyState] с лупой 80
+ * над текстом. Показывается, когда задан [emptyText] и товаров нет. Кнопки «к покупкам» из
+ * макета категории нет — для неё нужен новый API.
  *
  * Ошибка загрузки в макете не нарисована: на её месте тот же [PersonalizationEmptyState]
  * с текстом [errorText] и под ним кнопка повтора [retryText] в виде «загрузить ещё».
@@ -120,6 +123,20 @@ class PersonalizationCatalog @JvmOverloads constructor(
             productsAdapter.onClick = value
         }
 
+    /** Id товаров в избранном; сердца есть только с [onFavoriteChange]. Нажатие меняет набор само. */
+    var favoriteIds: Set<String>
+        get() = productsAdapter.favoriteIds
+        set(value) {
+            productsAdapter.favoriteIds = value
+        }
+
+    /** Нажатие на сердце карточки: товар и новое состояние. `null` — карточки без сердец. */
+    var onFavoriteChange: ((PersonalizationProduct, Boolean) -> Unit)?
+        get() = productsAdapter.onFavoriteChange
+        set(value) {
+            productsAdapter.onFavoriteChange = value
+        }
+
     /** Пропорция картинок карточек, см. [PersonalizationProductCard.imageAspect]. */
     var imageAspect: PersonalizationProductImage.Aspect
         get() = productsAdapter.imageAspect
@@ -157,6 +174,13 @@ class PersonalizationCatalog @JvmOverloads constructor(
     var onLoadMore: (() -> Unit)? = null
 
     init {
+        // Пустая выдача и пустая категория — лупа 80 Semantic/Neutral Subtle над текстом, через 8.
+        val magnifier = AppCompatResources.getDrawable(context, R.drawable.personalization_ic_magnifier)?.mutate()?.apply {
+            setBounds(0, 0, kitDp(EMPTY_ICON_DP), kitDp(EMPTY_ICON_DP))
+            DrawableCompat.setTint(this, kitColor(R.color.personalization_semantic_neutral_subtle))
+        }
+        emptyState.setCompoundDrawablesRelative(null, magnifier, null, null)
+        emptyState.compoundDrawablePadding = kitDimen(R.dimen.personalization_spacing_md)
         // Отступы хоста — поля ленты, а не рамка: строки прокручиваются под ними.
         clipToPadding = false
         // Строки-одиночки держат один экземпляр своей view. Анимация изменения создала бы
@@ -237,6 +261,8 @@ class PersonalizationCatalog @JvmOverloads constructor(
             it.onClick = previous.onClick
             it.imageAspect = previous.imageAspect
             it.showRating = previous.showRating
+            it.favoriteIds = previous.favoriteIds
+            it.onFavoriteChange = previous.onFavoriteChange
         }
         concat.removeAdapter(previous)
         concat.addAdapter(1, productsAdapter)
@@ -300,18 +326,20 @@ class PersonalizationCatalog @JvmOverloads constructor(
     }
 
     /**
-     * Шаги ленты. Между блоками — 12 (шаг блока каталога), внутри плитки — 16 по обеим
-     * осям: половина зазора у внутренних краёв колонок, полный сверху со второй строки.
+     * Шаги ленты, как в макете: между блоками и от заголовка до плитки — 16, внутри плитки —
+     * 16 по обеим осям (половина зазора у внутренних краёв колонок, полный сверху со второй
+     * строки). От плитки до того, что под ней (лоадер, счётчик, «загрузить ещё»), — 32: поле
+     * плитки 16 и поле нижнего блока 16.
      */
     private inner class Gaps : ItemDecoration() {
-        private val block = resources.getDimensionPixelSize(R.dimen.personalization_spacing_lg)
+        private val block = resources.getDimensionPixelSize(R.dimen.personalization_spacing_xl)
         private val tile = resources.getDimensionPixelSize(R.dimen.personalization_spacing_xl)
 
         override fun getItemOffsets(outRect: Rect, view: View, parent: RecyclerView, state: State) {
             val position = parent.getChildAdapterPosition(view)
             if (position == NO_POSITION) return
             if (!isProduct(position)) {
-                if (position > 0) outRect.top = block
+                if (position > 0) outRect.top = if (isProduct(position - 1)) block * 2 else block
                 return
             }
             val columns = grid.spanCount
@@ -325,6 +353,7 @@ class PersonalizationCatalog @JvmOverloads constructor(
 
     private companion object {
         const val COLUMNS = 2
+        const val EMPTY_ICON_DP = 80
         const val TYPE_HEADER = 1
         const val TYPE_EMPTY = 2
         const val TYPE_LOADER = 3

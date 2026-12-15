@@ -31,8 +31,8 @@ class PersonalizationAccordion @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : LinearLayout(context, attrs, defStyleAttr) {
 
-    private val label = AppCompatTextView(context)
-    private val counter = AppCompatTextView(context)
+    private val label = PersonalizationTextView(context)
+    private val counter = PersonalizationTextView(context)
     private val chevron = AppCompatImageView(context)
 
     var text: CharSequence?
@@ -78,10 +78,11 @@ class PersonalizationAccordion @JvmOverloads constructor(
                 marginStart = resources.getDimensionPixelSize(R.dimen.personalization_spacing_sm)
             }
         )
+        // Шеврон бледнее подписи: Text/Hint, как в макете.
         ImageViewCompat.setImageTintList(
             chevron,
             ColorStateList.valueOf(
-                PersonalizationTheme.color(context, R.color.personalization_text_primary)
+                PersonalizationTheme.color(context, R.color.personalization_text_hint)
             )
         )
         expanded = false

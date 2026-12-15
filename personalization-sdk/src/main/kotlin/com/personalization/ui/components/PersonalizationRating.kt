@@ -17,13 +17,11 @@ import com.personalization.R
  * Рейтинг товара, короткая форма.
  *
  * Источник: Figma Mobile SDK UI Kit, секция Rating (88:209), фрейм Product Short (237:4711).
- * Вариант Reviews меняет только данные и цвет звезды: без отзывов она серая.
+ * Вариант Reviews меняет только данные и цвет звезды: с отзывами Semantic/Warning Subtle,
+ * без отзывов Semantic/Neutral Subtle.
  *
  * Внимание: типографика 16/20 — кегль со ступени base, интерлиньяж со ступени sm.
  * Ступень base — это 16/24, поэтому размеры заданы явно.
- *
- * Цвет заполненной звезды в макете не привязан к переменной, взят ближайший
- * существующий токен Semantic/Warning — его стоит подтвердить у дизайнера.
  */
 class PersonalizationRating @JvmOverloads constructor(
     context: Context,
@@ -32,8 +30,8 @@ class PersonalizationRating @JvmOverloads constructor(
 ) : LinearLayout(context, attrs, defStyleAttr) {
 
     private val star = AppCompatImageView(context)
-    private val valueView = AppCompatTextView(context)
-    private val reviewsView = AppCompatTextView(context)
+    private val valueView = PersonalizationTextView(context)
+    private val reviewsView = PersonalizationTextView(context)
 
     init {
         orientation = HORIZONTAL
@@ -46,7 +44,7 @@ class PersonalizationRating @JvmOverloads constructor(
         ImageViewCompat.setImageTintList(
             star,
             ColorStateList.valueOf(
-                PersonalizationTheme.color(context, R.color.personalization_line_generic)
+                PersonalizationTheme.color(context, R.color.personalization_semantic_neutral_subtle)
             )
         )
         addView(
@@ -79,8 +77,8 @@ class PersonalizationRating @JvmOverloads constructor(
             star,
             ColorStateList.valueOf(
                 PersonalizationTheme.color(context,
-                    if (reviews > 0) R.color.personalization_semantic_warning
-                    else R.color.personalization_line_generic
+                    if (reviews > 0) R.color.personalization_semantic_warning_subtle
+                    else R.color.personalization_semantic_neutral_subtle
                 )
             )
         )

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Иконка angle-large-up дизайн-системы. Перекрашивается через android:tint
+  или app:tint на ImageView — цвет здесь чёрный по умолчанию.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp"
+    android:height="20dp"
+    android:viewportWidth="20"
+    android:viewportHeight="20">
+    <path
+        android:pathData="M9.55806 6.43306C9.80214 6.18898 10.1978 6.18898 10.4418 6.43306L16.0668 12.0581C16.3109 12.3021 16.3109 12.6978 16.0668 12.9418C15.8228 13.1859 15.4271 13.1859 15.1831 12.9418L9.99995 7.75874L4.81685 12.9418C4.57279 13.1859 4.17714 13.1859 3.93306 12.9418C3.68898 12.6978 3.68898 12.3021 3.93306 12.0581L9.55806 6.43306Z"
+        android:fillColor="#000000"/>
+</vector>

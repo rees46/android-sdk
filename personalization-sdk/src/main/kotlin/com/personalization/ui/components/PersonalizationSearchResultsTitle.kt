@@ -12,13 +12,15 @@ import com.personalization.ui.PersonalizationTheme
 import com.personalization.R
 
 /**
- * Заголовок выдачи поиска.
+ * Заголовок выдачи: поиска и категории.
  *
- * Источник: Figma Mobile SDK UI Kit, секция Title (167:3802), символ Search results (167:3807).
- * Три ряда: заголовок с кнопкой «назад» и переключателем вида, строка с фильтром,
- * сортировкой и числом найденного, ряд применённых фильтров-тегов.
- * Два нижних ряда в макете скрываемые (showResults, showFilters) — здесь они
- * прячутся сами, когда данных нет.
+ * Источник: Figma Mobile SDK UI Kit, секция Title (167:3802), символы Search results (167:3807)
+ * и Title/Page/Category (733:20353) — одной формы. Три ряда через 4: заголовок 20/32 с кнопкой
+ * «назад» `angle-large-left` (у категории ещё стрелка к подкатегориям); ряд выдачи высотой 40
+ * через 12 — фильтр и сортировка, число найденного и в конце переключатель плитка ⇄ список;
+ * ряд применённых фильтров-тегов. Поля по краям — у того, кто ставит заголовок.
+ * Ряд тегов прячется сам, когда их нет; в ряду выдачи без [setResults] остаётся только
+ * переключатель.
  *
  * Собран из готовых компонентов: [PersonalizationTitle], [PersonalizationButton],
  * [PersonalizationButtonGroup], [PersonalizationTag].
@@ -37,11 +39,14 @@ class PersonalizationSearchResultsTitle @JvmOverloads constructor(
     private val viewSwitch = PersonalizationButtonGroup(context)
 
     private val resultsRow = LinearLayout(context)
+    private val controls = LinearLayout(context)
+    private val foundSlot = android.widget.FrameLayout(context)
+    private var hasResults = false
     private val filtersButton = PersonalizationButton(context)
     private val sortButton = PersonalizationButton(context)
-    private val foundPrefix = AppCompatTextView(context)
-    private val foundCount = AppCompatTextView(context)
-    private val foundSuffix = AppCompatTextView(context)
+    private val foundPrefix = PersonalizationTextView(context)
+    private val foundCount = PersonalizationTextView(context)
+    private val foundSuffix = PersonalizationTextView(context)
     private val found = LinearLayout(context)
 
     private val filtersRow = LinearLayout(context)
@@ -64,17 +69,26 @@ class PersonalizationSearchResultsTitle @JvmOverloads constructor(
     var onFilters: (() -> Unit)? = null
     var onSort: (() -> Unit)? = null
 
+    /** Нажатие на стрелку к подкатегориям рядом с заголовком. `null` — без стрелки. */
+    var onSubcategories: (() -> Unit)?
+        get() = titleRow.onSubcategories
+        set(value) {
+            titleRow.onSubcategories = value
+        }
+
     /** Кнопки фильтров и сортировки; в макете они есть всегда, но виджет может их убрать. */
     var showFiltersButton: Boolean = true
         set(value) {
             field = value
             filtersButton.isVisible = value
+            applyResultsRow()
         }
 
     var showSortButton: Boolean = true
         set(value) {
             field = value
             sortButton.isVisible = value
+            applyResultsRow()
         }
 
     init {
@@ -82,23 +96,18 @@ class PersonalizationSearchResultsTitle @JvmOverloads constructor(
 
         backButton.size = PersonalizationButton.Size.MD
         backButton.buttonView = PersonalizationButton.ButtonView.GHOST
-        backButton.iconStart = R.drawable.personalization_ic_arrow_left
+        backButton.iconStart = R.drawable.personalization_ic_angle_large_left
+        backButton.contentDescription = resources.getString(R.string.personalization_ui_back)
         backButton.setOnClickListener { onBack?.invoke() }
 
+        // Иконки `grid-2x2` и `list` одни и те же в обоих состояниях, как в макете.
         viewSwitch.items = listOf(
-            PersonalizationButtonGroup.Item(
-                icon = R.drawable.personalization_ic_grid_2x2,
-                activeIcon = R.drawable.personalization_ic_grid_2x2_fill
-            ),
-            PersonalizationButtonGroup.Item(
-                icon = R.drawable.personalization_ic_list,
-                activeIcon = R.drawable.personalization_ic_list_fill
-            )
+            PersonalizationButtonGroup.Item(icon = R.drawable.personalization_ic_grid_2x2),
+            PersonalizationButtonGroup.Item(icon = R.drawable.personalization_ic_list)
         )
         viewSwitch.onSelected = { onViewChanged?.invoke(it) }
 
         titleRow.setLeading(backButton)
-        titleRow.setTrailing(viewSwitch)
         addView(titleRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         buildResultsRow()
@@ -119,7 +128,7 @@ class PersonalizationSearchResultsTitle @JvmOverloads constructor(
         sortButton.iconStart = R.drawable.personalization_ic_arrows_up_down
         sortButton.setOnClickListener { onSort?.invoke() }
 
-        val controls = LinearLayout(context).apply {
+        controls.apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(filtersButton)
@@ -138,15 +147,38 @@ class PersonalizationSearchResultsTitle @JvmOverloads constructor(
             addView(foundCount, marginStart(R.dimen.personalization_spacing_sm))
             addView(foundSuffix, marginStart(R.dimen.personalization_spacing_sm))
         }
-        resultsRow.addView(found, marginStart(R.dimen.personalization_spacing_lg))
+        // Число занимает середину ряда: переключатель и без него стоит в конце.
+        found.isVisible = false
+        foundSlot.addView(found)
+        resultsRow.addView(foundSlot, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        resultsRow.addView(viewSwitch, marginStart(R.dimen.personalization_spacing_lg))
+        applyResultsRow()
 
-        resultsRow.isVisible = false
         addView(
             resultsRow,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                topMargin = resources.getDimensionPixelSize(R.dimen.personalization_spacing_md)
+                topMargin = resources.getDimensionPixelSize(R.dimen.personalization_spacing_sm)
             }
         )
+    }
+
+    /** Кнопки и число — только с [setResults]; без кнопок число стоит в начале ряда. */
+    private fun applyResultsRow() {
+        controls.isVisible = hasResults && (showFiltersButton || showSortButton)
+        // Зазор 4 — только между двумя кнопками: одна стоит в начале ряда.
+        (sortButton.layoutParams as? LayoutParams)?.let { sort ->
+            val gap = if (showFiltersButton) resources.getDimensionPixelSize(R.dimen.personalization_spacing_sm) else 0
+            if (sort.marginStart != gap) {
+                sort.marginStart = gap
+                sortButton.layoutParams = sort
+            }
+        }
+        val params = foundSlot.layoutParams as? LayoutParams ?: return
+        val start = if (controls.isVisible) resources.getDimensionPixelSize(R.dimen.personalization_spacing_lg) else 0
+        if (params.marginStart != start) {
+            params.marginStart = start
+            foundSlot.layoutParams = params
+        }
     }
 
     private fun buildFiltersRow() {
@@ -155,20 +187,22 @@ class PersonalizationSearchResultsTitle @JvmOverloads constructor(
         addView(
             filtersRow,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                topMargin = resources.getDimensionPixelSize(R.dimen.personalization_spacing_md)
+                topMargin = resources.getDimensionPixelSize(R.dimen.personalization_spacing_sm)
             }
         )
     }
 
     /**
      * Строка «найдено N товаров». Слова — параметры, локализация за интегратором.
-     * Не задана — ряд скрыт. Без слова перед числом («N товаров» у категории) число
+     * Не задана — в ряду только переключатель вида. Без слова перед числом («N товаров» у категории) число
      * стоит вплотную к кнопкам, без пустого места под слово. [count] `null` — число ещё
      * неизвестно (выдача грузится): кнопки на месте, а «Найдено 0» не показывается.
      */
     fun setResults(prefix: CharSequence?, count: Int?, suffix: CharSequence?) {
-        if (prefix == null && suffix == null) {
-            resultsRow.isVisible = false
+        hasResults = prefix != null || suffix != null
+        applyResultsRow()
+        if (!hasResults) {
+            found.isVisible = false
             return
         }
         found.isVisible = count != null
@@ -183,7 +217,6 @@ class PersonalizationSearchResultsTitle @JvmOverloads constructor(
         }
         foundCount.text = count?.toString()
         foundSuffix.text = suffix
-        resultsRow.isVisible = true
     }
 
     /** Применённые фильтры. Пусто — ряд скрыт. */

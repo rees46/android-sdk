@@ -14,7 +14,7 @@ import com.personalization.R
 /**
  * Бейдж дизайн-системы.
  *
- * Источник: Figma Mobile SDK UI Kit, секция Badge (241:7434).
+ * Источник: Figma Mobile SDK UI Kit, секция Badge (241:7434), темы — Badge (686:6803).
  *
  * Внимание: типографика бейджа не совпадает со ступенями TextAppearance.Personalization.* —
  * кегль берётся с одной ступени, интерлиньяж с другой (20/24, 16/20, 14/16).
@@ -38,8 +38,19 @@ class PersonalizationBadge @JvmOverloads constructor(
         SM(4, 2, R.dimen.personalization_radius_button_sm, 14f, 16f)
     }
 
-    /** Вид: warning — как в секции Badge, danger — бейдж скидки на карточке товара (Card/Product, 126:2263), тот же SM в цвете Semantic/Danger. */
-    enum class BadgeView { WARNING, DANGER }
+    /**
+     * Вид: warning — как в секции Badge, danger — бейдж скидки на карточке товара (Card/Product, 126:2263),
+     * тот же SM в цвете Semantic/Danger; primary — счётчик в шапке и меню. Текст у всех светлый,
+     * у secondary — Text/Primary: его подложка Neutral Subtle в светлой теме светлая.
+     */
+    enum class BadgeView(internal val backgroundRes: Int, internal val textRes: Int = R.color.personalization_text_light_primary) {
+        WARNING(R.color.personalization_semantic_warning),
+        DANGER(R.color.personalization_semantic_danger),
+        PRIMARY(R.color.personalization_brand_primary),
+        SECONDARY(R.color.personalization_semantic_neutral_subtle, R.color.personalization_text_primary),
+        SUCCESS(R.color.personalization_semantic_success),
+        INFO(R.color.personalization_semantic_info)
+    }
 
     var badgeView: BadgeView = BadgeView.WARNING
         set(value) {
@@ -68,22 +79,19 @@ class PersonalizationBadge @JvmOverloads constructor(
 
         setTextSize(TypedValue.COMPLEX_UNIT_SP, size.textSizeSp)
         TextViewCompat.setLineHeight(this, spToPx(size.lineHeightSp))
-        setTextColor(PersonalizationTheme.color(context, R.color.personalization_text_light_primary))
+        setTextColor(PersonalizationTheme.color(context, badgeView.textRes))
 
         val padH = dpToPx(size.paddingHorizontalDp)
         val padV = dpToPx(size.paddingVerticalDp)
         setPadding(padH, padV, padH, padV)
+        // Высота — по интерлиньяжу, а не по шрифту: одна цифра в макете стоит в квадрате.
+        minHeight = spToPx(size.lineHeightSp) + padV * 2
+        minWidth = minHeight
 
         background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = PersonalizationTheme.radius(context, size.radiusRes)
-            setColor(
-                PersonalizationTheme.color(
-                    context,
-                    if (badgeView == BadgeView.DANGER) R.color.personalization_semantic_danger
-                    else R.color.personalization_semantic_warning
-                )
-            )
+            setColor(PersonalizationTheme.color(context, badgeView.backgroundRes))
         }
     }
 

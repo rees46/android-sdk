@@ -7,6 +7,7 @@ import android.widget.ImageView
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import com.personalization.R
+import com.personalization.ui.PersonalizationTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -84,6 +85,38 @@ class PersonalizationLoyaltyCardTest {
         }
 
         assertEquals(listOf("50 550", "Owner", "Oleg", "Level", "Basic"), visibleTexts(card))
+    }
+
+    @Test
+    fun `labels are regular 11 over 14 in capitals with tracking 4, values regular with tracking -5`() {
+        val card = PersonalizationLoyaltyCard(context).apply {
+            balanceLabel = "Bonuses"
+            balance = "50 550"
+            fields = listOf(PersonalizationLoyaltyCard.Field("Owner", "Oleg"), PersonalizationLoyaltyCard.Field("Level", "Basic"))
+            logoLoader = {}
+        }.measured(370)
+        val texts = card.descendants<TextView>()
+        val regular = PersonalizationTheme.typeface(context, emphasized = false)
+        texts.filter { it.text.toString() in listOf("Bonuses", "Owner", "Level") }.forEach { label ->
+            assertEquals(label.text.toString(), 11f * context.resources.displayMetrics.scaledDensity, label.textSize, 0.01f)
+            assertEquals(0.04f, label.letterSpacing, 0.001f)
+            assertTrue(label.isAllCaps)
+            assertEquals(regular, label.typeface)
+        }
+        mapOf("50 550" to 24f, "Oleg" to 28f, "Basic" to 28f).forEach { (text, size) ->
+            val value = texts.single { it.text.toString() == text }
+            assertEquals(text, size * context.resources.displayMetrics.scaledDensity, value.textSize, 0.01f)
+            assertEquals(-0.05f, value.letterSpacing, 0.001f)
+            assertEquals(regular, value.typeface)
+        }
+        // Header and info: padding 16, 20 between the logo and the balance and between the fields.
+        val balance = texts.single { it.text.toString() == "50 550" }.parent as ViewGroup
+        val header = balance.parent as ViewGroup
+        header.assertPadding(16, 16, 16, 16)
+        assertEquals(context.px(20), (balance.layoutParams as ViewGroup.MarginLayoutParams).marginStart)
+        val level = texts.single { it.text.toString() == "Level" }.parent as ViewGroup
+        assertEquals(context.px(20), (level.layoutParams as ViewGroup.MarginLayoutParams).marginStart)
+        (level.parent as ViewGroup).assertPadding(16, 16, 16, 16)
     }
 
     @Test
