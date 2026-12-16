@@ -26,7 +26,6 @@ internal class ShopFavorites(private val shop: DemoShop) : ShopScreen {
     private val screen = PersonalizationFavoritesScreen(shop.context).apply {
         shopId = shop.shopId
         blockCode = FAVORITES_BLOCK_CODE.takeIf { it.isNotEmpty() }
-        productActionText = ADD_TO_CART_TEXT
         onBack = { shop.close() }
         onProductClick = { product -> shop.open(ShopRoute.Product(product.id)) }
         onProductAction = { product -> shop.addToCart(this, product, blockCode = null) }
