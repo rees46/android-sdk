@@ -159,6 +159,10 @@ open class SDK {
 
     internal lateinit var context: Context
 
+    /** The app's context once the instance was initialized; null before. The UI kit's stores read it. */
+    internal val contextOrNull: Context?
+        get() = if (::context.isInitialized) context else null
+
     private var onMessageListener: OnMessageListener? = null
     private var onPushTokenListener: OnPushTokenListener? = null
     private var blankSearch: Search = Search(JSONObject())
@@ -1511,6 +1515,7 @@ open class SDK {
      *   the store an app named with `preferencesKey`: read once into the partition;
      * - `personalization_sdk_<shopId>_stories.xml`, the stories seen;
      * - `personalization_sdk_<shopId>_popups_v3.xml`, when popups v3 were shown;
+     * - `personalization_sdk_<shopId>_favorites.xml`, the UI kit's favorites (`PersonalizationFavorites`);
      * - `personalization_ui_recent_searches.xml`, the search widget's recent searches.
      *
      * The saved `/init` answer and the queue are kept in `noBackupFilesDir` and never leave the device.

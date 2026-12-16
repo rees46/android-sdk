@@ -140,6 +140,12 @@
         <attr name="shop_id" />
     </declare-styleable>
 
+    <!-- Экран избранного: code — необязательный код блока рекомендаций с алгоритмом «Избранное». -->
+    <declare-styleable name="PersonalizationFavoritesScreen">
+        <attr name="code" />
+        <attr name="shop_id" />
+    </declare-styleable>
+
     <declare-styleable name="PersonalizationBannerGroupView">
         <attr name="code" />
         <attr name="shop_id" />
