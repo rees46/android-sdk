@@ -7,6 +7,10 @@ internal class MemoryStorage : ShopStorage {
     override fun write(key: String, value: String) {
         values[key] = value
     }
+
+    override fun remove(key: String) {
+        values.remove(key)
+    }
 }
 
 /** Every event as a line of text, in the order they went out. */
@@ -26,14 +30,6 @@ internal class FakeEvents : ShopEvents {
 
     override fun purchase(orderId: String, lines: List<CartLine>, sum: Double) {
         sent += "purchase $orderId " + lines.joinToString(",") { "${it.id}x${it.quantity}@${it.product.price}" } + " = $sum"
-    }
-
-    override fun addToFavorites(id: String) {
-        sent += "addToFavorites $id"
-    }
-
-    override fun removeFromFavorites(id: String) {
-        sent += "removeFromFavorites $id"
     }
 }
 

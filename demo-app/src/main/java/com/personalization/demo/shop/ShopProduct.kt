@@ -232,6 +232,7 @@ internal class ShopProduct(
         actionText = ADD_TO_CART_TEXT
         onProductClick = { product -> shop.open(ShopRoute.Product(product.id)) }
         onProductAction = { product -> shop.addToCart(this, product, code) }
+        followFavorites(shop.favorites)
     }
 
     private fun matchWidth(top: Int = 0, sides: Int = 0): LinearLayout.LayoutParams =

@@ -64,7 +64,8 @@ class ShopActivity : AppCompatActivity() {
         // Popups v3: every screen of the shop reports its code; a product of a popup's recommendations
         // opens here, in the shop.
         shop.onScreen = { screen ->
-            shop.sdk.popups.screenOpened(screen)
+            // A screen without a code reports its own (the kit's favorites screen).
+            screen?.let(shop.sdk.popups::screenOpened)
             statusBar.setBackgroundColor(shop.topColor)
         }
         shop.sdk.popups.productHandler = { product ->

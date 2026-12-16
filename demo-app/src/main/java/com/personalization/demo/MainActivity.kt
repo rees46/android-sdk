@@ -1142,7 +1142,7 @@ class MainActivity : AppCompatActivity() {
             shopContent.visibility = if (item.itemId == R.id.tabShop) View.VISIBLE else View.GONE
             shopBack.isEnabled = item.itemId == R.id.tabShop
             applyShopChrome()
-            sdk.popups.screenOpened(screenOf(item.itemId))
+            screenOf(item.itemId)?.let(sdk.popups::screenOpened)
             true
         }
         // Drive the initial pane through the same listener, so the checked item and the visible
@@ -1174,7 +1174,8 @@ class MainActivity : AppCompatActivity() {
         // popup's recommendations opens in the shop tab. The status bar follows the shop's screen.
         shop.onScreen = { screen ->
             if (selectedTabId == R.id.tabShop) {
-                sdk.popups.screenOpened(screen)
+                // A screen without a code reports its own (the kit's favorites screen).
+                screen?.let(sdk.popups::screenOpened)
                 applyShopChrome()
             }
         }
@@ -1228,8 +1229,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Code of a tab for popups v3; the shop tab reports the shop screen on top. */
-    private fun screenOf(tabId: Int): String = when (tabId) {
+    /**
+     * Code of a tab for popups v3; the shop tab reports the shop screen on top — `null` when that screen
+     * reports its own code (the kit's favorites screen, which sees the tab come back by itself).
+     */
+    private fun screenOf(tabId: Int): String? = when (tabId) {
         R.id.tabUiKit -> DemoScreens.UI_KIT
         R.id.tabLegacyUi -> DemoScreens.LEGACY_UI
         R.id.tabMultiInstance -> DemoScreens.MULTI_INSTANCE

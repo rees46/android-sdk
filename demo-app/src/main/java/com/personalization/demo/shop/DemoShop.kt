@@ -13,6 +13,7 @@ import com.personalization.demo.openGameLink
 import com.personalization.ui.PersonalizationTheme
 import com.personalization.ui.components.PersonalizationProduct
 import com.personalization.ui.components.PersonalizationToast
+import com.personalization.ui.widgets.PersonalizationFavorites
 import com.personalization.ui.widgets.PersonalizationSearchResultsScreen
 
 /**
@@ -24,14 +25,18 @@ import com.personalization.ui.widgets.PersonalizationSearchResultsScreen
  * - Product ([ShopProduct]) — `getProductInfo`, the view tracked, similar products under it;
  * - Search ([ShopSearch]) — the kit's search results screen;
  * - Cart ([ShopCart]) — the lines of [cart] with "Select all", the cart bar and the simplified purchase;
- * - Order placed ([ShopOrderPlaced]) — "Thank you for your order" after it.
+ * - Order placed ([ShopOrderPlaced]) — "Thank you for your order" after it;
+ * - Favorites ([ShopFavorites]) — the kit's favorites screen, from the Header's account button.
  *
- * Every screen has the kit's Header on top ([header]): the shop's title and the cart with the number of
- * units in it. Home has the instant search field under it ([ShopSearchBar]); Search and Category sort with
- * the shop's sheet ([pickSort]). There is no app bar over the shop.
+ * Every screen has the kit's Header on top ([header]): the shop's title, the cart with the number of
+ * units in it and the account button, which opens the favorites. Home has the instant search field under
+ * it ([ShopSearchBar]); Search and Category sort with the shop's sheet ([pickSort]). There is no app bar
+ * over the shop.
  *
- * The cart and the favorites are the demo's own stores ([CartStore], [FavoritesStore]), kept between
- * launches, and send the SDK's cart and favorites events. "Add to cart" anywhere puts a snapshot of the
+ * The cart is the demo's own store ([CartStore]), kept between launches, and sends the SDK's cart
+ * events. The favorites are the kit's store ([PersonalizationFavorites]): it keeps product snapshots
+ * between launches and sends the favorites events itself; every heart of the shop — the cart rows, the
+ * recommender blocks, Category and Search — follows it. "Add to cart" anywhere puts a snapshot of the
  * product into the cart and shows the kit's toast. Attribution of the recommender block is set by the
  * block itself before it hands over a product.
  */
@@ -53,14 +58,23 @@ internal class DemoShop(
      */
     val cart: CartStore get() = stores.cart
 
-    /** The demo's favorites: the hearts of the cart rows. One per shop for the whole process, as [cart]. */
-    val favorites: FavoritesStore get() = stores.favorites
+    /**
+     * The kit's favorites of the shop: one per shop for the whole process; every heart of the shop and the
+     * favorites screen show it.
+     */
+    val favorites: PersonalizationFavorites get() = stores.favorites
 
-    /** Code of the shop screen on top, for popups v3. */
-    val currentScreen: String get() = navigator.top.screen
+    /**
+     * Code of the shop screen on top, for popups v3; `null` — the screen reports its own code (the kit's
+     * favorites screen does).
+     */
+    val currentScreen: String? get() = navigator.top.screen
 
-    /** The shop screen on top changed — its code goes to `sdk.popups.screenOpened`. */
-    var onScreen: ((String) -> Unit)? = null
+    /**
+     * The shop screen on top changed — its code goes to `sdk.popups.screenOpened`; `null` for a screen that
+     * reports its own.
+     */
+    var onScreen: ((String?) -> Unit)? = null
 
     /** Shows the saved stack, or Home. */
     fun start(state: Bundle?) = navigator.restore(state)
@@ -135,6 +149,7 @@ internal class DemoShop(
         is ShopRoute.Search -> HeaderedScreen(this, ShopSearch(this, route))
         ShopRoute.Cart -> HeaderedScreen(this, ShopCart(this), onCartScreen = true)
         ShopRoute.OrderPlaced -> HeaderedScreen(this, ShopOrderPlaced(this))
+        ShopRoute.Favorites -> HeaderedScreen(this, ShopFavorites(this), onFavoritesScreen = true)
     }
 
     private companion object {
@@ -142,22 +157,23 @@ internal class DemoShop(
         const val ADDED_TEXT = "Added to cart"
         const val NOT_ADDED_TEXT = "Could not add to cart"
 
-        /** The cart, the favorites and their server of a shop: one set per process. */
-        class Stores(val cart: CartStore, val favorites: FavoritesStore, val server: SdkCartServer)
+        /** The cart, the favorites and the cart's server of a shop: one set per process. */
+        class Stores(val cart: CartStore, val favorites: PersonalizationFavorites, val server: SdkCartServer)
 
         private val stores = mutableMapOf<String, Stores>()
 
         /**
          * The stores of [shopId], made once per process; the first time, an empty cart takes the customer's
-         * cart from the server.
+         * cart from the server, and the demo's own favorites of earlier versions (ids only) are dropped.
          */
         fun storesOf(context: Context, sdk: SDK, shopId: String): Stores = stores.getOrPut(shopId) {
             val storage = PrefsStorage(context.applicationContext, shopId)
             val events = SdkShopEvents(sdk)
             val server = SdkCartServer(sdk)
+            storage.remove(LEGACY_FAVORITES_KEY)
             Stores(
                 cart = CartStore(storage, events, log = { Log.w(TAG, it) }),
-                favorites = FavoritesStore(storage, events, log = { Log.w(TAG, it) }),
+                favorites = PersonalizationFavorites.of(sdk),
                 server = server
             ).also { it.cart.restore(server) }
         }
@@ -167,7 +183,7 @@ internal class DemoShop(
 /**
  * Search results for a submitted phrase: the kit's screen as it is. The screen runs the search, its
  * paging and filters itself and tracks `search`; a tap remembers the `full_search` source and opens the
- * product page. Sorting is the shop's sheet.
+ * product page. Sorting is the shop's sheet; the hearts follow the kit's favorites.
  */
 internal class ShopSearch(private val shop: DemoShop, route: ShopRoute.Search) : ShopScreen {
 
@@ -179,6 +195,7 @@ internal class ShopSearch(private val shop: DemoShop, route: ShopRoute.Search) :
         onBack = { shop.close() }
         onProductClick = { product -> shop.open(ShopRoute.Product(product.id)) }
         onProductAction = { product -> shop.addToCart(this, product.toCartProduct()) }
+        followFavorites(shop.favorites)
         query = route.query
     }
 

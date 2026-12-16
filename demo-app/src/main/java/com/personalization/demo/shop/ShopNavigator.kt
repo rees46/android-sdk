@@ -15,9 +15,13 @@ internal sealed class ShopRoute {
     data class Search(val query: String) : ShopRoute()
     object Cart : ShopRoute()
     object OrderPlaced : ShopRoute()
+    object Favorites : ShopRoute()
 
-    /** Code of the screen for popups v3 (`sdk.popups.screenOpened`). */
-    val screen: String
+    /**
+     * Code of the screen for popups v3 (`sdk.popups.screenOpened`). `null` — the screen reports its own:
+     * the kit's favorites screen sends `favorites` itself on every showing.
+     */
+    val screen: String?
         get() = when (this) {
             Home -> DemoScreens.HOME
             is Category -> DemoScreens.CATEGORY
@@ -25,6 +29,7 @@ internal sealed class ShopRoute {
             is Search -> DemoScreens.SEARCH
             Cart -> DemoScreens.CART
             OrderPlaced -> DemoScreens.ORDER_PLACED
+            Favorites -> null
         }
 
     /** Three strings per route, so the stack fits a plain string list in the saved state. */
@@ -35,6 +40,7 @@ internal sealed class ShopRoute {
         is Search -> listOf(SEARCH, query, "")
         Cart -> listOf(CART, "", "")
         OrderPlaced -> listOf(ORDER_PLACED, "", "")
+        Favorites -> listOf(FAVORITES, "", "")
     }
 
     companion object {
@@ -44,6 +50,7 @@ internal sealed class ShopRoute {
         private const val SEARCH = "search"
         private const val CART = "cart"
         private const val ORDER_PLACED = "order_placed"
+        private const val FAVORITES = "favorites"
 
         fun of(fields: List<String>): ShopRoute? = when (fields.getOrNull(0)) {
             HOME -> Home
@@ -52,6 +59,7 @@ internal sealed class ShopRoute {
             SEARCH -> Search(fields[1])
             CART -> Cart
             ORDER_PLACED -> OrderPlaced
+            FAVORITES -> Favorites
             else -> null
         }
     }
