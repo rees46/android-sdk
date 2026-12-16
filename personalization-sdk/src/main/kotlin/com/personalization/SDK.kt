@@ -126,6 +126,7 @@ import com.personalization.sdk.domain.usecases.userSettings.InitUserSettingsUseC
 import com.personalization.sdk.domain.usecases.userSettings.InitializeAdvertisingIdUseCase
 import com.personalization.stories.StoriesManager
 import com.personalization.stories.views.StoriesView
+import com.personalization.ui.widgets.PersonalizationFavorites
 import com.personalization.ui.widgets.RecentSearches
 import com.personalization.ui.widgets.ResponseCache
 import com.personalization.utils.DomainFormattingUtils.formatApiDomain
@@ -1489,8 +1490,10 @@ open class SDK {
     /**
      * Forgets this shop's customer on this device: the `did`, the session (`sid` and the time of the last
      * activity), the saved `/init` answer, the source [tracking] `setSource` set, the dates the push
-     * token was sent (so the token goes to the next customer), the shop's recent searches, the answers
-     * the widgets keep in memory and, on the new core, the queue of events not sent yet. The `did` and
+     * token was sent (so the token goes to the next customer), the shop's recent searches, the UI kit's
+     * favorites of the shop with their removal marks (`PersonalizationFavorites`; a favorites screen on
+     * show turns empty), the answers the widgets keep in memory and, on the new core, the queue of
+     * events not sent yet. The `did` and
      * the session also go from the files older releases kept them in, so a later start cannot read them
      * back. The stories' state, the device's push token, its A/B group and its advertising id stay: they
      * belong to the device, not to the customer. Logs `device_id_reset`.
@@ -1548,8 +1551,9 @@ open class SDK {
         val complete = withContext(dispatchers.io) {
             val stored = core.deleteUserCredentials(storage)
             val searches = RecentSearches.forget(context, storage.layout.shopId)
+            val favorites = PersonalizationFavorites.forget(context, storage.layout.shopId)
             ResponseCache.shared.clear()
-            stored && searches
+            stored && searches && favorites
         }
         if (complete) {
             log(

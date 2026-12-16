@@ -6,20 +6,18 @@ import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
-import android.widget.LinearLayout
 import androidx.core.view.isVisible
 import com.personalization.Cancellable
 import com.personalization.Params
 import com.personalization.R
 import com.personalization.Rees46
 import com.personalization.SDK
-import com.personalization.core.SdkException
 import com.personalization.ui.PersonalizationTheme
+import com.personalization.ui.components.PersonalizationCatalog
 import com.personalization.ui.components.PersonalizationLoader
 import com.personalization.ui.components.PersonalizationPageTitle
 import com.personalization.ui.components.PersonalizationProduct
 import com.personalization.ui.components.PersonalizationProductImage
-import com.personalization.ui.components.PersonalizationProductsGrid
 import com.personalization.ui.components.PersonalizationState
 
 /**
@@ -27,8 +25,10 @@ import com.personalization.ui.components.PersonalizationState
  *
  * Источник: Figma, страница PersonalAccount — «PersonalAccount / Favorites» (651:8256) и
  * «PersonalAccount / Favorites / No favorites» (730:12669). Собран из готовых компонентов кита:
- * заголовок страницы [PersonalizationPageTitle], плитка [PersonalizationProductsGrid] с сердцами,
- * состояние [PersonalizationState] с кнопкой «к покупкам» и [PersonalizationLoader].
+ * заголовок страницы [PersonalizationPageTitle], лента [PersonalizationCatalog] с плиткой и сердцами,
+ * состояние [PersonalizationState] с кнопкой «к покупкам» и [PersonalizationLoader]. Заголовок —
+ * первая строка ленты и уходит вверх вместе с плиткой, как у экранов выдачи
+ * ([PersonalizationCategoryScreen], [PersonalizationSearchResultsScreen]).
  *
  * Источник правды — хранилище на устройстве: при показе экран сразу рисует его товары и подписан
  * на него, так что сердце, нажатое в другом месте (корзина, каталог), видно сразу. Сердце на этом
@@ -37,17 +37,19 @@ import com.personalization.ui.components.PersonalizationState
  * [blockCode] — необязательный код блока рекомендаций с алгоритмом «Избранное»: он отдаёт товары
  * из избранного посетителя по did. Тогда на каждый показ экрана — один запрос
  * `getExtendedRecommendation` (тем же методом, что [PersonalizationRecommenderBlock]), и ответ
- * сливается с хранилищем: дополняет его, но никогда не урезает (блок отдаёт только товары в
- * наличии, без корзины и купленных, не больше 100). Ошибка или пустой ответ — список как был,
- * строка в лог, без экрана ошибки. Без [blockCode] сервер не трогается. Пока идёт первый запрос, а
- * на устройстве пусто, — загрузчик, а не пустое состояние.
+ * сливается с хранилищем ([PersonalizationFavorites.merge]): дополняет его, но никогда не урезает
+ * (блок отдаёт только товары в наличии, без корзины и купленных, не больше 100). Ошибка запроса
+ * уходит хосту в [onError]; ошибка или пустой ответ — список как был, строка в лог, без экрана
+ * ошибки. Без [blockCode] сервер не трогается. Пока идёт первый запрос, а на устройстве пусто, —
+ * загрузчик, а не пустое состояние.
  *
  * [screenName] — код экрана для попапов v3: при каждом показе экрана (прикреплён к окну и виден —
  * пришёл из-под другого экрана, вкладка снова выбрана) — `sdk.popups.screenOpened(screenName)`.
  * `null` — экран о себе не сообщает, это делает хост.
  *
  * Нажатие на товар отдаёт его снимок хосту ([onProductClick]); источник перехода не ставится.
- * Кнопка карточки ([productActionText]) — [onProductAction], «в корзину».
+ * Кнопка карточки ([productActionText], «Add to cart») — [onProductAction], «в корзину»; без
+ * обработчика кнопки нет.
  *
  * Инстанс SDK: [shopId] (атрибут `app:shop_id`) или единственный зарегистрированный;
  * резолвится при показе через [Rees46.awaitInstance], явный — через [attach].
@@ -58,16 +60,19 @@ class PersonalizationFavoritesScreen @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : FrameLayout(context, attrs, defStyleAttr) {
 
-    /** Заголовок страницы: «назад» (только с [onBack]) и [titleText]. */
+    /** Заголовок страницы: «назад» (только с [onBack]) и [titleText]; прокручивается с плиткой. */
     val title = PersonalizationPageTitle(context)
 
-    /** Плитка товаров. */
-    val grid = PersonalizationProductsGrid(context)
+    /** Лента: заголовок и плитка товаров. */
+    val catalog = PersonalizationCatalog(context)
 
     /** Пустое избранное: иконка, [emptyText] и кнопка [continueShoppingText]. */
     val emptyState = PersonalizationState(context)
 
     private val loader = PersonalizationLoader(context)
+
+    // Пустое состояние и загрузчик — под заголовком ленты, поверх неё.
+    private val overlay = FrameLayout(context)
 
     /** Магазин; `null` — единственный зарегистрированный. Менять до показа. */
     var shopId: String? = null
@@ -111,8 +116,8 @@ class PersonalizationFavoritesScreen @JvmOverloads constructor(
             applyEmptyState()
         }
 
-    /** Подпись кнопки на карточке («в корзину»); `null` — без кнопки. */
-    var productActionText: CharSequence? = null
+    /** Подпись кнопки на карточке («в корзину»); кнопка есть, только когда задан и [onProductAction]. */
+    var productActionText: CharSequence? = "Add to cart"
         set(value) {
             field = value
             render()
@@ -122,15 +127,15 @@ class PersonalizationFavoritesScreen @JvmOverloads constructor(
 
     /** Рейтинг на карточках, когда он есть в снимке товара. */
     var showRating: Boolean
-        get() = grid.showRating
+        get() = catalog.showRating
         set(value) {
-            grid.showRating = value
+            catalog.showRating = value
         }
 
     var imageAspect: PersonalizationProductImage.Aspect
-        get() = grid.imageAspect
+        get() = catalog.imageAspect
         set(value) {
-            grid.imageAspect = value
+            catalog.imageAspect = value
         }
 
     /** Загрузчик картинок; `null` — Glide из SDK. */
@@ -148,8 +153,12 @@ class PersonalizationFavoritesScreen @JvmOverloads constructor(
     /** Нажатие на карточку: снимок товара из хранилища. */
     var onProductClick: ((PersonalizationProduct) -> Unit)? = null
 
-    /** Кнопка карточки ([productActionText]). */
+    /** Кнопка карточки ([productActionText]); `null` — карточки без кнопки. */
     var onProductAction: ((PersonalizationProduct) -> Unit)? = null
+        set(value) {
+            field = value
+            render()
+        }
 
     /** «К покупкам» пустого избранного; `null` — без кнопки. */
     var onContinueShopping: (() -> Unit)? = null
@@ -157,6 +166,12 @@ class PersonalizationFavoritesScreen @JvmOverloads constructor(
             field = value
             applyEmptyState()
         }
+
+    /**
+     * Ошибка запроса блока «Избранное» ([blockCode]): код и сообщение, как у экранов выдачи. Список
+     * при этом не трогается, экрана ошибки нет.
+     */
+    var onError: ((code: Int, message: String?) -> Unit)? = null
 
     /** Хранилище магазина, когда инстанс SDK известен. */
     var favorites: PersonalizationFavorites? = null
@@ -186,36 +201,40 @@ class PersonalizationFavoritesScreen @JvmOverloads constructor(
     private var requestSeq = 0
 
     init {
-        setBackgroundColor(PersonalizationTheme.color(context, R.color.personalization_background_generic))
+        val background = PersonalizationTheme.color(context, R.color.personalization_background_generic)
+        setBackgroundColor(background)
         val padding = resources.getDimensionPixelSize(R.dimen.personalization_spacing_xl)
 
-        val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         title.text = titleText
         title.showBack = false
         title.onBack = { onBack?.invoke() }
-        // Сверху без поля: заголовок стоит вплотную под шапкой хоста, как у экранов выдачи.
-        title.setPadding(padding, 0, padding, 0)
-        column.addView(title, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        // Поля по бокам — поля ленты; сверху без поля: заголовок стоит вплотную под шапкой хоста.
+        title.setPadding(0, 0, 0, 0)
 
-        val content = FrameLayout(context)
-        // Плитка прокручивается сама; поля — поля ленты, карточки уходят под них.
-        grid.setPadding(padding, padding, padding, padding)
-        grid.clipToPadding = false
-        grid.imageLoader = { imageView, product -> loadImage(imageView, product.imageUrl) }
-        grid.onProductClick = { card -> stored(card.id)?.let { onProductClick?.invoke(it) } }
-        grid.onProductAction = { card -> stored(card.id)?.let { onProductAction?.invoke(it) } }
+        // Лента прокручивается сама, вместе с заголовком, как у экранов выдачи: карточки создаются
+        // только под видимую часть. Поля — поля ленты, карточки уходят под них.
+        catalog.setHeader(title)
+        catalog.setPadding(padding, 0, padding, padding)
+        catalog.setBackgroundColor(background)
+        catalog.imageLoader = { imageView, product -> loadImage(imageView, product.imageUrl) }
+        catalog.onProductClick = { card -> stored(card.id)?.let { onProductClick?.invoke(it) } }
+        catalog.onProductAction = { card -> stored(card.id)?.let { onProductAction?.invoke(it) } }
         // Сердце здесь всегда залито: нажатие убирает товар, карточка уходит с изменением хранилища.
-        grid.onFavoriteChange = { card, favorite -> favorites?.set(stored(card.id) ?: card, favorite) }
-        content.addView(grid, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        catalog.onFavoriteChange = { card, favorite -> favorites?.set(stored(card.id) ?: card, favorite) }
+        addView(catalog, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
         emptyState.icon = R.drawable.personalization_ic_heart
         emptyState.tone = PersonalizationState.Tone.NEUTRAL
         emptyState.onAction = { onContinueShopping?.invoke() }
-        content.addView(emptyState, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-
-        content.addView(loader, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-        column.addView(content, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-        addView(column, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        overlay.addView(emptyState, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        overlay.addView(loader, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        // Без товаров лента — один заголовок: пустое состояние и загрузчик — по центру места под ним.
+        // Касания вне них слой не берёт, «назад» заголовка нажимается.
+        addView(overlay, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        title.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
+            val height = bottom - top
+            if (overlay.paddingTop != height) overlay.post { overlay.setPadding(0, height, 0, 0) }
+        }
 
         attrs?.let {
             val array = context.obtainStyledAttributes(it, R.styleable.PersonalizationFavoritesScreen, defStyleAttr, 0)
@@ -235,19 +254,21 @@ class PersonalizationFavoritesScreen @JvmOverloads constructor(
         instanceHandle?.cancel()
         instanceHandle = null
         if (this.sdk === sdk) return
-        subscription?.cancel()
-        subscription = null
         this.sdk = sdk
         unresolved = false
-        favorites = try {
-            favoritesOf(sdk)
-        } catch (error: SdkException) {
-            SDK.error("PersonalizationFavoritesScreen: the favorites need an initialized SDK instance", error)
-            null
-        }
-        if (isAttachedToWindow) subscribe()
+        useStore(sdk)
         render()
         updateShown()
+    }
+
+    /** Хранилище инстанса; у неинициализированного оно пустое и меняется на настоящее при показе. */
+    private fun useStore(sdk: SDK) {
+        val store = favoritesOf(sdk)
+        if (store === favorites) return
+        subscription?.cancel()
+        subscription = null
+        favorites = store
+        if (isAttachedToWindow) subscribe()
     }
 
     override fun onAttachedToWindow() {
@@ -298,6 +319,9 @@ class PersonalizationFavoritesScreen @JvmOverloads constructor(
         if (visible == shown) return
         shown = visible
         if (!visible) return
+        // Инстанс могли инициализировать после attach: его настоящее избранное.
+        if (favorites?.inert == true) sdk?.let { useStore(it) }
+        render()
         screenName?.trim()?.takeIf { it.isNotEmpty() }?.let { name -> sdk?.popups?.screenOpened(name) }
         request()
     }
@@ -333,13 +357,14 @@ class PersonalizationFavoritesScreen @JvmOverloads constructor(
                     render()
                 }
             },
-            onError = { errorCode, _ ->
+            onError = { errorCode, message ->
                 MainThread.run {
                     if (seq != requestSeq) return@run
                     finish()
                     // The code only: the message of a failed request is the answer's body.
                     SDK.warn("PersonalizationFavoritesScreen: the favorites block $code failed ($errorCode)")
                     render()
+                    onError?.invoke(errorCode, message)
                 }
             }
         )
@@ -352,19 +377,20 @@ class PersonalizationFavoritesScreen @JvmOverloads constructor(
 
     private fun render() {
         val items = favorites?.items.orEmpty()
-        val cards = items.map { it.product.copy(actionText = productActionText) }
+        val actionText = productActionText.takeIf { onProductAction != null }
+        val cards = items.map { it.product.copy(actionText = actionText) }
         // Тот же список — карточки не перепривязываются и не перезапрашивают картинки.
-        if (grid.products != cards) grid.products = cards
-        grid.favoriteIds = items.mapTo(LinkedHashSet()) { it.id }
+        if (catalog.products != cards) catalog.products = cards
+        catalog.favoriteIds = items.mapTo(LinkedHashSet()) { it.id }
         val hasBlock = !blockCode.isNullOrBlank()
         val loading = items.isEmpty() && when {
             sdk == null -> !unresolved
             favorites == null -> false
             else -> hasBlock && !answered
         }
-        grid.isVisible = items.isNotEmpty()
         loader.isVisible = loading
         emptyState.isVisible = items.isEmpty() && !loading
+        overlay.isVisible = items.isEmpty()
     }
 
     private fun applyEmptyState() {

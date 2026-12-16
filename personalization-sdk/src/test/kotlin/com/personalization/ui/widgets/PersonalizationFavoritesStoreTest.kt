@@ -5,12 +5,11 @@ import android.content.SharedPreferences
 import androidx.test.core.app.ApplicationProvider
 import com.personalization.SDK
 import com.personalization.api.managers.TrackingApi
-import com.personalization.core.SdkError
-import com.personalization.core.SdkException
 import com.personalization.ui.components.PersonalizationProduct
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import java.lang.reflect.Modifier
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -19,7 +18,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -355,15 +353,85 @@ class PersonalizationFavoritesStoreTest {
     }
 
     @Test
-    fun `an instance that was never initialized has no favorites`() {
+    fun `an instance not initialized yet gets empty favorites that keep and send nothing, not an exception`() {
         val sdk = mockk<SDK>(relaxed = true)
         every { sdk.contextOrNull } returns null
-        try {
-            PersonalizationFavorites.of(sdk)
-            fail("expected SdkException")
-        } catch (error: SdkException) {
-            assertEquals(SdkError.NotInitialized, error.error)
-        }
+        every { sdk.tracking } returns tracking
+
+        val early = PersonalizationFavorites.of(sdk)
+        var heard = 0
+        early.addListener { heard++ }
+        early.add(product("a"))
+        early.set(product("b"), true)
+        early.remove("a")
+        assertFalse(early.merge(listOf(product("c"))))
+
+        assertTrue(early.inert)
+        assertTrue(early.items.isEmpty())
+        assertEquals(0, heard)
+        assertTrue(events.isEmpty())
+
+        context.getSharedPreferences("personalization_sdk_default_favorites", Context.MODE_PRIVATE).edit().clear().commit()
+        every { sdk.contextOrNull } returns context
+        val favorites = PersonalizationFavorites.of(sdk)
+        assertFalse(favorites.inert)
+        favorites.add(product("a"))
+        assertEquals(listOf("wish a"), events)
+        assertTrue(early.items.isEmpty())
+    }
+
+    // --- The host's merge ----------------------------------------------------------------------------
+
+    @Test
+    fun `merge is public - a host merges its own server favorites`() {
+        val merge = PersonalizationFavorites::class.java.getMethod("merge", List::class.java)
+        assertTrue(Modifier.isPublic(merge.modifiers))
+        assertEquals(Boolean::class.javaPrimitiveType, merge.returnType)
+    }
+
+    // --- The customer forgotten ----------------------------------------------------------------------
+
+    @Test
+    fun `forget empties the shop's live store with its removal marks, without events`() {
+        val sdk = mockk<SDK>(relaxed = true)
+        every { sdk.tracking } returns tracking
+        context.getSharedPreferences("personalization_sdk_shop-a_favorites", Context.MODE_PRIVATE).edit().clear().commit()
+        val favorites = PersonalizationFavorites.forShop(context, "shop-a", sdk)
+        favorites.add(product("a"))
+        favorites.add(product("b"))
+        favorites.remove("b")
+        var heard = 0
+        favorites.addListener { heard++ }
+        events.clear()
+
+        assertTrue(PersonalizationFavorites.forget(context, "shop-a"))
+
+        assertTrue(favorites.items.isEmpty())
+        assertTrue(favorites.removedIds.isEmpty())
+        assertEquals(1, heard)
+        assertTrue(events.isEmpty())
+        PersonalizationFavorites.reset()
+        val again = PersonalizationFavorites.forShop(context, "shop-a", null)
+        assertTrue(again.items.isEmpty())
+        assertTrue(again.removedIds.isEmpty())
+    }
+
+    @Test
+    fun `forget of a shop not loaded clears its file, another shop keeps its favorites`() {
+        val first = context.getSharedPreferences("personalization_sdk_shop-a_favorites", Context.MODE_PRIVATE)
+        val second = context.getSharedPreferences("personalization_sdk_shop-b_favorites", Context.MODE_PRIVATE)
+        first.edit().clear().commit()
+        second.edit().clear().commit()
+        PersonalizationFavorites.forShop(context, "shop-a", null).add(product("a"))
+        PersonalizationFavorites.forShop(context, "shop-b", null).add(product("b"))
+        PersonalizationFavorites.reset()
+
+        assertTrue(PersonalizationFavorites.forget(context, "shop-a"))
+        assertTrue(PersonalizationFavorites.forget(context, "shop-c"))
+
+        assertNull(first.getString(PersonalizationFavorites.KEY, null))
+        assertEquals(listOf("b"), PersonalizationFavorites.forShop(context, "shop-b", null).items.map { it.id })
+        second.edit().clear().commit()
     }
 
     private fun product(id: String, price: String = "1 ₽") = PersonalizationProduct(

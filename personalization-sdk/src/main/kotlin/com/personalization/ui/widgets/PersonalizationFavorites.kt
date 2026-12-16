@@ -6,8 +6,6 @@ import com.personalization.Cancellable
 import com.personalization.PreferencesPartition
 import com.personalization.SDK
 import com.personalization.api.managers.TrackingApi
-import com.personalization.core.SdkError
-import com.personalization.core.SdkException
 import com.personalization.ui.components.PersonalizationProduct
 import org.json.JSONArray
 import org.json.JSONObject
@@ -37,9 +35,13 @@ import java.util.concurrent.CopyOnWriteArrayList
  * данные выбрасываются со строкой в лог: весь файл, если он не читается, или одна запись.
  *
  * Изменения приходят слушателям ([addListener]) на главном потоке. Методы можно звать с любого.
+ *
+ * `deleteUserCredentials()` инстанса стирает избранное его магазина вместе с метками удаления, как
+ * и историю поиска кита: это данные покупателя.
  */
 class PersonalizationFavorites internal constructor(
-    private val preferences: SharedPreferences,
+    // null — инстанс SDK не инициализирован: хранилище ничего не держит и ничего не шлёт, см. [of].
+    private val preferences: SharedPreferences?,
     private val tracking: () -> TrackingApi?,
     private val now: () -> Long = System::currentTimeMillis
 ) {
@@ -81,6 +83,10 @@ class PersonalizationFavorites internal constructor(
         synchronized(lock) { read() }
     }
 
+    /** Хранилище неинициализированного инстанса: пустое, вызовы — строка в лог и ничего. */
+    internal val inert: Boolean
+        get() = preferences == null
+
     /** Id товаров в порядке [items]. */
     val ids: Set<String>
         get() = items.mapTo(LinkedHashSet()) { it.id }
@@ -92,6 +98,7 @@ class PersonalizationFavorites internal constructor(
      * избранном — ничего, ни события, ни нового снимка. Товар без id не добавляется.
      */
     fun add(product: PersonalizationProduct) {
+        if (refused("add")) return
         val id = product.id
         if (id.isEmpty()) {
             SDK.warn("PersonalizationFavorites: a product without an id is not added")
@@ -109,6 +116,7 @@ class PersonalizationFavorites internal constructor(
 
     /** Убрать товар: событие `remove_wish` и метка удаления. Товара в избранном нет — ничего. */
     fun remove(id: String) {
+        if (refused("remove")) return
         synchronized(lock) {
             if (items.none { it.id == id }) return
             items = items.filterNot { it.id == id }
@@ -128,6 +136,8 @@ class PersonalizationFavorites internal constructor(
 
     /** Подписаться на изменения; ручка отписывает. */
     fun addListener(listener: Listener): Cancellable {
+        // У неинициализированного инстанса изменений не бывает: держать слушателя незачем.
+        if (inert) return Cancellable { }
         listeners.addIfAbsent(listener)
         return Cancellable { removeListener(listener) }
     }
@@ -137,14 +147,23 @@ class PersonalizationFavorites internal constructor(
     }
 
     /**
-     * Ответ блока «Избранное» → хранилище, по товарам по порядку:
-     * 1. есть метка удаления — пропустить (сервер мог ещё не учесть `remove_wish`);
-     * 2. товар уже есть — обновить снимок ([refreshed]), место в списке не меняется;
-     * 3. иначе — в конец, с [Origin.SERVER].
-     * Товары, которых в ответе нет, остаются: они закончились, лежат в корзине, куплены, или ответ
-     * из кэша. Событий нет. `true` — список изменился.
+     * Слить с хранилищем товары, которые знает сервер: ответ блока рекомендаций с алгоритмом
+     * «Избранное» (так делает [PersonalizationFavoritesScreen] с `blockCode`) или избранное
+     * покупателя из своего бэкенда хоста. По товарам, по порядку:
+     * 1. есть метка удаления — пропустить: сервер мог ещё не учесть `remove_wish`;
+     * 2. товар уже есть — обновить снимок, место в списке не меняется: цена, старая цена и скидка —
+     *    из [products], остальные поля — из [products], если они там не пустые, иначе прежние
+     *    (рейтинга, например, в ответе API нет);
+     * 3. иначе — в конец списка, после всех имеющихся, в порядке [products], с [Origin.SERVER].
+     *
+     * Товары, которых в [products] нет, остаются: слияние дополняет, но никогда не урезает (блок не
+     * отдаёт закончившиеся, лежащие в корзине и купленные). Товар без id пропускается, повтор id в
+     * [products] добавляется один раз.
+     * Событий нет — ни `wish`, ни `full_wish`. Слушатели слышат слияние, только если список
+     * изменился. `true` — список изменился.
      */
-    internal fun merge(products: List<PersonalizationProduct>): Boolean {
+    fun merge(products: List<PersonalizationProduct>): Boolean {
+        if (refused("merge")) return false
         synchronized(lock) {
             prune()
             val next = items.toMutableList()
@@ -170,6 +189,29 @@ class PersonalizationFavorites internal constructor(
     internal val removedIds: Map<String, Long>
         get() = synchronized(lock) { LinkedHashMap(removed) }
 
+    /**
+     * Стереть избранное и метки удаления: покупатель забыт (`deleteUserCredentials()`). Событий нет,
+     * слушатели слышат пустой список. `false` — диск не принял.
+     */
+    internal fun clear(): Boolean {
+        val preferences = preferences ?: return true
+        val changed: Boolean
+        val written: Boolean
+        synchronized(lock) {
+            changed = items.isNotEmpty()
+            items = emptyList()
+            removed.clear()
+            written = !preferences.contains(KEY) || preferences.edit().remove(KEY).commit()
+        }
+        if (changed) notifyListeners()
+        return written
+    }
+
+    private fun refused(call: String): Boolean {
+        if (inert) SDK.warn("PersonalizationFavorites: the SDK instance is not initialized: $call did nothing")
+        return inert
+    }
+
     private fun notifyListeners() {
         MainThread.run { listeners.forEach { it.onFavoritesChanged(this) } }
     }
@@ -187,6 +229,7 @@ class PersonalizationFavorites internal constructor(
     // --- Хранение ---------------------------------------------------------------------------------
 
     private fun read() {
+        val preferences = preferences ?: return
         val raw = try {
             preferences.getString(KEY, null)
         } catch (error: ClassCastException) {
@@ -237,6 +280,7 @@ class PersonalizationFavorites internal constructor(
     }
 
     private fun write() {
+        val preferences = preferences ?: return
         val json = JSONObject()
             .put(FIELD_VERSION, VERSION)
             .put(FIELD_ITEMS, JSONArray().apply { items.forEach { put(itemJson(it)) } })
@@ -248,7 +292,7 @@ class PersonalizationFavorites internal constructor(
 
     private fun drop(why: String) {
         log("$why, dropped")
-        preferences.edit().remove(KEY).apply()
+        preferences?.edit()?.remove(KEY)?.apply()
     }
 
     private fun log(message: String) {
@@ -282,26 +326,29 @@ class PersonalizationFavorites internal constructor(
 
         private val shops = HashMap<String, Shop>()
 
+        // Одно на все неинициализированные инстансы, как заглушки их менеджеров: ничего не держит.
+        private val notInitialized by lazy { PersonalizationFavorites(null, { null }) }
+
         /**
          * Избранное магазина [sdk] — одно на весь процесс: экран избранного, сердца карточек и хост
          * видят одни и те же товары.
          *
-         * @throws SdkException с [SdkError.NotInitialized], если инстанс ещё не инициализирован:
-         * без него нет ни магазина, ни хранилища.
+         * Инстанс ещё не инициализирован — без исключения, как `sdk.tracking` и прочие менеджеры до
+         * `initialize`: пустое избранное, которое ничего не хранит и ничего не шлёт, а каждый вызов
+         * [add], [remove], [merge] — строка в лог. После `initialize` [of] отдаёт настоящее.
          */
         @JvmStatic
         fun of(sdk: SDK): PersonalizationFavorites {
-            val context = sdk.contextOrNull ?: throw SdkException(SdkError.NotInitialized)
+            val context = sdk.contextOrNull ?: return notInitialized.also {
+                SDK.warn("PersonalizationFavorites: the SDK instance is not initialized: its favorites keep nothing")
+            }
             return forShop(context, storageKey(sdk, null), sdk)
         }
 
         internal fun forShop(context: Context, shopKey: String, sdk: SDK?): PersonalizationFavorites =
             synchronized(shops) {
                 val shop = shops.getOrPut(shopKey) {
-                    val preferences = context.applicationContext.getSharedPreferences(
-                        PreferencesPartition.keyFor(shopKey) + FILE_SUFFIX,
-                        Context.MODE_PRIVATE
-                    )
+                    val preferences = preferencesOf(context, shopKey)
                     lateinit var holder: Shop
                     holder = Shop(PersonalizationFavorites(preferences, { holder.sdk?.tracking }))
                     holder
@@ -310,6 +357,23 @@ class PersonalizationFavorites internal constructor(
                 if (sdk != null) shop.sdk = sdk
                 shop.favorites
             }
+
+        /**
+         * Забыть избранное магазина [shopKey] вместе с метками удаления (`deleteUserCredentials()`):
+         * это данные покупателя. Живое хранилище пустеет, и его слушатели — экран избранного, сердца —
+         * это слышат. `false` — диск не принял.
+         */
+        internal fun forget(context: Context, shopKey: String): Boolean {
+            synchronized(shops) { shops[shopKey]?.favorites }?.let { return it.clear() }
+            val preferences = preferencesOf(context, shopKey)
+            return !preferences.contains(KEY) || preferences.edit().remove(KEY).commit()
+        }
+
+        private fun preferencesOf(context: Context, shopKey: String): SharedPreferences =
+            context.applicationContext.getSharedPreferences(
+                PreferencesPartition.keyFor(shopKey) + FILE_SUFFIX,
+                Context.MODE_PRIVATE
+            )
 
         /** Для тестов: следующий [of] прочтёт файл заново. */
         internal fun reset() = synchronized(shops) { shops.clear() }

@@ -89,7 +89,7 @@ class PersonalizationFavoritesScreenTest {
 
         assertFalse(loader(screen).isVisible())
         assertTrue(screen.emptyState.isVisible())
-        assertFalse(screen.grid.isVisible())
+        assertTrue(screen.catalog.products.isEmpty())
     }
 
     @Test
@@ -101,6 +101,36 @@ class PersonalizationFavoritesScreenTest {
         assertFalse(loader(screen).isVisible())
         assertTrue(screen.emptyState.isVisible())
         assertTrue(screen.products.isEmpty())
+    }
+
+    @Test
+    fun `a failed block goes to onError, the list stays as it is`() {
+        store.add(product("a"))
+        val errors = mutableListOf<Pair<Int, String?>>()
+        val screen = shown {
+            blockCode = CODE
+            onError = { code, message -> errors += code to message }
+        }
+
+        failures.last()(500, "body")
+
+        assertEquals(listOf(500 to "body"), errors)
+        assertEquals(listOf("a"), screen.catalog.products.map { it.id })
+        assertFalse(screen.emptyState.isVisible())
+        assertFalse(loader(screen).isVisible())
+    }
+
+    @Test
+    fun `an answer that came is not an error`() {
+        val errors = mutableListOf<Int>()
+        shown {
+            blockCode = CODE
+            onError = { code, _ -> errors += code }
+        }
+
+        answers.last()(recommendation())
+
+        assertTrue(errors.isEmpty())
     }
 
     @Test
@@ -117,13 +147,13 @@ class PersonalizationFavoritesScreenTest {
         store.add(product("a"))
         val screen = shown { blockCode = CODE }
 
-        assertEquals(listOf("a"), screen.grid.products.map { it.id })
+        assertEquals(listOf("a"), screen.catalog.products.map { it.id })
         assertFalse("something to show: no loader", loader(screen).isVisible())
         assertFalse(screen.emptyState.isVisible())
 
         answers.last()(recommendation())
 
-        assertEquals(listOf("a", "52173", "300252"), screen.grid.products.map { it.id })
+        assertEquals(listOf("a", "52173", "300252"), screen.catalog.products.map { it.id })
         assertEquals(listOf("a", "52173", "300252"), store.items.map { it.id })
         assertEquals(recommendation().toAnswer().products.first().toPersonalizationProduct(), screen.products[1])
         assertEquals(PersonalizationFavorites.Origin.SERVER, store.items[1].origin)
@@ -136,7 +166,7 @@ class PersonalizationFavoritesScreenTest {
         store.add(product("a"))
         val screen = shown { blockCode = CODE }
         failures.last()(-1, null)
-        assertEquals(listOf("a"), screen.grid.products.map { it.id })
+        assertEquals(listOf("a"), screen.catalog.products.map { it.id })
     }
 
     @Test
@@ -170,7 +200,7 @@ class PersonalizationFavoritesScreenTest {
         hearts.first().performClick()
 
         assertEquals(listOf("b"), store.items.map { it.id })
-        assertEquals(listOf("b"), screen.grid.products.map { it.id })
+        assertEquals(listOf("b"), screen.catalog.products.map { it.id })
         verify { tracking.removeFromFavorites("a", any()) }
     }
 
@@ -181,8 +211,8 @@ class PersonalizationFavoritesScreenTest {
 
         store.add(product("a"))
 
-        assertEquals(listOf("a"), screen.grid.products.map { it.id })
-        assertTrue(screen.grid.isVisible())
+        assertEquals(listOf("a"), screen.catalog.products.map { it.id })
+        assertTrue(screen.catalog.isVisible())
         assertFalse(screen.emptyState.isVisible())
     }
 
@@ -206,6 +236,79 @@ class PersonalizationFavoritesScreenTest {
         assertEquals(listOf("Brand"), clicked.map { it.brand })
         assertEquals(listOf("a"), actions.map { it.id })
         verify(exactly = 0) { tracking.setSource(any()) }
+    }
+
+    @Test
+    fun `the card button is "Add to cart" and is there only with its handler`() {
+        store.add(product("a"))
+        val screen = shown()
+        assertEquals("Add to cart", screen.productActionText.toString())
+        layOut(screen)
+        assertEquals(listOf(null), screen.catalog.products.map { it.actionText })
+
+        screen.onProductAction = {}
+        layOut(screen)
+        assertEquals(listOf("Add to cart"), screen.catalog.products.map { it.actionText?.toString() })
+    }
+
+    @Test
+    fun `the title scrolls with the grid, as on the category and search screens`() {
+        store.add(product("a"))
+        val screen = shown()
+        layOut(screen)
+
+        assertTrue(screen.title.isInside(screen.catalog))
+    }
+
+    @Test
+    fun `an odd number of products - the last card keeps half the width`() {
+        store.add(product("c"))
+        store.add(product("b"))
+        store.add(product("a"))
+        val screen = shown()
+        layOut(screen)
+
+        val cards = screen.descendants<PersonalizationProductCard>()
+        assertEquals(3, cards.size)
+        assertTrue(cards[0].width > 0)
+        assertEquals(cards[0].width, cards[2].width)
+        assertEquals(cards[0].left, cards[2].left)
+    }
+
+    @Test
+    fun `a wiped customer leaves a shown screen empty`() {
+        store.add(product("a"))
+        val screen = shown()
+        assertFalse(screen.emptyState.isVisible())
+
+        store.clear()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertTrue(screen.catalog.products.isEmpty())
+        assertTrue(screen.emptyState.isVisible())
+    }
+
+    @Test
+    fun `an SDK not initialized yet - empty favorites, the real ones from the next showing`() {
+        PersonalizationFavorites.reset()
+        context.getSharedPreferences("personalization_sdk_default_favorites", Context.MODE_PRIVATE).edit().clear().commit()
+        every { sdk.contextOrNull } returns null
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val screen = PersonalizationFavoritesScreen(activity).apply { attach(sdk) }
+        val parent = FrameLayout(activity).apply { addView(screen) }
+        activity.setContentView(parent)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(screen.emptyState.isVisible())
+        assertEquals(true, screen.favorites?.inert)
+
+        every { sdk.contextOrNull } returns context
+        parent.visibility = View.GONE
+        parent.visibility = View.VISIBLE
+
+        assertEquals(false, screen.favorites?.inert)
+        screen.favorites?.add(product("a"))
+        assertEquals(listOf("a"), screen.catalog.products.map { it.id })
+        PersonalizationFavorites.reset()
     }
 
     @Test
@@ -276,6 +379,15 @@ class PersonalizationFavoritesScreenTest {
     }
 
     private fun loader(screen: View) = screen.descendants<PersonalizationLoader>().single()
+
+    private fun View.isInside(ancestor: View): Boolean {
+        var parent = parent
+        while (parent != null) {
+            if (parent === ancestor) return true
+            parent = parent.parent
+        }
+        return false
+    }
 
     private fun View.isVisible(): Boolean = visibility == View.VISIBLE
 
