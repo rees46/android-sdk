@@ -28,6 +28,7 @@ import com.personalization.core.internal.StorageLayout
 import com.personalization.core.internal.TrackingThreads
 import com.personalization.logs.LogCodes
 import com.personalization.logs.SdkLogs
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -135,6 +136,14 @@ class AgentSearchNamespaceTest {
         withTimeout(5_000) { sdk.instanceState.changes.first { it == state } }
     }
 
+    /**
+     * The core publishes READY before it hands the `/init` answer to the instance, so a read right after READY
+     * may come before the answer's flags: wait for the flag, up to the same 5 s.
+     */
+    private fun awaitAgentOn(sdk: SDK) = runBlocking {
+        withTimeout(5_000) { while (!sdk.search.agentEnabled) delay(10) }
+    }
+
     private fun <T> outcome(block: suspend () -> T): SdkResult<T> = try {
         SdkResult.Success(runBlocking { withTimeout(10_000) { block() } })
     } catch (e: SdkException) {
@@ -145,6 +154,7 @@ class AgentSearchNamespaceTest {
     fun `a bridge's instance knows the agent is on from init, and asks it on the shop's appDomain`() {
         val sdk = Rees46.initializeBridge(context, config())
         awaitState(sdk, SdkState.READY)
+        awaitAgentOn(sdk)
 
         assertTrue(sdk.search.agentEnabled)
         assertEquals(
