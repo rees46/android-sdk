@@ -22,6 +22,7 @@ import com.personalization.core.internal.StorageLayout
 import com.personalization.core.internal.TrackingThreads
 import com.personalization.logs.LogCodes
 import com.personalization.logs.SdkLogs
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -163,6 +164,15 @@ class SdkInstanceTest {
 
     private fun awaitState(sdk: SDK, state: SdkState) = runBlocking {
         withTimeout(5_000) { sdk.instanceState.changes.first { it == state } }
+    }
+
+    /**
+     * Until the new core has handed [sdk] the `/init` answer, up to 5 s. The core turns the state READY before
+     * it opens the gate its requests wait at, and hands the answer over after both: a request made right after
+     * READY may still find a refused shop's gate shut, one made after the answer's flag (null until then) never.
+     */
+    private fun awaitAnswerHandedOver(sdk: SDK) = runBlocking {
+        withTimeout(5_000) { while (sdk.popupsV3InitFlag == null) delay(10) }
     }
 
     private fun partition(shopId: String = SHOP) =
@@ -441,6 +451,7 @@ class SdkInstanceTest {
         val next = Rees46.initialize(context, config(), coreV2 = true)
         assertEquals(SdkState.REFUSED, next.state)
         awaitState(next, SdkState.READY)
+        awaitAnswerHandedOver(next)
         assertEquals("success", request(next))
     }
 

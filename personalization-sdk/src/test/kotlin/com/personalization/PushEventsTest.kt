@@ -31,6 +31,7 @@ import com.personalization.logs.LogCodes
 import com.personalization.logs.LogReasons
 import com.personalization.logs.SdkLogs
 import com.personalization.sdk.data.models.dto.notification.NotificationData
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -167,6 +168,15 @@ class PushEventsTest {
         return sdk
     }
 
+    /**
+     * Until the new core has handed [sdk] the `/init` answer, up to 5 s. The core turns the state READY before
+     * it opens the gate its requests and the queue wait at, and hands the answer over after both: right after
+     * READY a refused shop's gate may still be shut, after the answer's flag (null until then) never.
+     */
+    private fun awaitAnswerHandedOver(sdk: SDK) = runBlocking {
+        withTimeout(5_000) { while (sdk.popupsV3InitFlag == null) delay(10) }
+    }
+
     private fun push(code: String = "m-1", type: String = "bulk", shop: String? = SHOP) = buildMap {
         put("id", code)
         put("type", type)
@@ -283,6 +293,7 @@ class PushEventsTest {
 
         initStatus = 200
         val sdk = sdk()
+        awaitAnswerHandedOver(sdk)
         assertEquals(SHOP, Rees46.handlePush(push(code = "again"), PushEvent.CLICKED))
         flush(sdk)
         assertEquals("again", next("track/clicked")?.second?.getString("code"))
