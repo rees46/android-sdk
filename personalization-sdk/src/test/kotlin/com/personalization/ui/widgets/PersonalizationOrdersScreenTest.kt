@@ -247,6 +247,31 @@ class PersonalizationOrdersScreenTest {
     }
 
     @Test
+    fun `showing again after a failed first load is the loader, as Retry, not the error with a dead Retry`() {
+        val screen = shown()
+        fail(IllegalStateException("offline"))
+        assertTrue(screen.errorView.isVisibleOnScreen())
+
+        showAgain(screen)
+        assertEquals(2, answers.size)
+        assertTrue(screen.loaderView.isVisibleOnScreen())
+        assertEquals(View.GONE, screen.errorView.visibility)
+
+        fail(IllegalStateException("still offline"))
+        assertTrue(screen.errorView.isVisibleOnScreen())
+        assertTrue(screen.retryButton.isEnabled)
+
+        val host = screen.parent as ViewGroup
+        host.removeView(screen)
+        host.addView(screen)
+        idle()
+        assertEquals(3, answers.size)
+        assertTrue(screen.loaderView.isVisibleOnScreen())
+        answer(listOf(assembling))
+        assertEquals(listOf("Being assembled"), titles(screen))
+    }
+
+    @Test
     fun `the error texts of the host, empty ones fall back`() {
         val screen = shown {
             errorText = "No orders today"
