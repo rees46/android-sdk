@@ -74,7 +74,9 @@ data class PersonalizationSubscriptionRow(
  * текст [errorText] с кнопкой [retryText], как у экранов выдачи, и [onError]; повтор — новый `check`).
  * Инстанс, ещё не инициализированный, — та же ошибка загрузки с [SdkError.NotInitialized], следующий показ
  * или повтор пробуют снова.
- * Возврат на экран из-под другого `check` не повторяет: несохранённые изменения не теряются.
+ * Возврат на экран из-под другого `check` не повторяет: несохранённые изменения не теряются. Кроме смены
+ * покупателя: did устройства уже не тот, для которого подписки загружены (или его нет —
+ * `deleteUserCredentials()`), — тогда показ загружает заново, несохранённые изменения сбрасываются.
  * Устройство, которого сервер не знает (новый покупатель: `400` с `message` «Client not found»), — не ошибка:
  * все переключатели выключены, экран рабочий, Save как обычно. Так на старом ядре; неймспейс нового ядра
  * тела ответа не отдаёт, там это ошибка загрузки.
@@ -376,6 +378,10 @@ class PersonalizationSubscriptionsScreen @JvmOverloads constructor(
     private var failed = false
     private var checkSeq = 0
 
+    // did, для которого загружены подписки: другой при показе — другой покупатель.
+    private var loadedFor: String? = null
+    private var saveSeq = 0
+
     internal var saving = false
         private set
 
@@ -556,8 +562,26 @@ class PersonalizationSubscriptionsScreen @JvmOverloads constructor(
         shown = visible
         if (!visible) return
         screenName?.trim()?.takeIf { it.isNotEmpty() }?.let { name -> sdk?.popups?.screenOpened(name) }
+        // Покупатель сменился (deleteUserCredentials, новый did): на экране — подписки прежнего.
+        if (form.isLoaded && sdk?.deviceId != loadedFor) forgetLoaded()
         // Загруженное не перечитывается: несохранённые изменения на экране не теряются.
         if (!form.isLoaded) check()
+    }
+
+    /**
+     * Загруженное — прежнего покупателя: сбросить его вместе с несохранёнными изменениями; ответы `check` и
+     * `manage`, которые ещё в пути, — тоже его, они не применяются.
+     */
+    private fun forgetLoaded() {
+        form.unload()
+        loadedFor = null
+        checkSeq++
+        checking = false
+        saveSeq++
+        saving = false
+        failed = false
+        hideAlert()
+        render()
     }
 
     private fun check() {
@@ -566,13 +590,15 @@ class PersonalizationSubscriptionsScreen @JvmOverloads constructor(
         checking = true
         failed = false
         val seq = ++checkSeq
+        // Устройство, для которого ответ; запрос, ждущий первого did, — для того, что будет при ответе.
+        val did = sdk.deviceId
         render()
         sourceOf(sdk).check { result ->
             MainThread.run {
                 if (seq != checkSeq) return@run
                 checking = false
                 when (result) {
-                    is SdkResult.Success -> onChecked(result.value)
+                    is SdkResult.Success -> onChecked(result.value, did ?: this.sdk?.deviceId)
                     is SdkResult.Failure -> {
                         SDK.warn("PersonalizationSubscriptionsScreen: subscriptions/check failed: ${result.error.message}")
                         // Уже показанные подписки остаются; ошибка на весь экран — только когда показывать нечего.
@@ -585,10 +611,11 @@ class PersonalizationSubscriptionsScreen @JvmOverloads constructor(
         }
     }
 
-    private fun onChecked(status: SubscriptionStatus) {
+    private fun onChecked(status: SubscriptionStatus, did: String?) {
         // Повтор при загруженном (retry хоста) не затирает изменения покупателя.
         if (!form.hasChanges) {
             form.load(status)
+            loadedFor = did
             hideAlert()
         }
         failed = false
@@ -628,7 +655,8 @@ class PersonalizationSubscriptionsScreen @JvmOverloads constructor(
         val custom = form.customChanges()
         if (source != null) {
             saving = true
-            source.manage(flags) { result -> MainThread.run { onManaged(snapshot, result) } }
+            val seq = ++saveSeq
+            source.manage(flags) { result -> MainThread.run { if (seq == saveSeq) onManaged(snapshot, result) } }
         }
         if (custom.isNotEmpty()) {
             form.commitCustom(snapshot)

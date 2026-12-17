@@ -135,6 +135,16 @@ internal class SubscriptionsForm {
         local = loaded
     }
 
+    /**
+     * Back to nothing loaded: the loaded flags were another customer's. The changes not saved go, the
+     * host's rows too — they show the values the host gave.
+     */
+    fun unload() {
+        loaded = emptyMap()
+        local = emptyMap()
+        customLocal = customLoaded
+    }
+
     /** The host's rows, with their values as saved. An id given twice counts once, the first. */
     fun setCustomRows(value: List<PersonalizationSubscriptionRow>) {
         rows = value.distinctBy { it.id }

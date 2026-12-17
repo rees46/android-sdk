@@ -73,6 +73,7 @@ class PersonalizationSubscriptionsScreenTest {
         every { popups.screenOpened(any()) } answers { screens += firstArg<String>() }
         sdk = mockk(relaxed = true)
         every { sdk.popups } returns popups
+        every { sdk.deviceId } returns "device-a"
     }
 
     // --- The table: flags behind the switches -----------------------------------------------------------
@@ -616,6 +617,73 @@ class PersonalizationSubscriptionsScreenTest {
 
         assertEquals(listOf<SdkError>(SdkError.NotInitialized, SdkError.NotInitialized), errors)
         assertTrue(screen.descendants<PersonalizationEmptyState>().single().isShown)
+    }
+
+    @Test
+    fun `a showing for another customer loads again and drops the unsaved changes`() {
+        val screen = loaded(SubscriptionStatus(emailTransactional = true)) {
+            customRows = listOf(PersonalizationSubscriptionRow("calls", PersonalizationSubscriptionSection.PROMO, "Calls with offers"))
+        }
+        tap(screen, SubscriptionToggle.SMS)
+        screen.customRowViews.getValue("calls").performClick()
+        assertTrue(screen.saveButton.isEnabled)
+
+        // deleteUserCredentials(): the did is gone until /init gives the next one.
+        every { sdk.deviceId } returns null
+        showAgain(screen)
+
+        assertEquals(2, checks.size)
+        assertTrue(loader(screen).isShown)
+        assertFalse(screen.saveButton.isShown)
+
+        every { sdk.deviceId } returns "device-b"
+        answer(SubscriptionStatus(mobilePushTransactional = true))
+
+        assertFalse(row(screen, SubscriptionToggle.EMAIL).isChecked)
+        assertFalse(row(screen, SubscriptionToggle.SMS).isChecked)
+        assertTrue(row(screen, SubscriptionToggle.PUSH).isChecked)
+        assertFalse(screen.customRowViews.getValue("calls").isChecked)
+        assertFalse(screen.saveButton.isEnabled)
+
+        // The same customer again: nothing more is asked.
+        showAgain(screen)
+        assertEquals(2, checks.size)
+    }
+
+    @Test
+    fun `a new did at a showing loads again, its changes gone`() {
+        val screen = loaded(SubscriptionStatus())
+        tap(screen, SubscriptionToggle.SMS)
+
+        every { sdk.deviceId } returns "device-b"
+        showAgain(screen)
+        answer(SubscriptionStatus())
+
+        assertEquals(2, checks.size)
+        assertFalse(row(screen, SubscriptionToggle.SMS).isChecked)
+        assertFalse(screen.saveButton.isEnabled)
+    }
+
+    @Test
+    fun `the answers on their way for the previous customer are not taken`() {
+        val screen = loaded(SubscriptionStatus())
+        tap(screen, SubscriptionToggle.SMS)
+        screen.saveButton.performClick()
+        assertTrue(screen.saving)
+
+        every { sdk.deviceId } returns "device-b"
+        showAgain(screen)
+        assertEquals("a save on its way does not hold the new load", 2, checks.size)
+
+        manages.single().second.onComplete(SdkResult.Success(Unit))
+        idle()
+        assertFalse(screen.saveButton.isShown)
+        assertTrue(toasts(screen).isEmpty())
+
+        answer(SubscriptionStatus())
+        assertFalse(row(screen, SubscriptionToggle.SMS).isChecked)
+        assertFalse(screen.saveButton.isEnabled)
+        assertFalse(screen.saving)
     }
 
     @Test
