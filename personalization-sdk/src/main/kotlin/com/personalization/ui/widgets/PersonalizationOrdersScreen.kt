@@ -24,6 +24,7 @@ import com.personalization.ui.components.PersonalizationPageTitle
 import com.personalization.ui.components.PersonalizationState
 import com.personalization.ui.components.kitDimen
 import com.personalization.ui.components.kitGaps
+import com.personalization.ui.components.kitTextColor
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -85,13 +86,14 @@ data class PersonalizationOrder @JvmOverloads constructor(
  *
  * Порядок карточек — как отдал хост. [PersonalizationOrder.finished] раскладывает их по вкладкам. Вкладка по
  * умолчанию — «Current»; если текущих нет, а завершённые есть — «Finished»; выбранную покупателем вкладку новый
- * список не меняет. Пустая вкладка — короткий текст по центру ([noCurrentText], [noFinishedText]). Заказов нет
+ * список не меняет. Пустая вкладка — короткий текст 18/28 Text/Hint по центру места под вкладками, без иконки и
+ * кнопки ([noCurrentText], [noFinishedText]). Заказов нет
  * вообще — без вкладок, состояние кита: иконка, [emptyText] и кнопка [startShoppingText] (только с
  * [onStartShopping]).
  *
  * Нажатие на карточку — [onOrderClick] (например, открыть [PersonalizationOrderScreen]), на товар —
  * [onProductClick], кнопка карточки ([PersonalizationOrder.actionText]) — [onOrderAction], без обработчика
- * кнопки нет. Подпись количества на товаре — [quantityFormat].
+ * кнопки нет. Подпись количества на товаре — [quantityText].
  *
  * [screenName] — код экрана для попапов v3: при каждом показе экрана (прикреплён к окну и виден — пришёл из-под
  * другого экрана, вкладка снова выбрана) — `sdk.popups.screenOpened(screenName)`. `null` — экран о себе не
@@ -207,10 +209,10 @@ class PersonalizationOrdersScreen @JvmOverloads constructor(
             retryButton.text = field
         }
 
-    /** Подпись количества на товаре: `%d` — число. */
-    var quantityFormat: CharSequence? = DEFAULT_QUANTITY_FORMAT
+    /** Подпись количества на товаре по числу (больше 0): по умолчанию «1 pc», «2 pcs». 0 и меньше — без подписи. */
+    var quantityText: (Int) -> CharSequence = DEFAULT_QUANTITY_TEXT
         set(value) {
-            field = value.orDefault(DEFAULT_QUANTITY_FORMAT)
+            field = value
             rebuildCards()
         }
 
@@ -352,6 +354,7 @@ class PersonalizationOrdersScreen @JvmOverloads constructor(
         emptyState.tone = PersonalizationState.Tone.NEUTRAL
         emptyState.onAction = { onStartShopping?.invoke() }
         status.addView(emptyState, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        tabEmpty.kitTextColor(R.color.personalization_text_hint)
         status.addView(tabEmpty, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         content.addView(status, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
 
@@ -540,7 +543,7 @@ class PersonalizationOrdersScreen @JvmOverloads constructor(
     }
 
     private fun renderCards(visible: List<PersonalizationOrder>) {
-        val key = listOf(visible, onOrderClick != null, onProductClick != null, onOrderAction != null, quantityFormat, imageLoader)
+        val key = listOf(visible, onOrderClick != null, onProductClick != null, onOrderAction != null, quantityText, imageLoader)
         if (key == cardsKey) return
         cardsKey = key
         cards.removeAllViews()
@@ -558,9 +561,9 @@ class PersonalizationOrdersScreen @JvmOverloads constructor(
         delivery = order.delivery
         status = order.status
         imageLoader = this@PersonalizationOrdersScreen.imageLoader
-        val format = quantityFormat.orDefault(DEFAULT_QUANTITY_FORMAT)
+        val quantity = quantityText
         products = order.items.map { item ->
-            PersonalizationOrderCard.Product(item.price, item.imageUrl, orderQuantityText(format, item.quantity))
+            PersonalizationOrderCard.Product(item.price, item.imageUrl, orderQuantityText(quantity, item.quantity))
         }
         actionText = order.actionText
         onAction = if (onOrderAction != null && !order.actionText.isNullOrEmpty()) {
@@ -601,6 +604,9 @@ class PersonalizationOrdersScreen @JvmOverloads constructor(
         const val DEFAULT_START_SHOPPING_TEXT = "Place an order"
         const val DEFAULT_ERROR_TEXT = "Could not load the orders."
         const val DEFAULT_RETRY_TEXT = "Retry"
-        const val DEFAULT_QUANTITY_FORMAT = "%d pcs"
+
+        /** Подпись количества по умолчанию: «1 pc», «2 pcs». */
+        @JvmField
+        val DEFAULT_QUANTITY_TEXT: (Int) -> CharSequence = { quantity -> defaultOrderQuantityText(quantity) }
     }
 }

@@ -7,8 +7,10 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import com.personalization.R
 import com.personalization.SDK
@@ -18,6 +20,7 @@ import com.personalization.ui.components.PersonalizationButton
 import com.personalization.ui.components.PersonalizationOrderCard
 import com.personalization.ui.components.PersonalizationOrderTotals
 import com.personalization.ui.components.PersonalizationOrderTotalsView
+import com.personalization.ui.components.assertText
 import com.personalization.ui.components.descendants
 import com.personalization.ui.components.px
 import io.mockk.every
@@ -33,10 +36,12 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * The order details on mocks: the title from the number or the id by the host's format, the header, the products,
- * the totals, the action buttons only with their handlers (no panel without any), the taps and the screen code.
+ * the totals, the action buttons only with their handlers (no panel without any) and three of them on a narrow phone,
+ * the taps and the screen code.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -119,6 +124,8 @@ class PersonalizationOrderScreenTest {
         assertEquals("Received on September 30", screen.header.statusView.text.toString())
         assertEquals("Courier", screen.header.deliveryView.text.toString())
         assertEquals(PersonalizationOrderCard.Status.SUCCESS, screen.header.status)
+        screen.header.statusView.assertText(20, 28, R.color.personalization_text_primary)
+        screen.header.deliveryView.assertText(16, 20, R.color.personalization_text_hint)
 
         screen.order = order.copy(delivery = null, status = PersonalizationOrderCard.Status.INFO)
         assertEquals(View.GONE, screen.header.deliveryView.visibility)
@@ -126,14 +133,17 @@ class PersonalizationOrderScreenTest {
     }
 
     @Test
-    fun `the products with their quantity by the format, a tap gives the order and the product`() {
+    fun `the products with their quantity, 1 pc and N pcs or the host's text, a tap gives the order and the product`() {
         val screen = shown()
         val products = screen.products.products
         assertEquals(listOf("1 000 ₽", "500 ₽"), products.map { it.price.toString() })
-        assertEquals(listOf("2 pcs", "1 pcs"), products.map { it.quantityText.toString() })
+        assertEquals(listOf("2 pcs", "1 pc"), products.map { it.quantityText.toString() })
         assertTrue(products.none { it.isClickable })
 
-        screen.quantityFormat = "%d шт."
+        screen.order = order.copy(items = order.items + PersonalizationOrderItem("p3", "1 ₽", quantity = 0))
+        assertEquals(listOf("2 pcs", "1 pc", null), screen.products.products.map { it.quantityText?.toString() })
+        screen.order = order
+        screen.quantityText = { quantity -> "$quantity шт." }
         screen.onProductClick = { order, item -> taps += order.id to item.id }
         assertEquals(listOf("2 шт.", "1 шт."), screen.products.products.map { it.quantityText.toString() })
         screen.products.products[1].performClick()
@@ -217,6 +227,43 @@ class PersonalizationOrderScreenTest {
         screen.returnText = ""
         screen.cancelText = "Отменить"
         assertEquals(listOf("Again", "Return", "Отменить"), buttons(screen).map { it.text.toString() })
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w360dp-h800dp")
+    fun `three buttons fit a 360 wide phone, a long text cut with an ellipsis`() = assertThreeButtonsFit(360)
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w402dp-h874dp")
+    fun `three buttons fit a 402 wide phone, a long text cut with an ellipsis`() = assertThreeButtonsFit(402)
+
+    /** Each button inside the panel, its icon right next to its one-line text in the middle; the long text ends with "…". */
+    private fun assertThreeButtonsFit(widthDp: Int) {
+        val screen = shown {
+            onRepeat = {}
+            onReturn = {}
+            onCancel = {}
+            cancelText = "Cancel the whole order"
+        }
+        assertEquals(context.px(widthDp), screen.width)
+        val panel = screen.actions
+        buttons(screen).forEach { button ->
+            assertTrue(button.left >= panel.paddingLeft)
+            assertTrue(button.right <= panel.width - panel.paddingRight)
+            val label = button.descendants<TextView>().single()
+            val icon = button.descendants<ImageView>().first { it.visibility == View.VISIBLE }
+            assertEquals(1, label.lineCount)
+            assertEquals("${button.text}", icon.right + context.px(8), label.left)
+            assertTrue("${button.text}", icon.left >= button.paddingLeft)
+            assertTrue("${button.text}", label.right <= button.width - button.paddingRight)
+            val before = icon.left - button.paddingLeft
+            val after = button.width - button.paddingRight - label.right
+            assertTrue("${button.text}: $before vs $after", kotlin.math.abs(before - after) <= 1)
+        }
+        val cancel = screen.cancelButton.descendants<TextView>().single()
+        assertTrue(cancel.layout.getEllipsisCount(0) > 0)
     }
 
     @Test

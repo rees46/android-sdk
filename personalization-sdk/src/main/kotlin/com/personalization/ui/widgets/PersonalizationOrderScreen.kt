@@ -97,10 +97,10 @@ class PersonalizationOrderScreen @JvmOverloads constructor(
             cancelButton.text = field
         }
 
-    /** Подпись количества на товаре: `%d` — число. */
-    var quantityFormat: CharSequence? = DEFAULT_QUANTITY_FORMAT
+    /** Подпись количества на товаре по числу (больше 0): по умолчанию «1 pc», «2 pcs». 0 и меньше — без подписи. */
+    var quantityText: (Int) -> CharSequence = DEFAULT_QUANTITY_TEXT
         set(value) {
-            field = value.orDefault(DEFAULT_QUANTITY_FORMAT)
+            field = value
             renderProducts()
         }
 
@@ -296,7 +296,7 @@ class PersonalizationOrderScreen @JvmOverloads constructor(
         val handler = onProductClick
         products.set(
             items = order?.items.orEmpty(),
-            quantityFormat = quantityFormat.orDefault(DEFAULT_QUANTITY_FORMAT),
+            quantityText = quantityText,
             imageLoader = imageLoader,
             onClick = if (order != null && handler != null) { item -> onProductClick?.invoke(order, item) } else null
         )
@@ -342,6 +342,9 @@ class PersonalizationOrderScreen @JvmOverloads constructor(
         const val DEFAULT_REPEAT_TEXT = "Repeat"
         const val DEFAULT_RETURN_TEXT = "Return"
         const val DEFAULT_CANCEL_TEXT = "Cancel"
-        const val DEFAULT_QUANTITY_FORMAT = "%d pcs"
+
+        /** Подпись количества по умолчанию: «1 pc», «2 pcs». */
+        @JvmField
+        val DEFAULT_QUANTITY_TEXT: (Int) -> CharSequence = { quantity -> defaultOrderQuantityText(quantity) }
     }
 }

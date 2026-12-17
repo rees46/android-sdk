@@ -14,6 +14,7 @@ import com.personalization.popups.PopupsV3
 import com.personalization.ui.components.PersonalizationButton
 import com.personalization.ui.components.PersonalizationOrderCard
 import com.personalization.ui.components.PersonalizationOrderProduct
+import com.personalization.ui.components.assertText
 import com.personalization.ui.components.descendants
 import io.mockk.every
 import io.mockk.mockk
@@ -95,7 +96,7 @@ class PersonalizationOrdersScreenTest {
         assertEquals(PersonalizationOrderCard.Status.INFO, card.status)
         assertEquals(
             listOf(
-                PersonalizationOrderCard.Product("100 ₽", "https://shop.test/1-0.jpg", "1 pcs"),
+                PersonalizationOrderCard.Product("100 ₽", "https://shop.test/1-0.jpg", "1 pc"),
                 PersonalizationOrderCard.Product("101 ₽", "https://shop.test/1-1.jpg", "2 pcs"),
                 PersonalizationOrderCard.Product("102 ₽", "https://shop.test/1-2.jpg", "3 pcs"),
                 PersonalizationOrderCard.Product("103 ₽", "https://shop.test/1-3.jpg", "4 pcs")
@@ -105,13 +106,17 @@ class PersonalizationOrdersScreenTest {
     }
 
     @Test
-    fun `the quantity follows the host's format, none for zero`() {
-        val screen = shown { quantityFormat = "%d шт." }
-        answer(listOf(assembling.copy(items = assembling.items.take(1) + item("x", 0))))
-        assertEquals(listOf("1 шт.", null), cards(screen).single().products.map { it.quantityText?.toString() })
+    fun `the quantity — 1 pc and N pcs by default, the host's text, none for zero and less`() {
+        val asked = mutableListOf<Int>()
+        val screen = loaded(listOf(assembling.copy(items = listOf(item("a", 1), item("b", 2), item("x", 0), item("y", -1)))))
+        assertEquals(listOf("1 pc", "2 pcs", null, null), cards(screen).single().products.map { it.quantityText?.toString() })
 
-        screen.quantityFormat = null
-        assertEquals(listOf("1 pcs", null), cards(screen).single().products.map { it.quantityText?.toString() })
+        screen.quantityText = { quantity -> asked += quantity; "$quantity шт." }
+        assertEquals(listOf("1 шт.", "2 шт.", null, null), cards(screen).single().products.map { it.quantityText?.toString() })
+        assertEquals(listOf(1, 2), asked)
+
+        screen.quantityText = PersonalizationOrdersScreen.DEFAULT_QUANTITY_TEXT
+        assertEquals(listOf("1 pc", "2 pcs", null, null), cards(screen).single().products.map { it.quantityText?.toString() })
     }
 
     @Test
@@ -150,6 +155,11 @@ class PersonalizationOrdersScreenTest {
         assertTrue(screen.tabEmpty.isVisibleOnScreen())
         assertEquals("No finished orders", screen.tabEmpty.text.toString())
         assertEquals(View.VISIBLE, screen.tabs.visibility)
+        // A short text alone: 18 over 28, Text/Hint, no icon and no button.
+        screen.tabEmpty.assertText(18, 28, R.color.personalization_text_hint)
+        assertEquals(android.view.Gravity.CENTER, screen.tabEmpty.gravity)
+        assertFalse(screen.emptyState.isVisibleOnScreen())
+        assertTrue(screen.status.descendants<PersonalizationButton>().none { it.isVisibleOnScreen() })
 
         val finishedOnly = loaded(listOf(received)) { noCurrentText = "Nothing on its way" }
         tapTab(finishedOnly, 0)
@@ -194,6 +204,19 @@ class PersonalizationOrdersScreenTest {
     }
 
     // --- Loading ------------------------------------------------------------------------------------
+
+    @Test
+    fun `a loader set after the screen is shown loads at once`() {
+        val screen = shown(loader = null) { onStartShopping = {} }
+        assertTrue(screen.isShown)
+        assertTrue(answers.isEmpty())
+
+        screen.loader = loader
+        assertEquals(1, answers.size)
+        answer(listOf(assembling))
+        assertEquals(listOf(assembling), screen.orders)
+        assertEquals(listOf("Being assembled"), titles(screen))
+    }
 
     @Test
     fun `the first load shows the loader, its error the error with Retry, Retry loads again`() {

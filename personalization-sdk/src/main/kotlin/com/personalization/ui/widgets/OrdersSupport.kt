@@ -18,9 +18,12 @@ import com.personalization.ui.components.kitLoad
 import com.personalization.ui.components.kitText
 import com.personalization.ui.components.kitTextColor
 
-/** Подпись количества на товаре заказа: `%d` формата хоста — число («%d pcs» → «2 pcs»); 0 и меньше — без подписи. */
-internal fun orderQuantityText(format: CharSequence, quantity: Int): CharSequence? =
-    if (quantity > 0) format.toString().replace("%d", quantity.toString()) else null
+/** Подпись количества по умолчанию: «1 pc», «2 pcs». */
+internal fun defaultOrderQuantityText(quantity: Int): CharSequence = if (quantity == 1) "1 pc" else "$quantity pcs"
+
+/** Подпись количества на товаре заказа функцией хоста; 0 и меньше — без подписи (функция не зовётся). */
+internal fun orderQuantityText(text: (Int) -> CharSequence, quantity: Int): CharSequence? =
+    if (quantity > 0) text(quantity) else null
 
 /** Текст хоста или, когда его нет (`null`, пустая строка), текст по умолчанию. */
 internal fun CharSequence?.orDefault(default: CharSequence): CharSequence = this?.takeIf { it.isNotEmpty() } ?: default
@@ -45,7 +48,7 @@ internal class OrderProductsStrip(context: Context) : HorizontalScrollView(conte
     /** Товары в ленте; [onClick] — нажатие на товар, `null` — товары не нажимаются. */
     fun set(
         items: List<PersonalizationOrderItem>,
-        quantityFormat: CharSequence,
+        quantityText: (Int) -> CharSequence,
         imageLoader: ((ImageView, String) -> Unit)?,
         onClick: ((PersonalizationOrderItem) -> Unit)?
     ) {
@@ -54,8 +57,8 @@ internal class OrderProductsStrip(context: Context) : HorizontalScrollView(conte
         items.forEachIndexed { index, item ->
             val view = PersonalizationOrderProduct(context).apply {
                 price = item.price
-                quantityText = orderQuantityText(quantityFormat, item.quantity)
-                contentDescription = listOfNotNull(item.name?.takeIf { it.isNotEmpty() }, item.price, quantityText)
+                this.quantityText = orderQuantityText(quantityText, item.quantity)
+                contentDescription = listOfNotNull(item.name?.takeIf { it.isNotEmpty() }, item.price, this.quantityText)
                     .joinToString(", ")
                 image.imageView.kitLoad(item.imageUrl, imageLoader)
                 this.onClick = onClick?.let { handler -> { handler(item) } }
@@ -75,7 +78,7 @@ internal class OrderProductsStrip(context: Context) : HorizontalScrollView(conte
 
 /**
  * Шапка заказа на экране деталей — как у карточки заказа, но без рамки: полоса 4 цвета статуса, через 12 статус
- * 20/28 Emphasized и доставка 16/20.
+ * 20/28 Emphasized Text/Primary и доставка 16/20 Text/Hint.
  */
 internal class OrderHeaderView(context: Context) : LinearLayout(context) {
 
@@ -90,7 +93,7 @@ internal class OrderHeaderView(context: Context) : LinearLayout(context) {
         statusView.kitText(20, 28, emphasized = true)
         statusView.kitTextColor(R.color.personalization_text_primary)
         deliveryView.kitText(16, 20)
-        deliveryView.kitTextColor(R.color.personalization_text_primary)
+        deliveryView.kitTextColor(R.color.personalization_text_hint)
         addView(LinearLayout(context).apply {
             orientation = VERTICAL
             addView(statusView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
