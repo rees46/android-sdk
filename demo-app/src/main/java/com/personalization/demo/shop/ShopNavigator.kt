@@ -18,11 +18,13 @@ internal sealed class ShopRoute {
     object Favorites : ShopRoute()
     object Account : ShopRoute()
     object Subscriptions : ShopRoute()
+    object Orders : ShopRoute()
+    data class Order(val id: String) : ShopRoute()
 
     /**
      * Code of the screen for popups v3 (`sdk.popups.screenOpened`). `null` — the screen reports its own:
-     * the kit's account, favorites and subscriptions screens send `account`, `favorites` and `subscriptions`
-     * themselves on every showing.
+     * the kit's account, favorites, subscriptions and orders screens send `account`, `favorites`,
+     * `subscriptions`, `orders` and `order` themselves on every showing.
      */
     val screen: String?
         get() = when (this) {
@@ -35,6 +37,8 @@ internal sealed class ShopRoute {
             Favorites -> null
             Account -> null
             Subscriptions -> null
+            Orders -> null
+            is Order -> null
         }
 
     /** Three strings per route, so the stack fits a plain string list in the saved state. */
@@ -48,6 +52,8 @@ internal sealed class ShopRoute {
         Favorites -> listOf(FAVORITES, "", "")
         Account -> listOf(ACCOUNT, "", "")
         Subscriptions -> listOf(SUBSCRIPTIONS, "", "")
+        Orders -> listOf(ORDERS, "", "")
+        is Order -> listOf(ORDER, id, "")
     }
 
     companion object {
@@ -60,6 +66,8 @@ internal sealed class ShopRoute {
         private const val FAVORITES = "favorites"
         private const val ACCOUNT = "account"
         private const val SUBSCRIPTIONS = "subscriptions"
+        private const val ORDERS = "orders"
+        private const val ORDER = "order"
 
         fun of(fields: List<String>): ShopRoute? = when (fields.getOrNull(0)) {
             HOME -> Home
@@ -71,6 +79,8 @@ internal sealed class ShopRoute {
             FAVORITES -> Favorites
             ACCOUNT -> Account
             SUBSCRIPTIONS -> Subscriptions
+            ORDERS -> Orders
+            ORDER -> Order(fields[1])
             else -> null
         }
     }

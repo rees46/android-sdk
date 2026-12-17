@@ -1168,13 +1168,14 @@ class MainActivity : AppCompatActivity() {
             sdk = sdk,
             shopId = BuildConfig.SHOP_ID,
             storiesCode = getString(R.string.shop_stories_code),
-            container = findViewById<FrameLayout>(R.id.shopContent)
+            container = findViewById<FrameLayout>(R.id.shopContent),
+            shopSecret = BuildConfig.SHOP_SECRET
         )
         // Popups v3: the shop's screens report their codes while its tab is shown; a product of a
         // popup's recommendations opens in the shop tab. The status bar follows the shop's screen.
         shop.onScreen = { screen ->
             if (selectedTabId == R.id.tabShop) {
-                // A screen without a code reports its own (the kit's account, favorites and subscriptions screens).
+                // A screen without a code reports its own (the kit's account, orders, favorites and subscriptions screens).
                 screen?.let(sdk.popups::screenOpened)
                 applyShopChrome()
             }
@@ -1231,7 +1232,7 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * Code of a tab for popups v3; the shop tab reports the shop screen on top — `null` when that screen
-     * reports its own code (the kit's account, favorites and subscriptions screens, which see the tab come
+     * reports its own code (the kit's account, orders, favorites and subscriptions screens, which see the tab come
      * back by themselves).
      */
     private fun screenOf(tabId: Int): String? = when (tabId) {

@@ -27,6 +27,7 @@ import com.personalization.ui.widgets.PersonalizationSearchResultsScreen
  * - Cart ([ShopCart]) — the lines of [cart] with "Select all", the cart bar and the simplified purchase;
  * - Order placed ([ShopOrderPlaced]) — "Thank you for your order" after it;
  * - Account ([ShopAccount]) — the kit's account main screen, from the Header's account button;
+ * - Orders ([ShopOrdersList]) and an order ([ShopOrderDetails]) — the kit's orders screens, from Account;
  * - Favorites ([ShopFavorites]) — the kit's favorites screen, from Account;
  * - Subscriptions ([ShopSubscriptions]) — the kit's subscriptions screen, from Account.
  *
@@ -40,18 +41,21 @@ import com.personalization.ui.widgets.PersonalizationSearchResultsScreen
  * between launches and sends the favorites events itself; every heart of the shop — the cart rows, the
  * recommender blocks, Category and Search — follows it. "Add to cart" anywhere puts a snapshot of the
  * product into the cart and shows the kit's toast. Attribution of the recommender block is set by the
- * block itself before it hands over a product.
+ * block itself before it hands over a product. The orders are the shop's "backend" ([ShopOrders]): those
+ * placed in the cart, kept on the device, and with [shopSecret] the customer's orders of the server.
  */
 internal class DemoShop(
     val context: Context,
     val sdk: SDK,
     val shopId: String,
     val storiesCode: String,
-    container: FrameLayout
+    container: FrameLayout,
+    /** `shop.secret` of local.properties, for `orders/by_user`; empty or the placeholder — none. Never logged. */
+    shopSecret: String? = null
 ) {
     private val navigator = ShopNavigator(container, ::screen) { route -> onScreen?.invoke(route.screen) }
 
-    private val stores = storesOf(context, sdk, shopId)
+    private val stores = storesOf(context, sdk, shopId, shopSecretOrNull(shopSecret))
     private val server get() = stores.server
 
     /**
@@ -66,9 +70,12 @@ internal class DemoShop(
      */
     val favorites: PersonalizationFavorites get() = stores.favorites
 
+    /** The shop's orders for the kit's orders screens: one per shop for the whole process, like the cart. */
+    val orders: ShopOrders get() = stores.orders
+
     /**
      * Code of the shop screen on top, for popups v3; `null` — the screen reports its own code (the kit's
-     * account, favorites and subscriptions screens do).
+     * account, orders, favorites and subscriptions screens do).
      */
     val currentScreen: String? get() = navigator.top.screen
 
@@ -95,12 +102,21 @@ internal class DemoShop(
 
     /**
      * The simplified purchase of the cart lines [ids]: Order placed takes the cart's place first, then the
-     * bought lines leave the cart — the empty cart never flashes.
+     * bought lines leave the cart — the empty cart never flashes. The order goes into the device's orders.
      */
     fun buy(ids: List<String>) {
-        if (cart.lines.none { it.id in ids }) return
+        val bought = cart.lines.filter { it.id in ids }
+        if (bought.isEmpty()) return
         navigator.replace(ShopRoute.OrderPlaced)
-        cart.purchase(ids)
+        cart.purchase(ids)?.let { orderId -> orders.record(orderId, bought, System.currentTimeMillis()) }
+    }
+
+    /**
+     * "Repeat" of an order: its lines go into the cart (with their cart events) and the cart opens; an order
+     * whose lines cannot go in (no prices) shows the toast instead.
+     */
+    fun repeat(anchor: View, orderId: String) {
+        if (cart.repeat(orders.linesOf(orderId))) open(ShopRoute.Cart) else PersonalizationToast.show(anchor, NOT_ADDED_TEXT)
     }
 
     /** System back; `false` — the shop is at Home with nothing open. */
@@ -154,6 +170,8 @@ internal class DemoShop(
         ShopRoute.Favorites -> HeaderedScreen(this, ShopFavorites(this))
         ShopRoute.Account -> HeaderedScreen(this, ShopAccount(this), onAccountScreen = true)
         ShopRoute.Subscriptions -> HeaderedScreen(this, ShopSubscriptions(this))
+        ShopRoute.Orders -> HeaderedScreen(this, ShopOrdersList(this))
+        is ShopRoute.Order -> HeaderedScreen(this, ShopOrderDetails(this, route))
     }
 
     private companion object {
@@ -161,16 +179,22 @@ internal class DemoShop(
         const val ADDED_TEXT = "Added to cart"
         const val NOT_ADDED_TEXT = "Could not add to cart"
 
-        /** The cart, the favorites and the cart's server of a shop: one set per process. */
-        class Stores(val cart: CartStore, val favorites: PersonalizationFavorites, val server: SdkCartServer)
+        /** The cart, the favorites, the cart's server and the orders of a shop: one set per process. */
+        class Stores(
+            val cart: CartStore,
+            val favorites: PersonalizationFavorites,
+            val server: SdkCartServer,
+            val orders: ShopOrders
+        )
 
         private val stores = mutableMapOf<String, Stores>()
 
         /**
          * The stores of [shopId], made once per process; the first time, an empty cart takes the customer's
-         * cart from the server, and the demo's own favorites of earlier versions (ids only) are dropped.
+         * cart from the server, and the demo's own favorites of earlier versions (ids only) are dropped. With
+         * [secret] the orders also come from the server.
          */
-        fun storesOf(context: Context, sdk: SDK, shopId: String): Stores = stores.getOrPut(shopId) {
+        fun storesOf(context: Context, sdk: SDK, shopId: String, secret: String?): Stores = stores.getOrPut(shopId) {
             val storage = PrefsStorage(context.applicationContext, shopId)
             val events = SdkShopEvents(sdk)
             val server = SdkCartServer(sdk)
@@ -178,7 +202,12 @@ internal class DemoShop(
             Stores(
                 cart = CartStore(storage, events, log = { Log.w(TAG, it) }),
                 favorites = PersonalizationFavorites.of(sdk),
-                server = server
+                server = server,
+                orders = ShopOrders(
+                    history = OrderHistory(storage, log = { Log.w(TAG, it) }),
+                    server = secret?.let { SdkOrdersServer(sdk, it) },
+                    log = { Log.w(TAG, it) }
+                )
             ).also { it.cart.restore(server) }
         }
     }

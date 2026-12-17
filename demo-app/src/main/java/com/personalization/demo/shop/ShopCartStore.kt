@@ -170,6 +170,32 @@ internal class CartStore(
         return true
     }
 
+    /**
+     * "Repeat" of an order: its [lines] into the cart, ticked. A product not in the cart becomes a line with the
+     * order's quantity (`addToCart` with it); one already there gets as many more, up to [MAX_QUANTITY], and then
+     * one `syncCart` tells the new quantities. Lines without an id or a finite price are left out. `false` — nothing
+     * went in.
+     */
+    fun repeat(lines: List<CartLine>): Boolean {
+        val wanted = lines.filter { it.id.isNotEmpty() && it.product.price.isFinite() }
+            .groupBy { it.id }
+            .map { (_, same) -> same.first().copy(quantity = same.sumOf { it.quantity }.coerceIn(1, MAX_QUANTITY), selected = true) }
+        if (wanted.isEmpty()) return false
+        val known = this.lines.map { it.id }.toSet()
+        val grown = this.lines.map { line ->
+            val more = wanted.firstOrNull { it.id == line.id } ?: return@map line
+            line.copy(quantity = (line.quantity + more.quantity).coerceAtMost(MAX_QUANTITY), selected = true)
+        }
+        val fresh = wanted.filterNot { it.id in known }
+        change(grown + fresh)
+        fresh.forEach { line ->
+            events.addToCart(line.id, line.quantity, line.product.price)
+            removedDuringRestore?.remove(line.id)
+        }
+        if (wanted.any { it.id in known }) events.syncCart(this.lines)
+        return true
+    }
+
     /** The quantity of a row — a tap of `+` / `−`, or a typed number once editing ends; 1…[MAX_QUANTITY]. */
     fun setQuantity(id: String, quantity: Int) {
         val value = quantity.coerceIn(1, MAX_QUANTITY)

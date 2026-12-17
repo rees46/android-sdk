@@ -1,0 +1,291 @@
+package com.personalization.demo.shop
+
+import com.personalization.ui.components.PersonalizationOrderCard.Status
+import com.personalization.ui.components.PersonalizationOrderTotals.Row
+import com.personalization.ui.widgets.PersonalizationOrderItem
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import java.util.TimeZone
+
+/**
+ * The shop's orders on fakes: the device's history (record, read back, forget), the server's orders mapped for the
+ * kit's screens, the two merged by id, the failures of the server, and "Repeat" putting the lines into the cart.
+ */
+class ShopOrdersTest {
+
+    private val utc = TimeZone.getTimeZone("UTC")
+    private val storage = MemoryStorage()
+    private val logs = mutableListOf<String>()
+
+    /** 2026-12-17 10:00 UTC. */
+    private val placedAt = 1_797_501_600_000L
+
+    private fun history() = OrderHistory(storage, log = { logs += it })
+
+    private fun orders(server: OrdersServer? = null, history: OrderHistory = history()) =
+        ShopOrders(history, server, zone = { utc }, log = { logs += it })
+
+    private class FakeOrdersServer(private val answer: () -> List<ServerOrder>) : OrdersServer {
+        var asked = 0
+        override suspend fun orders(): List<ServerOrder> {
+            asked++
+            return answer()
+        }
+    }
+
+    private val lines = listOf(
+        CartLine(product("p1", 1000.0), quantity = 2),
+        CartLine(product("p2", 250.5), quantity = 1, selected = false)
+    )
+
+    private val received = ServerOrder(
+        id = "345",
+        date = "2026-09-30T12:00:00+03:00",
+        status = "delivered",
+        deliveryType = "courier",
+        value = 1250.0,
+        bonuses = 500.0,
+        delivery = 250.0,
+        items = listOf(
+            ServerOrderItem("s1", "Sneakers", "https://shop.test/s1.jpg", 1500.0, "₽", 1),
+            ServerOrderItem("s2", "Bottle", null, 250.0, "₽", 2)
+        )
+    )
+
+    // --- The device's history -----------------------------------------------------------------------
+
+    @Test
+    fun `a placed order is kept, read back at the next launch, newest first`() {
+        val history = history()
+        history.record(LocalOrder("demo-1", placedAt, lines))
+        history.record(LocalOrder("demo-2", placedAt + 1, lines.take(1)))
+
+        val again = history()
+        assertEquals(listOf("demo-2", "demo-1"), again.orders.map { it.id })
+        assertEquals(lines, again.orders[1].lines)
+        assertEquals(placedAt, again.orders[1].placedAt)
+    }
+
+    @Test
+    fun `an order of the same id replaces the old one, an empty one is not kept`() {
+        val history = history()
+        history.record(LocalOrder("demo-1", placedAt, lines))
+        history.record(LocalOrder("demo-1", placedAt + 5, lines.take(1)))
+        history.record(LocalOrder("demo-3", placedAt, emptyList()))
+        history.record(LocalOrder("", placedAt, lines))
+        assertEquals(listOf("demo-1"), history().orders.map { it.id })
+        assertEquals(1, history().orders.single().lines.size)
+    }
+
+    @Test
+    fun `forgetting the history wipes it from the device`() {
+        val history = history()
+        history.record(LocalOrder("demo-1", placedAt, lines))
+        history.clear()
+        assertTrue(history.orders.isEmpty())
+        assertNull(storage.values[OrderHistory.KEY])
+        assertTrue(history().orders.isEmpty())
+    }
+
+    @Test
+    fun `a stored value that does not parse is dropped, a broken order alone too`() {
+        storage.values[OrderHistory.KEY] = "{not json"
+        assertTrue(history().orders.isEmpty())
+        assertTrue(logs.single().contains("does not parse"))
+
+        storage.values[OrderHistory.KEY] = OrderHistory.toJson(listOf(LocalOrder("demo-1", placedAt, lines)))
+            .replace("[{", "[{\"id\":5,\"placed_at\":1,\"lines\":[]},{")
+        assertEquals(listOf("demo-1"), history().orders.map { it.id })
+    }
+
+    @Test
+    fun `a device order — placed, current, by courier, to pay`() = runBlocking {
+        val history = history().apply { record(LocalOrder("demo-1", placedAt, lines)) }
+        val order = orders(history = history).load().single()
+
+        assertEquals("demo-1", order.id)
+        assertEquals("Placed on December 17", order.statusText)
+        assertEquals("Courier", order.delivery)
+        assertEquals(Status.INFO, order.status)
+        assertFalse(order.finished)
+        assertEquals(
+            listOf(
+                PersonalizationOrderItem("p1", formatSum(1000.0, "₽"), "Product p1", "https://example.test/p1.jpg", 2),
+                PersonalizationOrderItem("p2", formatSum(250.5, "₽"), "Product p2", "https://example.test/p2.jpg", 1)
+            ),
+            order.items
+        )
+        val totals = order.totals!!
+        assertEquals("3 items", totals.title)
+        assertEquals(
+            listOf(Row("Subtotal", formatSum(2250.5, "₽")), Row("Delivery", "Free", note = "Courier:")),
+            totals.rows
+        )
+        assertEquals(Row("To pay", formatSum(2250.5, "₽")), totals.total)
+    }
+
+    // --- The server's orders ------------------------------------------------------------------------
+
+    @Test
+    fun `a received order of the server — finished, green, its totals`() = runBlocking {
+        val order = orders(FakeOrdersServer { listOf(received) }).load().single()
+
+        assertEquals("Received on September 30", order.statusText)
+        assertEquals("Courier", order.delivery)
+        assertEquals(Status.SUCCESS, order.status)
+        assertTrue(order.finished)
+        assertEquals(listOf("1 500 ₽", "250 ₽"), order.items.map { it.price.toString().replace(NBSP, ' ') })
+        assertEquals(listOf(1, 2), order.items.map { it.quantity })
+        val totals = order.totals!!
+        assertEquals("3 items", totals.title)
+        assertEquals(
+            listOf("Subtotal" to "2 000 ₽", "Bonuses" to "−500", "Delivery" to "250 ₽"),
+            totals.rows.map { it.label to it.value.toString().replace(NBSP, ' ') }
+        )
+        assertEquals("Courier:", totals.rows[2].note)
+        assertEquals("Paid" to "1 250 ₽", totals.total!!.let { it.label to it.value.toString().replace(NBSP, ' ') })
+    }
+
+    @Test
+    fun `the statuses of the server — cancelled, others current with the status, Placed without one`() {
+        assertEquals(OrderKind(true, Status.SUCCESS, "Received"), orderKind("Completed"))
+        assertEquals(OrderKind(true, Status.SUCCESS, "Received"), orderKind("received"))
+        assertEquals(OrderKind(true, Status.DANGER, "Cancelled"), orderKind("cancelled_by_shop"))
+        assertEquals(OrderKind(false, Status.INFO, "Ready for pickup"), orderKind("ready_for_pickup"))
+        assertEquals(OrderKind(false, Status.INFO, "Placed"), orderKind(" "))
+        assertEquals(OrderKind(false, Status.INFO, "Placed"), orderKind(null))
+    }
+
+    @Test
+    fun `a current order of the server — to pay, free delivery, no date`() = runBlocking {
+        val order = orders(FakeOrdersServer {
+            listOf(ServerOrder(id = "9", status = "created", value = 99.0, delivery = 0.0, items = listOf(ServerOrderItem("x", "X", null, 99.0, null, 1))))
+        }).load().single()
+        assertEquals("Created", order.statusText)
+        assertFalse(order.finished)
+        assertNull(order.delivery)
+        assertEquals(Row("Delivery", "Free"), order.totals!!.rows.last())
+        assertEquals("To pay", order.totals!!.total!!.label)
+        assertEquals("1 item", order.totals!!.title)
+    }
+
+    @Test
+    fun `the dates of the server — a day, a time with its offset, epoch seconds and milliseconds`() {
+        assertEquals("September 30", orderTime("2026-09-30", utc)?.day)
+        val evening = orderTime("2026-09-30T23:30:00-02:00", utc)!!
+        assertEquals("September 30", evening.day)
+        assertEquals(orderTime("2026-10-01T01:30:00Z", utc)!!.millis, evening.millis)
+        assertEquals("December 17", orderTime((placedAt / 1000).toString(), utc)?.day)
+        assertEquals("December 17", orderTime(placedAt.toString(), utc)?.day)
+        assertNull(orderTime("yesterday", utc))
+        assertNull(orderTime(null, utc))
+    }
+
+    // --- Merged ----------------------------------------------------------------------------------------
+
+    @Test
+    fun `the server's order wins over the device's of the same id, the device's alone stay, newest first`() = runBlocking {
+        val history = history().apply {
+            record(LocalOrder("demo-old", 1_000L, lines))
+            record(LocalOrder("345", placedAt, lines))
+            record(LocalOrder("demo-new", placedAt + 60_000, lines))
+        }
+        val result = orders(FakeOrdersServer { listOf(received) }, history).load()
+        assertEquals(listOf("demo-new", "345", "demo-old"), result.map { it.id })
+        assertEquals("Received on September 30", result[1].statusText)
+    }
+
+    @Test
+    fun `a failed server with orders on the device shows those and logs`() = runBlocking {
+        val history = history().apply { record(LocalOrder("demo-1", placedAt, lines)) }
+        val result = orders(FakeOrdersServer { throw OrdersServerError(500) }, history).load()
+        assertEquals(listOf("demo-1"), result.map { it.id })
+        assertTrue(logs.single().contains("orders/by_user failed (500)"))
+    }
+
+    @Test
+    fun `a failed server with nothing on the device is the screen's error`() = runBlocking {
+        try {
+            orders(FakeOrdersServer { throw OrdersServerError(403) }).load()
+            fail("the failure did not reach the screen")
+        } catch (error: OrdersServerError) {
+            assertEquals(403, error.code)
+        }
+    }
+
+    @Test
+    fun `without the secret the server is not asked`() = runBlocking {
+        assertTrue(orders(server = null).load().isEmpty())
+        assertNull(shopSecretOrNull(SHOP_SECRET_PLACEHOLDER))
+        assertNull(shopSecretOrNull(" "))
+        assertNull(shopSecretOrNull(null))
+        assertEquals("abc", shopSecretOrNull(" abc "))
+    }
+
+    @Test
+    fun `an order is found after the load, or on the device before any`() = runBlocking {
+        val history = history().apply { record(LocalOrder("demo-1", placedAt, lines)) }
+        val orders = orders(FakeOrdersServer { listOf(received) }, history)
+        assertEquals("Placed on December 17", orders.find("demo-1")?.statusText)
+        assertNull(orders.find("345"))
+        orders.load()
+        assertEquals("Received on September 30", orders.find("345")?.statusText)
+        assertNull(orders.find("nope"))
+    }
+
+    // --- Repeat ---------------------------------------------------------------------------------------
+
+    @Test
+    fun `the lines of an order for Repeat — the device's as kept, the server's with a price`() = runBlocking {
+        val history = history().apply { record(LocalOrder("demo-1", placedAt, lines)) }
+        val server = FakeOrdersServer {
+            listOf(received.copy(items = received.items + ServerOrderItem("free", "No price", null, null, null, 1)))
+        }
+        val orders = orders(server, history)
+        assertEquals(lines, orders.linesOf("demo-1"))
+        orders.load()
+        assertEquals(listOf("s1" to 1, "s2" to 2), orders.linesOf("345").map { it.id to it.quantity })
+        assertEquals(1500.0, orders.linesOf("345")[0].product.price, 0.0)
+        assertTrue(orders.linesOf("nope").isEmpty())
+    }
+
+    @Test
+    fun `Repeat puts new lines with their quantity and adds to lines already there`() {
+        val events = FakeEvents()
+        val cart = CartStore(MemoryStorage(), events)
+        cart.add(product("p1", 1000.0))
+        cart.setSelected("p1", false)
+        events.sent.clear()
+
+        assertTrue(cart.repeat(lines))
+        assertEquals(listOf("p1" to 3, "p2" to 1), cart.lines.map { it.id to it.quantity })
+        assertTrue(cart.lines.all { it.selected })
+        assertEquals(listOf("addToCart p2 1 250.5", "syncCart p1x3@1000.0,p2x1@250.5"), events.sent)
+    }
+
+    @Test
+    fun `Repeat of new lines only sends their adds, nothing to repeat is false`() {
+        val events = FakeEvents()
+        val cart = CartStore(MemoryStorage(), events)
+        assertTrue(cart.repeat(listOf(CartLine(product("p1", 10.0), quantity = 2))))
+        assertEquals(listOf("addToCart p1 2 10.0"), events.sent)
+
+        events.sent.clear()
+        assertFalse(cart.repeat(emptyList()))
+        assertFalse(cart.repeat(listOf(CartLine(product("", 10.0)), CartLine(product("p9", Double.NaN)))))
+        assertTrue(events.sent.isEmpty())
+    }
+
+    @Test
+    fun `Repeat stops at the largest quantity`() {
+        val cart = CartStore(MemoryStorage(), FakeEvents())
+        cart.repeat(listOf(CartLine(product("p1", 10.0), quantity = MAX_QUANTITY)))
+        cart.repeat(listOf(CartLine(product("p1", 10.0), quantity = 5)))
+        assertEquals(MAX_QUANTITY, cart.lines.single().quantity)
+    }
+}

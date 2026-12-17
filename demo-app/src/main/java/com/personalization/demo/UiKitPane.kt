@@ -411,6 +411,15 @@ private fun BlocksShowcase(shopId: String) {
         Exhibit("Account screen — profile, loyalty card, every item with badges 2 and 33", edgeToEdge = true) { ctx ->
             ctx.accountScreen()
         }
+        Exhibit("Orders screens — the list: two current orders, three finished, Rate products", edgeToEdge = true) { ctx ->
+            ctx.ordersScreen()
+        }
+        Exhibit("Orders screens — a finished order: totals, Repeat and Return", edgeToEdge = true) { ctx ->
+            ctx.orderScreen(finished = true)
+        }
+        Exhibit("Orders screens — a current order: totals, Repeat and Cancel", edgeToEdge = true) { ctx ->
+            ctx.orderScreen(finished = false)
+        }
     }
 }
 

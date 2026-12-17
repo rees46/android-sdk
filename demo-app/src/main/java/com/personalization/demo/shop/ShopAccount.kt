@@ -14,10 +14,10 @@ import com.personalization.ui.widgets.PersonalizationSubscriptionsScreen
 
 /**
  * Account (Figma, page PersonalAccount: Main): the kit's account main screen under the shop's Header, opened by
- * its account button. The menu has the account screens the kit has — "Favorites" opens the kit's favorites
- * screen, "Subscriptions" the kit's subscriptions screen. No orders, messages or reviews yet, and no sign-in —
- * so no profile, no loyalty card and no "Log out": the screen shows only the items it has handlers for. It
- * reports its own code `account` to popups v3.
+ * its account button. The menu has the account screens the kit has — "Orders" opens the kit's orders screen,
+ * "Favorites" the kit's favorites screen, "Subscriptions" the kit's subscriptions screen. No messages or reviews
+ * yet, and no sign-in — so no profile, no loyalty card and no "Log out": the screen shows only the items it has
+ * handlers for. It reports its own code `account` to popups v3.
  *
  * The kit's screen has no title of its own, as the mock-up; the demo puts the kit's page title with "back" over
  * it, as on the other account screens, so the screen can be left without the system back.
@@ -26,6 +26,7 @@ internal class ShopAccount(private val shop: DemoShop) : ShopScreen {
 
     private val screen = PersonalizationAccountScreen(shop.context).apply {
         shopId = shop.shopId
+        onOrders = { shop.open(ShopRoute.Orders) }
         onFavorites = { shop.open(ShopRoute.Favorites) }
         onSubscriptions = { shop.open(ShopRoute.Subscriptions) }
     }
