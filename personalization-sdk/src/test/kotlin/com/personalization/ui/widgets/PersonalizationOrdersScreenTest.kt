@@ -192,15 +192,30 @@ class PersonalizationOrdersScreenTest {
     }
 
     @Test
-    fun `without a loader the screen has no orders and does not wait`() {
-        val screen = shown(loader = null)
-        assertTrue(screen.emptyState.isVisibleOnScreen())
-        assertEquals(View.GONE, screen.loaderView.visibility)
+    fun `without a loader nothing is loaded — the loader of the kit, not no orders, and the first real load fails with Retry`() {
+        val screen = shown(loader = null) { onStartShopping = {} }
+        assertTrue(screen.loaderView.isVisibleOnScreen())
+        assertEquals(View.GONE, screen.emptyState.visibility)
+        assertEquals(View.GONE, screen.errorView.visibility)
+        assertTrue(screen.orders.isEmpty())
+        showAgain(screen)
+        screen.reload()
+        assertTrue(screen.loaderView.isVisibleOnScreen())
+        assertEquals(View.GONE, screen.emptyState.visibility)
         assertTrue(answers.isEmpty())
 
         screen.loader = loader
         assertEquals(1, answers.size)
         assertTrue(screen.loaderView.isVisibleOnScreen())
+        fail(IllegalStateException("offline"))
+        assertTrue("the first real load fails as a first load", screen.errorView.isVisibleOnScreen())
+        assertTrue(screen.retryButton.isEnabled)
+        assertEquals(View.GONE, screen.emptyState.visibility)
+        assertError(IllegalStateException::class.java, "offline")
+
+        screen.retryButton.performClick()
+        answer(emptyList())
+        assertTrue("an answer of the loader is what says no orders", screen.emptyState.isVisibleOnScreen())
     }
 
     // --- Loading ------------------------------------------------------------------------------------

@@ -82,9 +82,10 @@ data class PersonalizationOrder @JvmOverloads constructor(
  * шлёт. [loader] — загрузчик хоста; экран зовёт его при **каждом** показе (статусы меняются). Пока идёт первая
  * загрузка — загрузчик по центру; её ошибка — текст [errorText] с кнопкой [retryText] и [onError]; показ после
  * такой ошибки, как и [retryText], — снова загрузчик, пока идёт загрузка. Повторная загрузка списка не прячет:
- * показанный список остаётся, пока идёт обновление, а сбой обновления только зовёт [onError]. Пока загрузка в
- * пути, новая не начинается. Новый [loader] на показанном экране грузит сразу, только если ничего не загружено и
- * загрузка не идёт; иначе его зовёт следующий показ.
+ * показанный список остаётся, пока идёт обновление, а сбой обновления только зовёт [onError]; обновление бывает
+ * только после ответа [loader]. Без [loader] загружать нечего: пока ничего не загружено, на экране загрузчик, а не
+ * «заказов нет». Пока загрузка в пути, новая не начинается. Новый [loader] на показанном экране грузит сразу,
+ * только если ничего не загружено и загрузка не идёт; иначе его зовёт следующий показ.
  *
  * Порядок карточек — как отдал хост. [PersonalizationOrder.finished] раскладывает их по вкладкам. Вкладка по
  * умолчанию — «Current»; если текущих нет, а завершённые есть — «Finished»; выбранную покупателем вкладку новый
@@ -134,7 +135,7 @@ class PersonalizationOrdersScreen @JvmOverloads constructor(
      * задаёт его, когда экран уже в окне). Иначе новый загрузчик зовёт следующий показ (или [reload]): загрузка
      * в пути доходит до конца, показанный список остаётся до ответа нового. Поэтому хост может задавать его
      * заново при каждой привязке (новая лямбда на каждой рекомпозиции) — петли запросов нет. `null` — загружать
-     * нечего: экран ничего не грузит, загруженный список остаётся.
+     * нечего: экран ничего не грузит, загруженный список остаётся, а пока ничего не загружено — загрузчик кита.
      */
     var loader: (suspend () -> List<PersonalizationOrder>)? = null
         set(value) {
@@ -541,11 +542,11 @@ class PersonalizationOrdersScreen @JvmOverloads constructor(
         cards.isVisible = visible.isNotEmpty()
         renderCards(visible)
 
-        val waiting = orders == null && !failed && loader != null
-        loaderView.isVisible = waiting
+        // Ничего не загружено (и без загрузчика тоже) — загрузчик: «заказов нет» говорит только ответ загрузчика.
+        loaderView.isVisible = orders == null && !failed
         errorView.isVisible = orders == null && failed
         retryButton.isEnabled = !loading
-        emptyState.isVisible = orders.isNullOrEmpty() && !waiting && !failed
+        emptyState.isVisible = orders != null && orders.isEmpty()
         tabEmpty.isVisible = hasOrders && visible.isEmpty()
         tabEmpty.text = if (tab == Tab.FINISHED) noFinishedText else noCurrentText
         status.isVisible = !cards.isVisible
