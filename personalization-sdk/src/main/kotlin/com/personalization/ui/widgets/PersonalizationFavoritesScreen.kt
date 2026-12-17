@@ -38,7 +38,8 @@ import com.personalization.ui.components.PersonalizationState
  * из избранного посетителя по did. Тогда на каждый показ экрана — один запрос
  * `getExtendedRecommendation` (тем же методом, что [PersonalizationRecommenderBlock]), и ответ
  * сливается с хранилищем ([PersonalizationFavorites.merge]): дополняет его, но никогда не урезает
- * (блок отдаёт только товары в наличии, без корзины и купленных, не больше 100). Ошибка запроса
+ * (блок отдаёт только товары в наличии, без корзины и купленных, не больше 100). Ответ на запрос, ушедший
+ * до `deleteUserCredentials()`, не сливается: это избранное забытого покупателя. Ошибка запроса
  * уходит хосту в [onError]; ошибка или пустой ответ — список как был, строка в лог, без экрана
  * ошибки. Без [blockCode] сервер не трогается. Пока идёт первый запрос, а на устройстве пусто, —
  * загрузчик, а не пустое состояние.
@@ -334,6 +335,8 @@ class PersonalizationFavoritesScreen @JvmOverloads constructor(
         if (requesting) return
         requesting = true
         val seq = ++requestSeq
+        // Покупателя могут забыть, пока запрос идёт: ответ тогда — избранное прежнего, в хранилище его нет.
+        val generation = store.generation
         render()
         sdk.recommendationManager.getExtendedRecommendation(
             recommenderCode = code,
@@ -352,7 +355,7 @@ class PersonalizationFavoritesScreen @JvmOverloads constructor(
                     if (products.isEmpty()) {
                         SDK.warn("PersonalizationFavoritesScreen: the favorites block $code returned no products")
                     } else {
-                        store.merge(products)
+                        store.mergeUnlessWiped(products, generation)
                     }
                     render()
                 }

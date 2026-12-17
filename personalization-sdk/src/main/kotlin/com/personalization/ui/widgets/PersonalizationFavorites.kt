@@ -74,6 +74,10 @@ class PersonalizationFavorites internal constructor(
     // id → когда удалён; порядок — порядок удаления.
     private val removed = LinkedHashMap<String, Long>()
 
+    // Сколько раз хранилище стёрли ([clear]); меняется под [lock].
+    @Volatile
+    private var wipes = 0
+
     /** Товары в избранном: сверху — добавленные последними. */
     @Volatile
     var items: List<Item> = emptyList()
@@ -162,9 +166,30 @@ class PersonalizationFavorites internal constructor(
      * Событий нет — ни `wish`, ни `full_wish`. Слушатели слышат слияние, только если список
      * изменился. `true` — список изменился.
      */
-    fun merge(products: List<PersonalizationProduct>): Boolean {
+    fun merge(products: List<PersonalizationProduct>): Boolean = merge(products, generation = null)
+
+    /**
+     * Поколение хранилища: меняется с каждым стиранием покупателя ([clear]). Экран избранного берёт его
+     * перед запросом блока и отдаёт ответ в [mergeUnlessWiped]: ответ, запрошенный до стирания, — товары
+     * прежнего покупателя.
+     */
+    internal val generation: Int
+        get() = wipes
+
+    /**
+     * [merge], если с [generation] хранилище не стирали; стёрли — ничего, строка в лог и `false`. Проверка и
+     * слияние — под одной блокировкой: стирание между ними не пройдёт.
+     */
+    internal fun mergeUnlessWiped(products: List<PersonalizationProduct>, generation: Int): Boolean =
+        merge(products, generation)
+
+    private fun merge(products: List<PersonalizationProduct>, generation: Int?): Boolean {
         if (refused("merge")) return false
         synchronized(lock) {
+            if (generation != null && generation != wipes) {
+                log("an answer asked for before the customer was forgotten is not merged")
+                return false
+            }
             prune()
             val next = items.toMutableList()
             products.forEach { product ->
@@ -191,13 +216,14 @@ class PersonalizationFavorites internal constructor(
 
     /**
      * Стереть избранное и метки удаления: покупатель забыт (`deleteUserCredentials()`). Событий нет,
-     * слушатели слышат пустой список. `false` — диск не принял.
+     * слушатели слышат пустой список, [generation] меняется. `false` — диск не принял.
      */
     internal fun clear(): Boolean {
         val preferences = preferences ?: return true
         val changed: Boolean
         val written: Boolean
         synchronized(lock) {
+            wipes++
             changed = items.isNotEmpty()
             items = emptyList()
             removed.clear()

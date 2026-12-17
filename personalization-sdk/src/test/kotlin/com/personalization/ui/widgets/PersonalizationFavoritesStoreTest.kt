@@ -417,6 +417,24 @@ class PersonalizationFavoritesStoreTest {
     }
 
     @Test
+    fun `an answer asked for before a wipe is not merged, one asked for after is`() {
+        val favorites = store()
+        favorites.add(product("a"))
+        val before = favorites.generation
+
+        favorites.clear()
+
+        assertFalse(favorites.mergeUnlessWiped(listOf(product("b")), before))
+        assertTrue(favorites.items.isEmpty())
+        assertNull(preferences.getString(PersonalizationFavorites.KEY, null))
+        assertTrue(favorites.mergeUnlessWiped(listOf(product("c")), favorites.generation))
+        assertEquals(listOf("c"), favorites.items.map { it.id })
+        // The public merge knows no generations: the host's own merge always goes.
+        assertTrue(favorites.merge(listOf(product("d"))))
+        assertEquals(listOf("c", "d"), favorites.items.map { it.id })
+    }
+
+    @Test
     fun `forget of a shop not loaded clears its file, another shop keeps its favorites`() {
         val first = context.getSharedPreferences("personalization_sdk_shop-a_favorites", Context.MODE_PRIVATE)
         val second = context.getSharedPreferences("personalization_sdk_shop-b_favorites", Context.MODE_PRIVATE)

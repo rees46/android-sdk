@@ -289,6 +289,31 @@ class PersonalizationFavoritesScreenTest {
     }
 
     @Test
+    fun `an answer asked for before the customer was wiped is not merged into the wiped store`() {
+        store.add(product("a"))
+        val screen = shown { blockCode = CODE }
+
+        // deleteUserCredentials() while the block's request is on its way.
+        store.clear()
+        shadowOf(Looper.getMainLooper()).idle()
+        answers.last()(recommendation())
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertTrue(store.items.isEmpty())
+        assertTrue(screen.catalog.products.isEmpty())
+        assertFalse(loader(screen).isVisible())
+        assertTrue(screen.emptyState.isVisible())
+
+        // The next showing asks again, for the new customer, and that answer joins.
+        val parent = screen.parent as View
+        parent.visibility = View.GONE
+        parent.visibility = View.VISIBLE
+        assertEquals(2, requested.size)
+        answers.last()(recommendation())
+        assertEquals(listOf("52173", "300252"), store.items.map { it.id })
+    }
+
+    @Test
     fun `an SDK not initialized yet - empty favorites, the real ones from the next showing`() {
         PersonalizationFavorites.reset()
         context.getSharedPreferences("personalization_sdk_default_favorites", Context.MODE_PRIVATE).edit().clear().commit()
