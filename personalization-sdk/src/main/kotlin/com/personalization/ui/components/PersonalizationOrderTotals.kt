@@ -19,12 +19,19 @@ data class PersonalizationOrderTotals @JvmOverloads constructor(
     val rows: List<Row> = emptyList(),
     val total: Row? = null
 ) {
-    /** Строка итогов: [label] слева, [value] справа, перед ним необязательная пометка [note] («Courier:»). */
+    /**
+     * Строка итогов: [label] слева, [value] справа, перед ним необязательная пометка [note] («Courier:»); [tone] —
+     * цвет значения (в макете скидка и «Free» доставки — [Tone.SUCCESS], бонусы — [Tone.WARNING]).
+     */
     data class Row @JvmOverloads constructor(
         val label: CharSequence,
         val value: CharSequence,
-        val note: CharSequence? = null
+        val note: CharSequence? = null,
+        val tone: Tone = Tone.NEUTRAL
     )
+
+    /** Цвет значения строки: [NEUTRAL] — Text/Primary, прочие — Semantic/Success, Semantic/Warning, Semantic/Danger. */
+    enum class Tone { NEUTRAL, SUCCESS, WARNING, DANGER }
 }
 
 /**
@@ -33,10 +40,10 @@ data class PersonalizationOrderTotals @JvmOverloads constructor(
  * Источник: Figma, страница PersonalAccount — «Orders / Order details» (686:7267, 686:7568), блок под лентой
  * товаров. Колонка с зазором 8: разделитель 1 Line/Generic, подпись [PersonalizationOrderTotals.title], строки
  * [PersonalizationOrderTotals.rows], снова разделитель и итоговая строка
- * [PersonalizationOrderTotals.total]. Строка — подпись 18/28 на всю оставшуюся ширину, справа через 8 пометка
- * 18/28 Text/Secondary и через 8 значение 18/28 Emphasized; у итоговой строки и подпись Emphasized. Подпись
- * блока — 18/28. Чего нет, того не видно: без подписи и строк — только итог, без итога — без второго
- * разделителя. `null` — пусто.
+ * [PersonalizationOrderTotals.total]. Строка — подпись 18/28 Text/Primary на всю оставшуюся ширину, справа через 8
+ * пометка 18/28 Text/Hint и через 8 значение 18/28 Emphasized цвета тона строки; у итоговой строки и подпись
+ * Emphasized. Подпись блока — 18/28 Emphasized Text/Primary. Чего нет, того не видно: без подписи и строк — только
+ * итог, без итога — без второго разделителя. `null` — пусто.
  */
 class PersonalizationOrderTotalsView @JvmOverloads constructor(
     context: Context,
@@ -61,7 +68,7 @@ class PersonalizationOrderTotalsView @JvmOverloads constructor(
         totals.title?.takeIf { it.isNotEmpty() }?.let { title ->
             addView(PersonalizationTextView(context).apply {
                 text = title
-                kitText(TEXT_SP, LINE_SP)
+                kitText(TEXT_SP, LINE_SP, emphasized = true)
                 kitTextColor(R.color.personalization_text_primary)
             }, matchWrap())
         }
@@ -98,12 +105,12 @@ class PersonalizationOrderTotalsView @JvmOverloads constructor(
             addView(label, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
             note.text = row.note
             note.kitText(TEXT_SP, LINE_SP)
-            note.kitTextColor(R.color.personalization_text_secondary)
+            note.kitTextColor(R.color.personalization_text_hint)
             note.isVisible = !row.note.isNullOrEmpty()
             addView(note, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = gap })
             value.text = row.value
             value.kitText(TEXT_SP, LINE_SP, emphasized = true)
-            value.kitTextColor(R.color.personalization_text_primary)
+            value.kitTextColor(toneColor(row.tone))
             addView(value, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = gap })
             contentDescription = listOfNotNull(row.label, row.note?.takeIf { it.isNotEmpty() }, row.value).joinToString(" ")
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
@@ -112,6 +119,14 @@ class PersonalizationOrderTotalsView @JvmOverloads constructor(
     }
 
     private companion object {
+        /** Цвет значения по тону строки. */
+        fun toneColor(tone: PersonalizationOrderTotals.Tone): Int = when (tone) {
+            PersonalizationOrderTotals.Tone.NEUTRAL -> R.color.personalization_text_primary
+            PersonalizationOrderTotals.Tone.SUCCESS -> R.color.personalization_semantic_success
+            PersonalizationOrderTotals.Tone.WARNING -> R.color.personalization_semantic_warning
+            PersonalizationOrderTotals.Tone.DANGER -> R.color.personalization_semantic_danger
+        }
+
         const val TEXT_SP = 18
         const val LINE_SP = 28
         const val DIVIDER_DP = 1

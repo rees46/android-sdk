@@ -18,7 +18,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** The order totals: the title, the rows with and without a note, the total, the dividers and the gaps. */
+/** The order totals: the title, the rows with and without a note, the tones of the values, the total, the dividers and the gaps. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -30,8 +30,8 @@ class PersonalizationOrderTotalsViewTest {
         title = "2 items",
         rows = listOf(
             Row("Subtotal", "2 000 ₽"),
-            Row("Discount", "−500 ₽"),
-            Row("Bonuses", "−500"),
+            Row("Discount", "−500 ₽", tone = PersonalizationOrderTotals.Tone.SUCCESS),
+            Row("Bonuses", "−500", tone = PersonalizationOrderTotals.Tone.WARNING),
             Row("Delivery", "250 ₽", note = "Courier:")
         ),
         total = Row("Paid", "1 250 ₽")
@@ -77,22 +77,48 @@ class PersonalizationOrderTotalsViewTest {
     }
 
     @Test
-    fun `the styles — 18 over 28, the values and the total emphasized, the note secondary`() {
+    fun `the styles — 18 over 28, the title, the values and the total emphasized, the note a hint`() {
         val view = view(mockUp)
         val title = children(view)[1] as TextView
         title.assertText(18, 28, R.color.personalization_text_primary)
         val subtotal = rows(view)[0]
         subtotal.label.assertText(18, 28, R.color.personalization_text_primary)
         subtotal.value.assertText(18, 28, R.color.personalization_text_primary)
-        rows(view)[3].note.assertText(18, 28, R.color.personalization_text_secondary)
+        rows(view)[3].note.assertText(18, 28, R.color.personalization_text_hint)
         val regular = PersonalizationTheme.typeface(context, emphasized = false)
         val emphasized = PersonalizationTheme.typeface(context, emphasized = true)
-        assertEquals(regular, title.typeface)
+        assertEquals(emphasized, title.typeface)
         assertEquals(regular, subtotal.label.typeface)
+        assertEquals(regular, rows(view)[3].note.typeface)
         assertEquals(emphasized, subtotal.value.typeface)
         val total = rows(view).last()
         assertEquals(emphasized, total.label.typeface)
         assertEquals(emphasized, total.value.typeface)
+    }
+
+    @Test
+    fun `a value takes the colour of its tone, neutral by default, the label and the note keep theirs`() {
+        val rows = rows(view(mockUp))
+        assertEquals(PersonalizationOrderTotals.Tone.NEUTRAL, mockUp.rows[0].tone)
+        assertEquals(
+            listOf(
+                R.color.personalization_text_primary,
+                R.color.personalization_semantic_success,
+                R.color.personalization_semantic_warning,
+                R.color.personalization_text_primary,
+                R.color.personalization_text_primary
+            ).map(context::token),
+            rows.map { it.value.currentTextColor }
+        )
+        rows.forEach { assertEquals(context.token(R.color.personalization_text_primary), it.label.currentTextColor) }
+
+        val free = rows(view(PersonalizationOrderTotals(
+            rows = listOf(Row("Delivery", "Free", note = "Pickup point:", tone = PersonalizationOrderTotals.Tone.SUCCESS)),
+            total = Row("Refund", "−1 ₽", tone = PersonalizationOrderTotals.Tone.DANGER)
+        )))
+        assertEquals(context.token(R.color.personalization_semantic_success), free[0].value.currentTextColor)
+        assertEquals(context.token(R.color.personalization_text_hint), free[0].note.currentTextColor)
+        assertEquals(context.token(R.color.personalization_semantic_danger), free[1].value.currentTextColor)
     }
 
     @Test
