@@ -26,8 +26,7 @@ import com.personalization.ui.widgets.PersonalizationSearchResultsScreen
  * - Search ([ShopSearch]) — the kit's search results screen;
  * - Cart ([ShopCart]) — the lines of [cart] with "Select all", the cart bar and the simplified purchase;
  * - Order placed ([ShopOrderPlaced]) — "Thank you for your order" after it;
- * - Account ([ShopAccount]) — the demo's list of the account screens, from the Header's account button,
- *   until the kit has the account's main screen;
+ * - Account ([ShopAccount]) — the kit's account main screen, from the Header's account button;
  * - Favorites ([ShopFavorites]) — the kit's favorites screen, from Account;
  * - Subscriptions ([ShopSubscriptions]) — the kit's subscriptions screen, from Account.
  *
@@ -69,7 +68,7 @@ internal class DemoShop(
 
     /**
      * Code of the shop screen on top, for popups v3; `null` — the screen reports its own code (the kit's
-     * favorites and subscriptions screens do).
+     * account, favorites and subscriptions screens do).
      */
     val currentScreen: String? get() = navigator.top.screen
 

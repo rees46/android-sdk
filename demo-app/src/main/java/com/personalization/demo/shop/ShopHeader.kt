@@ -10,7 +10,7 @@ import com.personalization.ui.components.PersonalizationHeader
  * The kit's Header of the shop screens: the shop's title, the cart with the number of units in it (no
  * badge for an empty cart) and the account, no menu. The cart opens the cart screen (the screen under it
  * leaves a passing mode first — Home its search, see [ShopScreen.onCovered]); on the cart screen itself
- * ([onCartScreen]) it does nothing. The account opens Account, the demo's list of the account screens; on
+ * ([onCartScreen]) it does nothing. The account opens Account, the kit's account main screen; on
  * Account itself ([onAccountScreen]) it does nothing. The number follows the cart
  * while the Header is on screen. It takes the status bar's height above itself, so its surface runs under
  * the bar.

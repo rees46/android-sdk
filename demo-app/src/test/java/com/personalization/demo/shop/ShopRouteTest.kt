@@ -1,6 +1,5 @@
 package com.personalization.demo.shop
 
-import com.personalization.demo.DemoScreens
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -26,8 +25,8 @@ class ShopRouteTest {
     }
 
     @Test
-    fun `account is the demo's screen, favorites and subscriptions report their own code`() {
-        assertEquals(DemoScreens.ACCOUNT, ShopRoute.Account.screen)
+    fun `the kit's account, favorites and subscriptions screens report their own code`() {
+        assertNull(ShopRoute.Account.screen)
         assertNull(ShopRoute.Favorites.screen)
         assertNull(ShopRoute.Subscriptions.screen)
     }

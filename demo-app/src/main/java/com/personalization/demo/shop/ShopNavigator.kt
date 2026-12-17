@@ -21,8 +21,8 @@ internal sealed class ShopRoute {
 
     /**
      * Code of the screen for popups v3 (`sdk.popups.screenOpened`). `null` — the screen reports its own:
-     * the kit's favorites and subscriptions screens send `favorites` and `subscriptions` themselves on every
-     * showing.
+     * the kit's account, favorites and subscriptions screens send `account`, `favorites` and `subscriptions`
+     * themselves on every showing.
      */
     val screen: String?
         get() = when (this) {
@@ -33,7 +33,7 @@ internal sealed class ShopRoute {
             Cart -> DemoScreens.CART
             OrderPlaced -> DemoScreens.ORDER_PLACED
             Favorites -> null
-            Account -> DemoScreens.ACCOUNT
+            Account -> null
             Subscriptions -> null
         }
 

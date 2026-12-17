@@ -7,54 +7,48 @@ import android.util.Log
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ScrollView
-import com.personalization.R as SdkR
-import com.personalization.ui.components.PersonalizationMenuItem
 import com.personalization.ui.components.PersonalizationPageTitle
+import com.personalization.ui.widgets.PersonalizationAccountScreen
 import com.personalization.ui.widgets.PersonalizationSubscriptionLink
 import com.personalization.ui.widgets.PersonalizationSubscriptionsScreen
 
 /**
- * Account — a stand-in of the demo until the kit has the account's main screen: the kit's page title and a
- * list of the kit's menu items, one per account screen there is — Favorites, Subscriptions. Opened by the
- * Header's account button.
+ * Account (Figma, page PersonalAccount: Main): the kit's account main screen under the shop's Header, opened by
+ * its account button. The menu has the account screens the kit has — "Favorites" opens the kit's favorites
+ * screen, "Subscriptions" the kit's subscriptions screen. No orders, messages or reviews yet, and no sign-in —
+ * so no profile, no loyalty card and no "Log out": the screen shows only the items it has handlers for. It
+ * reports its own code `account` to popups v3.
+ *
+ * The kit's screen has no title of its own, as the mock-up; the demo puts the kit's page title with "back" over
+ * it, as on the other account screens, so the screen can be left without the system back.
  */
 internal class ShopAccount(private val shop: DemoShop) : ShopScreen {
 
-    override val view: View = ScrollView(shop.context).apply {
-        setBackgroundColor(context.pageBackground())
-        val padding = context.dp(16)
-        addView(LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(padding, 0, padding, padding)
-            addView(PersonalizationPageTitle(context).apply {
-                text = ACCOUNT_TITLE_TEXT
-                setPadding(0, 0, 0, 0)
-                onBack = { shop.close() }
-            })
-            item(FAVORITES_TEXT, SdkR.drawable.personalization_ic_heart) { shop.open(ShopRoute.Favorites) }
-            item(SUBSCRIPTIONS_TEXT, SdkR.drawable.personalization_ic_envelope) { shop.open(ShopRoute.Subscriptions) }
-        })
-        // The Header above takes the status bar; the list keeps clear of the navigation bar.
-        onSystemBars { _, bottom -> setPadding(0, 0, 0, bottom) }
+    private val screen = PersonalizationAccountScreen(shop.context).apply {
+        shopId = shop.shopId
+        onFavorites = { shop.open(ShopRoute.Favorites) }
+        onSubscriptions = { shop.open(ShopRoute.Subscriptions) }
     }
 
-    private fun LinearLayout.item(label: String, icon: Int, open: () -> Unit) {
+    override val view: View = LinearLayout(shop.context).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundColor(context.pageBackground())
+        val padding = context.dp(16)
         addView(
-            PersonalizationMenuItem(context).apply {
-                text = label
-                this.icon = icon
-                setOnClickListener { open() }
+            PersonalizationPageTitle(context).apply {
+                text = ACCOUNT_TITLE_TEXT
+                setPadding(padding, 0, padding, 0)
+                onBack = { shop.close() }
             },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                .apply { topMargin = context.dp(16) }
         )
+        addView(screen, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        // The Header above takes the status bar; the screen keeps clear of the navigation bar.
+        onSystemBars { _, bottom -> setPadding(0, 0, 0, bottom) }
     }
 
     private companion object {
         const val ACCOUNT_TITLE_TEXT = "Account"
-        const val FAVORITES_TEXT = "Favorites"
-        const val SUBSCRIPTIONS_TEXT = "Subscriptions"
     }
 }
 
