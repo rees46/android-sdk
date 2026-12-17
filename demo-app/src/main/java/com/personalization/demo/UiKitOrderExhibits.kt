@@ -6,6 +6,7 @@ import android.widget.ImageView
 import com.personalization.ui.components.PersonalizationOrderCard.Status
 import com.personalization.ui.components.PersonalizationOrderTotals
 import com.personalization.ui.components.PersonalizationOrderTotals.Row
+import com.personalization.ui.components.PersonalizationOrderTotals.Tone
 import com.personalization.ui.components.PersonalizationToast
 import com.personalization.ui.widgets.PersonalizationOrder
 import com.personalization.ui.widgets.PersonalizationOrderItem
@@ -19,7 +20,7 @@ import com.personalization.ui.widgets.PersonalizationOrdersScreen
  * from the assets. In the gallery a screen is as tall as its content: the gallery scrolls it.
  */
 
-/** The list: two current orders and three finished ones, "Rate products" on those received. */
+/** The list: two current orders and three finished ones, "Rate products" on every card as in the mock-up. */
 internal fun Context.ordersScreen(): View = PersonalizationOrdersScreen(this).apply {
     screenName = null
     imageLoader = assetImages()
@@ -52,25 +53,30 @@ private fun Context.assetImages(): (ImageView, String) -> Unit = { view, path ->
 private fun item(asset: String, name: String, price: String, quantity: Int = 1) =
     PersonalizationOrderItem(id = asset, price = price, name = name, imageUrl = "uikit/$asset.jpg", quantity = quantity)
 
+private const val RATE = "Rate products"
+
+/** Statuses as in the mock-up: assembling neutral, expected info, received success, cancelled warning. */
 private val MOCK_UP_ORDERS = listOf(
     PersonalizationOrder(
         id = "348",
         statusText = "Being assembled",
         delivery = "Courier",
-        status = Status.WARNING,
+        status = Status.NEUTRAL,
         items = listOf(
             item("sneakers", "Court sneakers", "9 990 ₽", 2),
             item("bottle", "Insulated bottle", "1 290 ₽"),
             item("watch", "Watch", "24 990 ₽"),
             item("sunglasses", "Sunglasses", "4 490 ₽")
-        )
+        ),
+        actionText = RATE
     ),
     PersonalizationOrder(
         id = "347",
         statusText = "Expected on October 7",
         delivery = "Pickup point",
         status = Status.INFO,
-        items = listOf(item("headphones", "Wireless headphones", "12 990 ₽"))
+        items = listOf(item("headphones", "Wireless headphones", "12 990 ₽")),
+        actionText = RATE
     ),
     PersonalizationOrder(
         id = "345",
@@ -79,7 +85,7 @@ private val MOCK_UP_ORDERS = listOf(
         status = Status.SUCCESS,
         finished = true,
         items = listOf(item("jacket", "Trail running jacket", "1 500 ₽"), item("backpack", "Everyday backpack", "500 ₽")),
-        actionText = "Rate products"
+        actionText = RATE
     ),
     PersonalizationOrder(
         id = "341",
@@ -88,15 +94,16 @@ private val MOCK_UP_ORDERS = listOf(
         status = Status.SUCCESS,
         finished = true,
         items = listOf(item("pegasus", "Running shoes", "8 990 ₽"), item("bottle", "Insulated bottle", "1 290 ₽", 3)),
-        actionText = "Rate products"
+        actionText = RATE
     ),
     PersonalizationOrder(
         id = "339",
         statusText = "Cancelled on September 3",
         delivery = "Courier",
-        status = Status.DANGER,
+        status = Status.WARNING,
         finished = true,
-        items = listOf(item("watch", "Watch", "24 990 ₽"))
+        items = listOf(item("watch", "Watch", "24 990 ₽")),
+        actionText = RATE
     )
 )
 
@@ -106,8 +113,8 @@ private val FINISHED_ORDER = MOCK_UP_ORDERS[2].copy(
         title = "2 items",
         rows = listOf(
             Row("Subtotal", "2 000 ₽"),
-            Row("Discount", "−500 ₽"),
-            Row("Bonuses", "−500"),
+            Row("Discount", "−500 ₽", tone = Tone.SUCCESS),
+            Row("Bonuses", "−500", tone = Tone.WARNING),
             Row("Delivery", "250 ₽", note = "Courier:")
         ),
         total = Row("Paid", "1 250 ₽")
@@ -130,9 +137,9 @@ private val CURRENT_ORDER = PersonalizationOrder(
         title = "5 items",
         rows = listOf(
             Row("Subtotal", "27 350 ₽"),
-            Row("Discount", "−500 ₽"),
-            Row("Bonuses", "−500"),
-            Row("Delivery", "Free", note = "Pickup point:")
+            Row("Discount", "−500 ₽", tone = Tone.SUCCESS),
+            Row("Bonuses", "−500", tone = Tone.WARNING),
+            Row("Delivery", "Free", note = "Pickup point:", tone = Tone.SUCCESS)
         ),
         total = Row("To pay", "25 000 ₽")
     )
