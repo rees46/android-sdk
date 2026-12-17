@@ -3,6 +3,7 @@ package com.personalization.ui.widgets
 import android.app.Activity
 import android.content.Context
 import android.os.Looper
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -229,6 +230,25 @@ class PersonalizationSubscriptionsScreenTest {
         screen.saveButton.performClick()
         assertEquals(2, manages.size)
         assertEquals(SubscriptionsUpdateRequest(mobilePushTransactional = true), manages.last().first)
+    }
+
+    @Test
+    fun `the toasts stand at the top, with the kit's texts by default`() {
+        val screen = loaded(SubscriptionStatus())
+        assertEquals("Saved", screen.savedText)
+        assertEquals("Could not save the changes. Try again.", screen.saveErrorText)
+
+        tap(screen, SubscriptionToggle.SMS)
+        screen.saveButton.performClick()
+        manages.last().second.onComplete(SdkResult.Success(Unit))
+        idle()
+        assertEquals(listOf("Saved" to Gravity.TOP), toastPlaces(screen))
+
+        tap(screen, SubscriptionToggle.SMS)
+        screen.saveButton.performClick()
+        manages.last().second.onComplete(SdkResult.Failure(SdkError.Network))
+        idle()
+        assertEquals(listOf("Could not save the changes. Try again." to Gravity.TOP), toastPlaces(screen))
     }
 
     @Test
@@ -696,6 +716,12 @@ class PersonalizationSubscriptionsScreenTest {
 
     private fun toasts(screen: View): List<String> =
         screen.rootView.descendants<PersonalizationToast>().map { it.text.toString() }
+
+    /** The toasts on screen with their vertical place: [Gravity.TOP] or [Gravity.BOTTOM]. */
+    private fun toastPlaces(screen: View): List<Pair<String, Int>> =
+        screen.rootView.descendants<PersonalizationToast>().map { toast ->
+            toast.text.toString() to ((toast.layoutParams as FrameLayout.LayoutParams).gravity and Gravity.VERTICAL_GRAVITY_MASK)
+        }
 
     private fun names(toggle: SubscriptionToggle) = toggle.flags.map { camel(it.name) }
 

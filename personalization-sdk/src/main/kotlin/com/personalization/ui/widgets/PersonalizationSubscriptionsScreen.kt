@@ -79,7 +79,8 @@ data class PersonalizationSubscriptionRow(
  * Переключатели меняют только экран; [saveText] активна, когда есть отличия от загруженного, и отправляет
  * `manage` только с изменёнными флагами. Пока запрос идёт, кнопка
  * неактивна с загрузчиком, второго запроса нет. Успех — изменения сохранены, тост [savedText]; ошибка —
- * изменения остаются на экране, [onError] и тост [saveErrorText]. Ушёл с экрана — несохранённое теряется.
+ * изменения остаются на экране, [onError] и тост [saveErrorText]. Тосты — сверху, чтобы не закрывать Save и
+ * предупреждение. Ушёл с экрана — несохранённое теряется.
  *
  * Переключатели и флаги API:
  * - Service · Email — `emailTransactional`, SMS — `smsTransactional`, Push — `mobilePushTransactional`;
@@ -652,8 +653,9 @@ class PersonalizationSubscriptionsScreen @JvmOverloads constructor(
         }
     }
 
+    /** Тост кита сверху: снизу он закрыл бы Save и предупреждение. */
     private fun toast(text: CharSequence?) {
-        if (!text.isNullOrEmpty() && isShown) PersonalizationToast.show(this, text)
+        if (!text.isNullOrEmpty() && isShown) PersonalizationToast.show(this, text, PersonalizationToast.Position.TOP)
     }
 
     private fun showAlert() {
