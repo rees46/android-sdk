@@ -150,6 +150,11 @@
         <attr name="shop_id" />
     </declare-styleable>
 
+    <!-- Главная кабинета: shop_id нужен только для кода экрана попапов v3. -->
+    <declare-styleable name="PersonalizationAccountScreen">
+        <attr name="shop_id" />
+    </declare-styleable>
+
     <declare-styleable name="PersonalizationBannerGroupView">
         <attr name="code" />
         <attr name="shop_id" />
