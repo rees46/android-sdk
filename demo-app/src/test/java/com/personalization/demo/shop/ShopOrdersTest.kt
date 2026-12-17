@@ -1,5 +1,7 @@
 package com.personalization.demo.shop
 
+import com.google.gson.Gson
+import com.personalization.api.responses.orders.Order
 import com.personalization.ui.components.PersonalizationOrderCard.Status
 import com.personalization.ui.components.PersonalizationOrderTotals.Row
 import com.personalization.ui.components.PersonalizationOrderTotals.Tone
@@ -39,6 +41,9 @@ class ShopOrdersTest {
             return answer()
         }
     }
+
+    /** An order of `orders/by_user` as the SDK reads it. */
+    private fun apiOrder(json: String): Order = Gson().fromJson(json, Order::class.java)
 
     private val lines = listOf(
         CartLine(product("p1", 1000.0), quantity = 2),
@@ -293,6 +298,52 @@ class ShopOrdersTest {
         orders.load()
         assertEquals("Received on September 30", orders.find("345")?.statusText)
         assertNull(orders.find("nope"))
+    }
+
+    // --- An order of the API as the demo reads it -----------------------------------------------------
+
+    @Test
+    fun `a line's price — its own, else the product's, none when neither is above zero`() {
+        val order = apiOrder(
+            """{"id":"345","order_status":"delivered","value":"2400","items":[
+                {"amount":2,"price":"1500","item":{"id":"a","name":"A","price":900.0,"currency":"₽"}},
+                {"amount":1,"item":{"id":"b","name":"B","price":700.0}},
+                {"amount":1,"price":"0","item":{"id":"c","name":"C","price":300.0}},
+                {"amount":1,"price":"1 500","item":{"id":"d","name":"D"}},
+                {"amount":1,"item":{"id":"e","name":"E"}},
+                {"amount":1,"price":"-5","item":{"id":"f","name":"F","price":0}},
+                {"amount":0,"price":"10","item":{"id":"g"}},
+                {"amount":1,"price":"10","item":{"name":"no id"}}
+            ]}"""
+        ).toServerOrder()!!
+        assertEquals("345", order.id)
+        assertEquals(listOf("a", "b", "c", "d", "e", "f", "g"), order.items.map { it.id })
+        assertEquals(listOf(1500.0, 700.0, 300.0, null, null, null, 10.0), order.items.map { it.price })
+        assertEquals(listOf(2, 1, 1, 1, 1, 1, 1), order.items.map { it.quantity })
+        assertEquals("₽", order.items[0].currency)
+        assertNull(order.items[1].currency)
+        assertEquals("", order.items[6].name)
+        assertEquals("delivered", order.status)
+        assertEquals(2400.0, order.value!!, 0.0)
+        assertNull(apiOrder("""{"items":[]}""").toServerOrder())
+    }
+
+    @Test
+    fun `a server line without a price takes the device's, with neither it has no price and Repeat skips it`() = runBlocking {
+        val api = apiOrder(
+            """{"id":"demo-7","order_status":"new","value":"2000","items":[
+                {"amount":2,"item":{"id":"p1","name":"Product p1"}},
+                {"amount":1,"price":"0","item":{"id":"gift","name":"Gift"}}
+            ]}"""
+        ).toServerOrder()!!
+        val history = history().apply { record(LocalOrder("demo-7", placedAt, lines)) }
+        val orders = orders(FakeOrdersServer { listOf(api) }, history)
+        val order = orders.load().single()
+
+        assertEquals(listOf(formatSum(1000.0, "₽"), ""), order.items.map { it.price.toString() })
+        assertTrue(order.items.none { it.price.toString().startsWith("0") })
+        assertEquals(listOf("p1" to 1000.0), orders.linesOf("demo-7").map { it.id to it.product.price })
+        assertEquals(formatSum(2000.0, "₽"), order.totals!!.rows.first().value)
     }
 
     // --- Repeat ---------------------------------------------------------------------------------------

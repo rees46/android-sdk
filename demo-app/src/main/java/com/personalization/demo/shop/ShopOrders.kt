@@ -117,7 +117,7 @@ internal data class ServerOrder(
     val items: List<ServerOrderItem> = emptyList()
 )
 
-/** A line of a [ServerOrder]: the product as the order has it, its price in the order, how many. */
+/** A line of a [ServerOrder]: the product as the order has it, its price in the order (`null` — none), how many. */
 internal data class ServerOrderItem(
     val id: String,
     val name: String,
@@ -151,7 +151,13 @@ internal class SdkOrdersServer(private val sdk: SDK, private val secret: String)
     }
 }
 
-/** The demo's reading of an API order; `null` without an id. Gson leaves null in fields the answer lacks. */
+/** A price of an order's line: above zero, or none. */
+internal fun priceOrNull(value: Double?): Double? = value?.takeIf { it.isFinite() && it > 0 }
+
+/**
+ * The demo's reading of an API order; `null` without an id. Gson leaves null in fields the answer lacks, and 0 in
+ * the product's price: a line's price is its own, else the product's, and neither above zero is none.
+ */
 internal fun Order.toServerOrder(): ServerOrder? {
     val orderId = id?.takeIf { it.isNotEmpty() } ?: return null
     val lines: List<com.personalization.api.responses.orders.OrderItem>? = items
@@ -170,11 +176,12 @@ internal fun Order.toServerOrder(): ServerOrder? {
             val picture: String? = product?.picture
             val image: String? = product?.imageUrl
             val currency: String? = product?.currency
+            val productPrice: Double? = product?.price
             ServerOrderItem(
                 id = productId?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null,
                 name = name.orEmpty(),
                 imageUrl = picture?.takeIf { it.isNotEmpty() } ?: image?.takeIf { it.isNotEmpty() },
-                price = line.price?.toDoubleOrNull() ?: product?.price,
+                price = priceOrNull(line.price?.toDoubleOrNull()) ?: priceOrNull(productPrice),
                 currency = currency?.takeIf { it.isNotEmpty() },
                 quantity = (line.amount ?: 1).coerceAtLeast(1)
             )
@@ -278,7 +285,8 @@ internal class ShopOrders(
 
     /**
      * The server's order with what it lacks taken from the device's copy of the same order: the date, the delivery
-     * (the courier, free), the sum, the lines, and the name and the picture of a line. What the server has stays.
+     * (the courier, free), the sum, the lines, and the name, the picture and the price of a line. What the server
+     * has stays.
      */
     private fun ServerOrder.filledFrom(local: LocalOrder?): ServerOrder {
         if (local == null) return this
@@ -290,7 +298,7 @@ internal class ShopOrders(
             value = value ?: roundSum(local.lines.sumOf { it.product.price * it.quantity }),
             items = if (items.isEmpty()) {
                 local.lines.map { line ->
-                    ServerOrderItem(line.id, line.product.name, line.product.imageUrl, line.product.price, line.product.currency, line.quantity)
+                    ServerOrderItem(line.id, line.product.name, line.product.imageUrl, priceOrNull(line.product.price), line.product.currency, line.quantity)
                 }
             } else {
                 items.map { item ->
@@ -298,6 +306,7 @@ internal class ShopOrders(
                     item.copy(
                         name = item.name.ifEmpty { line.product.name },
                         imageUrl = item.imageUrl ?: line.product.imageUrl,
+                        price = priceOrNull(item.price) ?: priceOrNull(line.product.price),
                         currency = item.currency ?: line.product.currency
                     )
                 }
@@ -309,7 +318,8 @@ internal class ShopOrders(
         val time = orderTime(date, zone())
         val kind = orderKind(status)
         val currency = items.firstNotNullOfOrNull { it.currency }
-        val priced = items.filter { it.price != null && it.price.isFinite() }
+        // A line without a price shows none and is not repeated.
+        val priced = items.filter { priceOrNull(it.price) != null }
         val subtotal = if (priced.isNotEmpty()) priced.sumOf { (it.price ?: 0.0) * it.quantity } else value
         val deliveryName = deliveryType?.trim()?.takeIf { it.isNotEmpty() }?.let(::capitalized)
         val rows = listOfNotNull(
@@ -339,7 +349,7 @@ internal class ShopOrders(
             items = items.map { item ->
                 PersonalizationOrderItem(
                     id = item.id,
-                    price = item.price?.let { formatSum(it, item.currency) } ?: "",
+                    price = priceOrNull(item.price)?.let { formatSum(it, item.currency) } ?: "",
                     name = item.name,
                     imageUrl = item.imageUrl,
                     quantity = item.quantity
