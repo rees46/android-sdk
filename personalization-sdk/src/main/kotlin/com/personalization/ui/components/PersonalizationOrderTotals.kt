@@ -42,9 +42,11 @@ data class PersonalizationOrderTotals @JvmOverloads constructor(
  * [PersonalizationOrderTotals.rows], снова разделитель и итоговая строка
  * [PersonalizationOrderTotals.total]. Строка — подпись 18/28 Text/Primary на всю оставшуюся ширину, справа через 8
  * пометка 18/28 Text/Hint и через 8 значение 18/28 Emphasized цвета тона строки; у итоговой строки и подпись
- * Emphasized. Подпись блока — 18/28 Emphasized Text/Primary. Чего нет, того не видно: без подписи и строк —
- * разделитель и итог, без итога — без второго разделителя; двух разделителей подряд не бывает. `null` и итоги без
- * подписи, строк и итога — пусто.
+ * Emphasized. Строке тесно (длинное значение, крупный шрифт) — части делят её ширину: короткая остаётся целой,
+ * длинные получают поровну и переносятся, пометка и значение — по правому краю; за край ничего не выходит.
+ * Подпись блока — 18/28 Emphasized Text/Primary. Чего нет, того не видно: без подписи и строк — разделитель и
+ * итог, без итога — без второго разделителя; двух разделителей подряд не бывает. `null` и итоги без подписи,
+ * строк и итога — пусто.
  */
 class PersonalizationOrderTotalsView @JvmOverloads constructor(
     context: Context,
@@ -100,10 +102,16 @@ class PersonalizationOrderTotalsView @JvmOverloads constructor(
         val note = PersonalizationTextView(context)
         val value = PersonalizationTextView(context)
 
+        private val gap = kitDimen(R.dimen.personalization_spacing_md)
+
+        // Ширина пометки и значения, когда строке тесно; NO_LIMIT — по себе.
+        private var noteLimit = NO_LIMIT
+        private var valueLimit = NO_LIMIT
+
         init {
             orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            val gap = kitDimen(R.dimen.personalization_spacing_md)
+            // Перенесённое значение — вниз от первой строки, подпись остаётся вверху.
+            gravity = Gravity.TOP
             label.text = row.label
             label.kitText(TEXT_SP, LINE_SP, emphasized)
             label.kitTextColor(R.color.personalization_text_primary)
@@ -112,18 +120,83 @@ class PersonalizationOrderTotalsView @JvmOverloads constructor(
             note.kitText(TEXT_SP, LINE_SP)
             note.kitTextColor(R.color.personalization_text_hint)
             note.isVisible = !row.note.isNullOrEmpty()
+            note.gravity = Gravity.END
             addView(note, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = gap })
             value.text = row.value
             value.kitText(TEXT_SP, LINE_SP, emphasized = true)
             value.kitTextColor(toneColor(row.tone))
+            value.gravity = Gravity.END
             addView(value, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = gap })
             contentDescription = listOfNotNull(row.label, row.note?.takeIf { it.isNotEmpty() }, row.value).joinToString(" ")
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
             listOf(label, note, value).forEach { it.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
         }
+
+        // Подпись забирает остаток, а пометка и значение меряются первыми и забрали бы всё: в тесной строке им
+        // заранее даны доли ширины.
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            noteLimit = NO_LIMIT
+            valueLimit = NO_LIMIT
+            if (MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
+                val parts = listOf(label, note, value).filter { it.visibility != GONE }
+                val free = MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight - gap * (parts.size - 1)
+                val unspecified = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+                val natural = parts.map { part -> part.measure(unspecified, unspecified); part.measuredWidth }
+                if (natural.sum() > free) {
+                    val shares = shares(natural, free.coerceAtLeast(0))
+                    parts.forEachIndexed { index, part ->
+                        if (part === note) noteLimit = shares[index]
+                        if (part === value) valueLimit = shares[index]
+                    }
+                }
+            }
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        }
+
+        override fun measureChildWithMargins(
+            child: View,
+            parentWidthMeasureSpec: Int,
+            widthUsed: Int,
+            parentHeightMeasureSpec: Int,
+            heightUsed: Int
+        ) {
+            val limit = when {
+                child === note -> noteLimit
+                child === value -> valueLimit
+                else -> NO_LIMIT
+            }
+            if (limit == NO_LIMIT) {
+                super.measureChildWithMargins(child, parentWidthMeasureSpec, widthUsed, parentHeightMeasureSpec, heightUsed)
+                return
+            }
+            val params = child.layoutParams as MarginLayoutParams
+            child.measure(
+                MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST),
+                getChildMeasureSpec(
+                    parentHeightMeasureSpec,
+                    paddingTop + paddingBottom + params.topMargin + params.bottomMargin + heightUsed,
+                    params.height
+                )
+            )
+        }
     }
 
     private companion object {
+        const val NO_LIMIT = -1
+
+        /** Доли [free] для частей шириной [widths]: те, что уже доли, — целиком, остальные делят остаток поровну. */
+        fun shares(widths: List<Int>, free: Int): List<Int> {
+            val shares = IntArray(widths.size)
+            var left = free
+            var count = widths.size
+            widths.indices.sortedBy { widths[it] }.forEach { index ->
+                shares[index] = minOf(widths[index], left / count)
+                left -= shares[index]
+                count--
+            }
+            return shares.toList()
+        }
+
         /** Цвет значения по тону строки. */
         fun toneColor(tone: PersonalizationOrderTotals.Tone): Int = when (tone) {
             PersonalizationOrderTotals.Tone.NEUTRAL -> R.color.personalization_text_primary

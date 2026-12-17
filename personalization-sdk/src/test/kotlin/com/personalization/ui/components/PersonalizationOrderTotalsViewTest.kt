@@ -158,6 +158,42 @@ class PersonalizationOrderTotalsViewTest {
     }
 
     @Test
+    fun `a long value at a large font wraps at the end of the row, the label keeps its share, nothing goes past the edge`() {
+        val large = context.createConfigurationContext(
+            android.content.res.Configuration(context.resources.configuration).apply { fontScale = 1.3f }
+        )
+        listOf(
+            Row("Delivery", "Free of charge, same day", note = "Courier:", tone = PersonalizationOrderTotals.Tone.SUCCESS),
+            Row("Delivery", "Free of charge, same day")
+        ).forEach { row ->
+            val view = PersonalizationOrderTotalsView(large).apply { totals = PersonalizationOrderTotals(rows = listOf(row)) }
+                .measured(widthDp = 328)
+            val shown = rows(view).single()
+            val parts = listOf(shown.label, shown.note, shown.value).filter { it.visibility == View.VISIBLE }
+            parts.forEach { part ->
+                assertTrue("${part.text} starts inside", part.left >= 0)
+                assertTrue("${part.text} ends inside", part.right <= shown.width)
+                assertEquals("${part.text} is whole", 0, (0 until part.lineCount).sumOf { part.layout.getEllipsisCount(it) })
+            }
+            parts.zipWithNext().forEach { (one, next) -> assertEquals(one.right + context.px(8), next.left) }
+            assertTrue("the label keeps its word", shown.label.width >= shown.label.paint.measureText("Delivery").toInt())
+            assertEquals(1, shown.label.lineCount)
+            assertTrue("the value wraps", shown.value.lineCount > 1)
+            assertEquals(android.view.Gravity.END, shown.value.gravity and android.view.Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK)
+            assertEquals(shown.width, shown.value.right)
+            if (row.note != null) assertEquals(1, shown.note.lineCount)
+        }
+
+        // At the usual size the row is the mock-up's: one line each, the label taking what is left.
+        val usual = view(mockUp).measured(widthDp = 328)
+        rows(usual).forEach { row ->
+            assertEquals(1, row.value.lineCount)
+            assertEquals(row.width, row.value.right)
+            assertEquals(0, row.label.left)
+        }
+    }
+
+    @Test
     fun `no totals — nothing, and new totals replace the old ones`() {
         val view = view(null)
         assertEquals(0, view.childCount)
