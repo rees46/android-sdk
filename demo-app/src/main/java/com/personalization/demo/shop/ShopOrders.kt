@@ -7,6 +7,7 @@ import com.personalization.SDK
 import com.personalization.api.responses.orders.Order
 import com.personalization.ui.components.PersonalizationOrderCard
 import com.personalization.ui.components.PersonalizationOrderTotals
+import com.personalization.ui.components.PersonalizationOrderTotals.Tone
 import com.personalization.ui.widgets.PersonalizationOrder
 import com.personalization.ui.widgets.PersonalizationOrderItem
 import com.personalization.ui.widgets.PersonalizationOrderScreen
@@ -24,6 +25,12 @@ import kotlin.coroutines.resumeWithException
 
 /** The delivery of every order placed in the demo's cart: the simplified purchase has no choice of it. */
 internal const val DEMO_DELIVERY = "Courier"
+
+/** How many last characters of an order's id are its number on the screens: "demo-1797520541858" → "541858". */
+internal const val ORDER_NUMBER_LENGTH = 6
+
+/** The number of an order on the demo's screens: the last [ORDER_NUMBER_LENGTH] characters of its id. */
+internal fun orderNumber(id: String): String = id.takeLast(ORDER_NUMBER_LENGTH)
 
 /** The `shop.secret` of local.properties when none is set (demo-app/build.gradle): no secret. */
 internal const val SHOP_SECRET_PLACEHOLDER = "demo-shop-secret"
@@ -178,10 +185,12 @@ internal fun Order.toServerOrder(): ServerOrder? {
 /**
  * The shop's "backend" of orders for the kit's orders screens — what a real app would ask its own backend for:
  * 1. the orders placed in the demo's cart ([OrderHistory]): "Placed on <date>", current, by courier, to pay;
- * 2. with the shop's secret ([server]), the customer's orders of `orders/by_user`, merged with them by id (the
- *    server's wins). A failure of the server with orders on the device shows those and logs the error; with none
- *    it is the screen's load error.
- * Newest first. It keeps the lines of the orders it gave last, for "Repeat".
+ * 2. with the shop's secret ([server]), the customer's orders of `orders/by_user`, merged with them by id: the
+ *    server's fields win where it has them, the device's fill those it lacks (the demo's purchase sends no
+ *    delivery, so the courier and the Delivery row come from the device). A failure of the server with orders on
+ *    the device shows those and logs the error; with none it is the screen's load error.
+ * Newest first. The number of an order is the last [ORDER_NUMBER_LENGTH] characters of its id. It keeps the lines
+ * of the orders it gave last, for "Repeat".
  */
 internal class ShopOrders(
     private val history: OrderHistory,
@@ -201,10 +210,12 @@ internal class ShopOrders(
     }
 
     suspend fun load(): List<PersonalizationOrder> {
-        val local = history.orders.map { order -> Entry(order.toOrder(), order.lines, order.placedAt) }
+        val placed = history.orders
+        val local = placed.map { order -> Entry(order.toOrder(), order.lines, order.placedAt) }
+        val byId = placed.associateBy { it.id }
         val remote = server?.let { server ->
             try {
-                server.orders().map { it.toEntry() }
+                server.orders().map { order -> order.filledFrom(byId[order.id]).toEntry() }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -240,6 +251,7 @@ internal class ShopOrders(
         val sum = formatSum(roundSum(lines.sumOf { it.product.price * it.quantity }), currency)
         return PersonalizationOrder(
             id = id,
+            number = orderNumber(id),
             statusText = "Placed on ${dayOf(placedAt, zone())}",
             delivery = DEMO_DELIVERY,
             status = PersonalizationOrderCard.Status.INFO,
@@ -257,10 +269,39 @@ internal class ShopOrders(
                 title = itemsText(units),
                 rows = listOf(
                     PersonalizationOrderTotals.Row("Subtotal", sum),
-                    PersonalizationOrderTotals.Row("Delivery", FREE_TEXT, note = "$DEMO_DELIVERY:")
+                    PersonalizationOrderTotals.Row("Delivery", FREE_TEXT, note = "$DEMO_DELIVERY:", tone = Tone.SUCCESS)
                 ),
                 total = PersonalizationOrderTotals.Row(TO_PAY_TEXT, sum)
             )
+        )
+    }
+
+    /**
+     * The server's order with what it lacks taken from the device's copy of the same order: the date, the delivery
+     * (the courier, free), the sum, the lines, and the name and the picture of a line. What the server has stays.
+     */
+    private fun ServerOrder.filledFrom(local: LocalOrder?): ServerOrder {
+        if (local == null) return this
+        val lines = local.lines.associateBy { it.id }
+        return copy(
+            date = date?.takeIf { orderTime(it, zone()) != null } ?: local.placedAt.toString(),
+            deliveryType = deliveryType?.takeIf { it.isNotBlank() } ?: DEMO_DELIVERY,
+            delivery = delivery ?: 0.0,
+            value = value ?: roundSum(local.lines.sumOf { it.product.price * it.quantity }),
+            items = if (items.isEmpty()) {
+                local.lines.map { line ->
+                    ServerOrderItem(line.id, line.product.name, line.product.imageUrl, line.product.price, line.product.currency, line.quantity)
+                }
+            } else {
+                items.map { item ->
+                    val line = lines[item.id] ?: return@map item
+                    item.copy(
+                        name = item.name.ifEmpty { line.product.name },
+                        imageUrl = item.imageUrl ?: line.product.imageUrl,
+                        currency = item.currency ?: line.product.currency
+                    )
+                }
+            }
         )
     }
 
@@ -273,12 +314,16 @@ internal class ShopOrders(
         val deliveryName = deliveryType?.trim()?.takeIf { it.isNotEmpty() }?.let(::capitalized)
         val rows = listOfNotNull(
             subtotal?.let { PersonalizationOrderTotals.Row("Subtotal", formatSum(roundSum(it), currency)) },
-            bonuses?.takeIf { it > 0 }?.let { PersonalizationOrderTotals.Row("Bonuses", "−" + formatSum(roundSum(it), null)) },
+            bonuses?.takeIf { it > 0 }?.let {
+                PersonalizationOrderTotals.Row("Bonuses", "−" + formatSum(roundSum(it), null), tone = Tone.WARNING)
+            },
             if (delivery != null || deliveryName != null) {
+                val paid = delivery?.takeIf { it > 0 }?.let { formatSum(roundSum(it), currency) }
                 PersonalizationOrderTotals.Row(
                     "Delivery",
-                    delivery?.takeIf { it > 0 }?.let { formatSum(roundSum(it), currency) } ?: FREE_TEXT,
-                    note = deliveryName?.let { "$it:" }
+                    paid ?: FREE_TEXT,
+                    note = deliveryName?.let { "$it:" },
+                    tone = if (paid == null) Tone.SUCCESS else Tone.NEUTRAL
                 )
             } else {
                 null
@@ -286,6 +331,7 @@ internal class ShopOrders(
         )
         val order = PersonalizationOrder(
             id = id,
+            number = orderNumber(id),
             statusText = if (time != null) "${kind.word} on ${time.day}" else kind.word,
             delivery = deliveryName,
             status = kind.status,
@@ -335,16 +381,17 @@ internal class ShopOrders(
 internal data class OrderKind(val finished: Boolean, val status: PersonalizationOrderCard.Status, val word: String)
 
 /**
- * delivered / completed / received — a finished order, green, "Received"; cancel… — finished, red, "Cancelled";
- * any other — current, blue, the status itself ("Shipped"), "Placed" without one.
+ * delivered / completed / received — a finished order, green, "Received"; cancel… — finished, orange (warning, as
+ * in the mock-up), "Cancelled"; new / created or none — current, blue, "Placed"; any other — current, blue, the
+ * status itself ("Shipped").
  */
 internal fun orderKind(status: String?): OrderKind {
     val value = status?.trim().orEmpty()
     val key = value.lowercase(Locale.ROOT)
     return when {
         key in setOf("delivered", "completed", "received") -> OrderKind(true, PersonalizationOrderCard.Status.SUCCESS, "Received")
-        key.startsWith("cancel") -> OrderKind(true, PersonalizationOrderCard.Status.DANGER, "Cancelled")
-        value.isEmpty() -> OrderKind(false, PersonalizationOrderCard.Status.INFO, "Placed")
+        key.startsWith("cancel") -> OrderKind(true, PersonalizationOrderCard.Status.WARNING, "Cancelled")
+        value.isEmpty() || key in setOf("new", "created") -> OrderKind(false, PersonalizationOrderCard.Status.INFO, "Placed")
         else -> OrderKind(false, PersonalizationOrderCard.Status.INFO, capitalized(value.replace('_', ' ')))
     }
 }

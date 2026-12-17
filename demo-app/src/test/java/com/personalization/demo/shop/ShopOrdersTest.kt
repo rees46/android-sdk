@@ -2,6 +2,7 @@ package com.personalization.demo.shop
 
 import com.personalization.ui.components.PersonalizationOrderCard.Status
 import com.personalization.ui.components.PersonalizationOrderTotals.Row
+import com.personalization.ui.components.PersonalizationOrderTotals.Tone
 import com.personalization.ui.widgets.PersonalizationOrderItem
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -14,7 +15,8 @@ import java.util.TimeZone
 
 /**
  * The shop's orders on fakes: the device's history (record, read back, forget), the server's orders mapped for the
- * kit's screens, the two merged by id, the failures of the server, and "Repeat" putting the lines into the cart.
+ * kit's screens, the two merged by id (the device's copy filling what the server lacks), the short numbers, the
+ * tones of the totals, the failures of the server, and "Repeat" putting the lines into the cart.
  */
 class ShopOrdersTest {
 
@@ -109,6 +111,7 @@ class ShopOrdersTest {
         val order = orders(history = history).load().single()
 
         assertEquals("demo-1", order.id)
+        assertEquals("demo-1", order.number)
         assertEquals("Placed on December 17", order.statusText)
         assertEquals("Courier", order.delivery)
         assertEquals(Status.INFO, order.status)
@@ -123,7 +126,7 @@ class ShopOrdersTest {
         val totals = order.totals!!
         assertEquals("3 items", totals.title)
         assertEquals(
-            listOf(Row("Subtotal", formatSum(2250.5, "₽")), Row("Delivery", "Free", note = "Courier:")),
+            listOf(Row("Subtotal", formatSum(2250.5, "₽")), Row("Delivery", "Free", note = "Courier:", tone = Tone.SUCCESS)),
             totals.rows
         )
         assertEquals(Row("To pay", formatSum(2250.5, "₽")), totals.total)
@@ -136,6 +139,7 @@ class ShopOrdersTest {
         val order = orders(FakeOrdersServer { listOf(received) }).load().single()
 
         assertEquals("Received on September 30", order.statusText)
+        assertEquals("345", order.number)
         assertEquals("Courier", order.delivery)
         assertEquals(Status.SUCCESS, order.status)
         assertTrue(order.finished)
@@ -148,14 +152,18 @@ class ShopOrdersTest {
             totals.rows.map { it.label to it.value.toString().replace(NBSP, ' ') }
         )
         assertEquals("Courier:", totals.rows[2].note)
+        assertEquals(listOf(Tone.NEUTRAL, Tone.WARNING, Tone.NEUTRAL), totals.rows.map { it.tone })
         assertEquals("Paid" to "1 250 ₽", totals.total!!.let { it.label to it.value.toString().replace(NBSP, ' ') })
     }
 
     @Test
-    fun `the statuses of the server — cancelled, others current with the status, Placed without one`() {
+    fun `the statuses of the server — received, cancelled as a warning, new and created Placed, others with the status`() {
         assertEquals(OrderKind(true, Status.SUCCESS, "Received"), orderKind("Completed"))
         assertEquals(OrderKind(true, Status.SUCCESS, "Received"), orderKind("received"))
-        assertEquals(OrderKind(true, Status.DANGER, "Cancelled"), orderKind("cancelled_by_shop"))
+        assertEquals(OrderKind(true, Status.SUCCESS, "Received"), orderKind("delivered"))
+        assertEquals(OrderKind(true, Status.WARNING, "Cancelled"), orderKind("cancelled_by_shop"))
+        assertEquals(OrderKind(false, Status.INFO, "Placed"), orderKind("new"))
+        assertEquals(OrderKind(false, Status.INFO, "Placed"), orderKind("Created"))
         assertEquals(OrderKind(false, Status.INFO, "Ready for pickup"), orderKind("ready_for_pickup"))
         assertEquals(OrderKind(false, Status.INFO, "Placed"), orderKind(" "))
         assertEquals(OrderKind(false, Status.INFO, "Placed"), orderKind(null))
@@ -166,10 +174,10 @@ class ShopOrdersTest {
         val order = orders(FakeOrdersServer {
             listOf(ServerOrder(id = "9", status = "created", value = 99.0, delivery = 0.0, items = listOf(ServerOrderItem("x", "X", null, 99.0, null, 1))))
         }).load().single()
-        assertEquals("Created", order.statusText)
+        assertEquals("Placed", order.statusText)
         assertFalse(order.finished)
         assertNull(order.delivery)
-        assertEquals(Row("Delivery", "Free"), order.totals!!.rows.last())
+        assertEquals(Row("Delivery", "Free", tone = Tone.SUCCESS), order.totals!!.rows.last())
         assertEquals("To pay", order.totals!!.total!!.label)
         assertEquals("1 item", order.totals!!.title)
     }
@@ -198,6 +206,55 @@ class ShopOrdersTest {
         val result = orders(FakeOrdersServer { listOf(received) }, history).load()
         assertEquals(listOf("demo-new", "345", "demo-old"), result.map { it.id })
         assertEquals("Received on September 30", result[1].statusText)
+    }
+
+    @Test
+    fun `what the server lacks comes from the device's copy — the courier, the Delivery row, the date, the pictures`() = runBlocking {
+        val id = "demo-1797520541858"
+        val history = history().apply { record(LocalOrder(id, placedAt, lines)) }
+        val bare = ServerOrder(
+            id = id,
+            status = "new",
+            value = 2250.5,
+            items = listOf(ServerOrderItem("p1", "", null, 1000.0, null, 2), ServerOrderItem("p2", "Server name", null, 250.5, "₽", 1))
+        )
+        val order = orders(FakeOrdersServer { listOf(bare) }, history).load().single()
+
+        assertEquals("541858", order.number)
+        assertEquals("Placed on December 17", order.statusText)
+        assertEquals(Status.INFO, order.status)
+        assertEquals("Courier", order.delivery)
+        assertEquals(Row("Delivery", "Free", note = "Courier:", tone = Tone.SUCCESS), order.totals!!.rows.last())
+        assertEquals(listOf("Product p1", "Server name"), order.items.map { it.name.toString() })
+        assertEquals(listOf("https://example.test/p1.jpg", "https://example.test/p2.jpg"), order.items.map { it.imageUrl })
+        assertEquals("To pay", order.totals!!.total!!.label)
+
+        // What the server has stays its own: a paid delivery of another kind, its date.
+        val own = orders(
+            FakeOrdersServer { listOf(bare.copy(date = "2026-12-20", deliveryType = "pickup", delivery = 150.0)) },
+            history
+        ).load().single()
+        assertEquals("Placed on December 20", own.statusText)
+        assertEquals("Pickup", own.delivery)
+        assertEquals(Tone.NEUTRAL, own.totals!!.rows.last().tone)
+        assertEquals("Pickup:", own.totals!!.rows.last().note)
+    }
+
+    @Test
+    fun `a server order without lines takes the device's lines, their sum and the date`() = runBlocking {
+        val history = history().apply { record(LocalOrder("demo-2", placedAt, lines)) }
+        val orders = orders(FakeOrdersServer { listOf(ServerOrder(id = "demo-2", status = "created")) }, history)
+        val order = orders.load().single()
+        assertEquals(listOf("p1" to 2, "p2" to 1), order.items.map { it.id to it.quantity })
+        assertEquals("Placed on December 17", order.statusText)
+        assertEquals(formatSum(2250.5, "₽"), order.totals!!.total!!.value)
+        assertEquals(listOf("p1" to 2, "p2" to 1), orders.linesOf("demo-2").map { it.id to it.quantity })
+    }
+
+    @Test
+    fun `the number of an order is the last six characters of its id`() {
+        assertEquals("541858", orderNumber("demo-1797520541858"))
+        assertEquals("345", orderNumber("345"))
     }
 
     @Test
