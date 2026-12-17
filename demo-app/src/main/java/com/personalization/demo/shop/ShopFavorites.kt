@@ -16,7 +16,7 @@ internal const val FAVORITES_BLOCK_CODE = ""
 
 /**
  * Favorites (Figma, page PersonalAccount: Favorites and No favorites): the kit's favorites screen as it is,
- * opened by the Header's account button. The screen draws the kit's store, reports its own code `favorites`
+ * opened from Account. The screen draws the kit's store, reports its own code `favorites`
  * to popups v3 and, with [FAVORITES_BLOCK_CODE], merges the favorites block into the store. A tap opens the
  * product page, "Add to cart" puts the product into the cart (the product info first, for the numbers),
  * a heart removes the product, and "Continue shopping" of the empty favorites goes back to Home.

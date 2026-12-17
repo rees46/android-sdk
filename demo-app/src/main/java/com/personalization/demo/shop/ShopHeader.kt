@@ -10,20 +10,20 @@ import com.personalization.ui.components.PersonalizationHeader
  * The kit's Header of the shop screens: the shop's title, the cart with the number of units in it (no
  * badge for an empty cart) and the account, no menu. The cart opens the cart screen (the screen under it
  * leaves a passing mode first — Home its search, see [ShopScreen.onCovered]); on the cart screen itself
- * ([onCartScreen]) it does nothing. The account opens the favorites — the one screen of the account so
- * far; on the favorites screen itself ([onFavoritesScreen]) it does nothing. The number follows the cart
+ * ([onCartScreen]) it does nothing. The account opens Account, the demo's list of the account screens; on
+ * Account itself ([onAccountScreen]) it does nothing. The number follows the cart
  * while the Header is on screen. It takes the status bar's height above itself, so its surface runs under
  * the bar.
  */
 internal fun DemoShop.header(
     onCartScreen: Boolean = false,
-    onFavoritesScreen: Boolean = false
+    onAccountScreen: Boolean = false
 ): PersonalizationHeader = PersonalizationHeader(context).apply {
     text = SHOP_TITLE_TEXT
     showMenu = false
     showAccount = true
     onCart = { if (!onCartScreen) open(ShopRoute.Cart) }
-    onAccount = { if (!onFavoritesScreen) open(ShopRoute.Favorites) }
+    onAccount = { if (!onAccountScreen) open(ShopRoute.Account) }
     val update = { cartCount = cart.units }
     update()
     addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
@@ -49,7 +49,7 @@ internal class HeaderedScreen(
     shop: DemoShop,
     private val screen: ShopScreen,
     onCartScreen: Boolean = false,
-    onFavoritesScreen: Boolean = false
+    onAccountScreen: Boolean = false
 ) : ShopScreen {
 
     override val topSurface: Int get() = screen.topSurface
@@ -58,7 +58,7 @@ internal class HeaderedScreen(
         orientation = LinearLayout.VERTICAL
         setBackgroundColor(context.pageBackground())
         addView(
-            shop.header(onCartScreen, onFavoritesScreen).apply { setBackgroundColor(PersonalizationTheme.color(context, screen.topSurface)) },
+            shop.header(onCartScreen, onAccountScreen).apply { setBackgroundColor(PersonalizationTheme.color(context, screen.topSurface)) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         )
         addView(screen.view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))

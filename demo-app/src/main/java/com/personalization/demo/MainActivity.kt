@@ -1174,7 +1174,7 @@ class MainActivity : AppCompatActivity() {
         // popup's recommendations opens in the shop tab. The status bar follows the shop's screen.
         shop.onScreen = { screen ->
             if (selectedTabId == R.id.tabShop) {
-                // A screen without a code reports its own (the kit's favorites screen).
+                // A screen without a code reports its own (the kit's favorites and subscriptions screens).
                 screen?.let(sdk.popups::screenOpened)
                 applyShopChrome()
             }
@@ -1231,7 +1231,8 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * Code of a tab for popups v3; the shop tab reports the shop screen on top — `null` when that screen
-     * reports its own code (the kit's favorites screen, which sees the tab come back by itself).
+     * reports its own code (the kit's favorites and subscriptions screens, which see the tab come back by
+     * themselves).
      */
     private fun screenOf(tabId: Int): String? = when (tabId) {
         R.id.tabUiKit -> DemoScreens.UI_KIT

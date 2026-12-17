@@ -16,10 +16,13 @@ internal sealed class ShopRoute {
     object Cart : ShopRoute()
     object OrderPlaced : ShopRoute()
     object Favorites : ShopRoute()
+    object Account : ShopRoute()
+    object Subscriptions : ShopRoute()
 
     /**
      * Code of the screen for popups v3 (`sdk.popups.screenOpened`). `null` — the screen reports its own:
-     * the kit's favorites screen sends `favorites` itself on every showing.
+     * the kit's favorites and subscriptions screens send `favorites` and `subscriptions` themselves on every
+     * showing.
      */
     val screen: String?
         get() = when (this) {
@@ -30,6 +33,8 @@ internal sealed class ShopRoute {
             Cart -> DemoScreens.CART
             OrderPlaced -> DemoScreens.ORDER_PLACED
             Favorites -> null
+            Account -> DemoScreens.ACCOUNT
+            Subscriptions -> null
         }
 
     /** Three strings per route, so the stack fits a plain string list in the saved state. */
@@ -41,6 +46,8 @@ internal sealed class ShopRoute {
         Cart -> listOf(CART, "", "")
         OrderPlaced -> listOf(ORDER_PLACED, "", "")
         Favorites -> listOf(FAVORITES, "", "")
+        Account -> listOf(ACCOUNT, "", "")
+        Subscriptions -> listOf(SUBSCRIPTIONS, "", "")
     }
 
     companion object {
@@ -51,6 +58,8 @@ internal sealed class ShopRoute {
         private const val CART = "cart"
         private const val ORDER_PLACED = "order_placed"
         private const val FAVORITES = "favorites"
+        private const val ACCOUNT = "account"
+        private const val SUBSCRIPTIONS = "subscriptions"
 
         fun of(fields: List<String>): ShopRoute? = when (fields.getOrNull(0)) {
             HOME -> Home
@@ -60,6 +69,8 @@ internal sealed class ShopRoute {
             CART -> Cart
             ORDER_PLACED -> OrderPlaced
             FAVORITES -> Favorites
+            ACCOUNT -> Account
+            SUBSCRIPTIONS -> Subscriptions
             else -> null
         }
     }

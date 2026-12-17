@@ -26,10 +26,13 @@ import com.personalization.ui.widgets.PersonalizationSearchResultsScreen
  * - Search ([ShopSearch]) — the kit's search results screen;
  * - Cart ([ShopCart]) — the lines of [cart] with "Select all", the cart bar and the simplified purchase;
  * - Order placed ([ShopOrderPlaced]) — "Thank you for your order" after it;
- * - Favorites ([ShopFavorites]) — the kit's favorites screen, from the Header's account button.
+ * - Account ([ShopAccount]) — the demo's list of the account screens, from the Header's account button,
+ *   until the kit has the account's main screen;
+ * - Favorites ([ShopFavorites]) — the kit's favorites screen, from Account;
+ * - Subscriptions ([ShopSubscriptions]) — the kit's subscriptions screen, from Account.
  *
  * Every screen has the kit's Header on top ([header]): the shop's title, the cart with the number of
- * units in it and the account button, which opens the favorites. Home has the instant search field under
+ * units in it and the account button, which opens Account. Home has the instant search field under
  * it ([ShopSearchBar]); Search and Category sort with the shop's sheet ([pickSort]). There is no app bar
  * over the shop.
  *
@@ -66,7 +69,7 @@ internal class DemoShop(
 
     /**
      * Code of the shop screen on top, for popups v3; `null` — the screen reports its own code (the kit's
-     * favorites screen does).
+     * favorites and subscriptions screens do).
      */
     val currentScreen: String? get() = navigator.top.screen
 
@@ -149,7 +152,9 @@ internal class DemoShop(
         is ShopRoute.Search -> HeaderedScreen(this, ShopSearch(this, route))
         ShopRoute.Cart -> HeaderedScreen(this, ShopCart(this), onCartScreen = true)
         ShopRoute.OrderPlaced -> HeaderedScreen(this, ShopOrderPlaced(this))
-        ShopRoute.Favorites -> HeaderedScreen(this, ShopFavorites(this), onFavoritesScreen = true)
+        ShopRoute.Favorites -> HeaderedScreen(this, ShopFavorites(this))
+        ShopRoute.Account -> HeaderedScreen(this, ShopAccount(this), onAccountScreen = true)
+        ShopRoute.Subscriptions -> HeaderedScreen(this, ShopSubscriptions(this))
     }
 
     private companion object {
