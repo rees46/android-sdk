@@ -1,0 +1,117 @@
+package com.personalization.ui.components
+
+import android.content.Context
+import android.util.AttributeSet
+import android.view.Gravity
+import android.view.View
+import android.widget.LinearLayout
+import androidx.core.view.isVisible
+import com.personalization.R
+
+/**
+ * Итоги заказа: подпись блока ([title], например «2 items»), строки ([rows]: «Subtotal — 2 000 ₽», «Delivery —
+ * Courier: 250 ₽») и итоговая строка ([total]: «Paid — 1 250 ₽»). Все строки — готовые тексты хоста: кит
+ * ничего не считает и не локализует. Показывает их [PersonalizationOrderTotalsView].
+ */
+data class PersonalizationOrderTotals @JvmOverloads constructor(
+    val title: CharSequence? = null,
+    val rows: List<Row> = emptyList(),
+    val total: Row? = null
+) {
+    /** Строка итогов: [label] слева, [value] справа, перед ним необязательная пометка [note] («Courier:»). */
+    data class Row @JvmOverloads constructor(
+        val label: CharSequence,
+        val value: CharSequence,
+        val note: CharSequence? = null
+    )
+}
+
+/**
+ * Блок итогов заказа ([PersonalizationOrderTotals]).
+ *
+ * Источник: Figma, страница PersonalAccount — «Orders / Order details» (686:7267, 686:7568), блок под лентой
+ * товаров. Колонка с зазором 8: разделитель 1 Line/Generic, подпись [PersonalizationOrderTotals.title], строки
+ * [PersonalizationOrderTotals.rows], снова разделитель и итоговая строка
+ * [PersonalizationOrderTotals.total]. Строка — подпись 18/28 на всю оставшуюся ширину, справа через 8 пометка
+ * 18/28 Text/Secondary и через 8 значение 18/28 Emphasized; у итоговой строки и подпись Emphasized. Подпись
+ * блока — 18/28. Чего нет, того не видно: без подписи и строк — только итог, без итога — без второго
+ * разделителя. `null` — пусто.
+ */
+class PersonalizationOrderTotalsView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0
+) : LinearLayout(context, attrs, defStyleAttr) {
+
+    var totals: PersonalizationOrderTotals? = null
+        set(value) {
+            field = value
+            render()
+        }
+
+    init {
+        orientation = VERTICAL
+    }
+
+    private fun render() {
+        removeAllViews()
+        val totals = totals ?: return
+        addView(divider())
+        totals.title?.takeIf { it.isNotEmpty() }?.let { title ->
+            addView(PersonalizationTextView(context).apply {
+                text = title
+                kitText(TEXT_SP, LINE_SP)
+                kitTextColor(R.color.personalization_text_primary)
+            }, matchWrap())
+        }
+        totals.rows.forEach { addView(RowView(context, it, emphasized = false), matchWrap()) }
+        totals.total?.let { total ->
+            addView(divider())
+            addView(RowView(context, total, emphasized = true), matchWrap())
+        }
+        kitGaps(kitDimen(R.dimen.personalization_spacing_md))
+    }
+
+    private fun divider(): View = View(context).apply {
+        setBackgroundColor(kitColor(R.color.personalization_line_generic))
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, kitDp(DIVIDER_DP))
+    }
+
+    private fun matchWrap() = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+
+    /** Строка: подпись, пометка и значение; для чтеца — одна фраза. */
+    internal class RowView(context: Context, row: PersonalizationOrderTotals.Row, emphasized: Boolean) : LinearLayout(context) {
+        val label = PersonalizationTextView(context)
+        val note = PersonalizationTextView(context)
+        val value = PersonalizationTextView(context)
+
+        init {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            val gap = kitDimen(R.dimen.personalization_spacing_md)
+            label.text = row.label
+            label.kitText(TEXT_SP, LINE_SP, emphasized)
+            label.kitTextColor(R.color.personalization_text_primary)
+            addView(label, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            note.text = row.note
+            note.kitText(TEXT_SP, LINE_SP)
+            note.kitTextColor(R.color.personalization_text_secondary)
+            note.isVisible = !row.note.isNullOrEmpty()
+            addView(note, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = gap })
+            value.text = row.value
+            value.kitText(TEXT_SP, LINE_SP, emphasized = true)
+            value.kitTextColor(R.color.personalization_text_primary)
+            addView(value, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = gap })
+            contentDescription = listOfNotNull(row.label, row.note?.takeIf { it.isNotEmpty() }, row.value).joinToString(" ")
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+            listOf(label, note, value).forEach { it.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+        }
+    }
+
+    private companion object {
+        const val TEXT_SP = 18
+        const val LINE_SP = 28
+        const val DIVIDER_DP = 1
+    }
+}

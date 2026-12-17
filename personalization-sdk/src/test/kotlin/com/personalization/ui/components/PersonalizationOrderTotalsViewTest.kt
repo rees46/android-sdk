@@ -1,0 +1,135 @@
+package com.personalization.ui.components
+
+import android.content.Context
+import android.graphics.drawable.ColorDrawable
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.test.core.app.ApplicationProvider
+import com.personalization.R
+import com.personalization.ui.PersonalizationTheme
+import com.personalization.ui.components.PersonalizationOrderTotals.Row
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** The order totals: the title, the rows with and without a note, the total, the dividers and the gaps. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class PersonalizationOrderTotalsViewTest {
+
+    private val context: Context = ApplicationProvider.getApplicationContext()
+
+    private val mockUp = PersonalizationOrderTotals(
+        title = "2 items",
+        rows = listOf(
+            Row("Subtotal", "2 000 ₽"),
+            Row("Discount", "−500 ₽"),
+            Row("Bonuses", "−500"),
+            Row("Delivery", "250 ₽", note = "Courier:")
+        ),
+        total = Row("Paid", "1 250 ₽")
+    )
+
+    private fun view(totals: PersonalizationOrderTotals?) = PersonalizationOrderTotalsView(context).apply { this.totals = totals }
+
+    private fun children(view: LinearLayout): List<View> = (0 until view.childCount).map(view::getChildAt)
+
+    private fun rows(view: View) = view.descendants<PersonalizationOrderTotalsView.RowView>()
+
+    private fun isDivider(view: View) = view !is TextView && view !is LinearLayout
+
+    @Test
+    fun `the mock-up order — divider, title, rows, divider, total`() {
+        val view = view(mockUp)
+        val children = children(view)
+        assertEquals(8, children.size)
+        assertTrue(isDivider(children[0]))
+        assertEquals("2 items", (children[1] as TextView).text.toString())
+        assertTrue(isDivider(children[6]))
+        assertEquals(
+            listOf("Subtotal", "Discount", "Bonuses", "Delivery", "Paid"),
+            rows(view).map { it.label.text.toString() }
+        )
+        assertEquals(listOf("2 000 ₽", "−500 ₽", "−500", "250 ₽", "1 250 ₽"), rows(view).map { it.value.text.toString() })
+    }
+
+    @Test
+    fun `a note stands before the value only where there is one`() {
+        val delivery = rows(view(mockUp))[3]
+        assertEquals(View.VISIBLE, delivery.note.visibility)
+        assertEquals("Courier:", delivery.note.text.toString())
+        assertEquals(listOf(delivery.label, delivery.note, delivery.value), (0 until delivery.childCount).map(delivery::getChildAt))
+        assertEquals(context.px(8), (delivery.note.layoutParams as LinearLayout.LayoutParams).marginStart)
+        assertEquals(context.px(8), (delivery.value.layoutParams as LinearLayout.LayoutParams).marginStart)
+        assertEquals(1f, (delivery.label.layoutParams as LinearLayout.LayoutParams).weight, 0f)
+
+        val subtotal = rows(view(mockUp))[0]
+        assertEquals(View.GONE, subtotal.note.visibility)
+        assertEquals("Delivery Courier: 250 ₽", delivery.contentDescription)
+        assertEquals("Subtotal 2 000 ₽", subtotal.contentDescription)
+    }
+
+    @Test
+    fun `the styles — 18 over 28, the values and the total emphasized, the note secondary`() {
+        val view = view(mockUp)
+        val title = children(view)[1] as TextView
+        title.assertText(18, 28, R.color.personalization_text_primary)
+        val subtotal = rows(view)[0]
+        subtotal.label.assertText(18, 28, R.color.personalization_text_primary)
+        subtotal.value.assertText(18, 28, R.color.personalization_text_primary)
+        rows(view)[3].note.assertText(18, 28, R.color.personalization_text_secondary)
+        val regular = PersonalizationTheme.typeface(context, emphasized = false)
+        val emphasized = PersonalizationTheme.typeface(context, emphasized = true)
+        assertEquals(regular, title.typeface)
+        assertEquals(regular, subtotal.label.typeface)
+        assertEquals(emphasized, subtotal.value.typeface)
+        val total = rows(view).last()
+        assertEquals(emphasized, total.label.typeface)
+        assertEquals(emphasized, total.value.typeface)
+    }
+
+    @Test
+    fun `gaps of 8 between the parts, the dividers 1 of Line Generic`() {
+        val view = view(mockUp)
+        val children = children(view)
+        assertEquals(0, (children[0].layoutParams as LinearLayout.LayoutParams).topMargin)
+        children.drop(1).forEach { assertEquals(context.px(8), (it.layoutParams as LinearLayout.LayoutParams).topMargin) }
+        listOf(children[0], children[6]).forEach { divider ->
+            assertEquals(context.px(1), divider.layoutParams.height)
+            assertEquals(context.token(R.color.personalization_line_generic), (divider.background as ColorDrawable).color)
+        }
+    }
+
+    @Test
+    fun `without a title, rows or a total those parts are not there`() {
+        val onlyTotal = view(PersonalizationOrderTotals(total = Row("To pay", "25 000 ₽")))
+        assertEquals(3, onlyTotal.childCount)
+        assertTrue(isDivider(onlyTotal.getChildAt(0)))
+        assertTrue(isDivider(onlyTotal.getChildAt(1)))
+        assertEquals(listOf("To pay"), rows(onlyTotal).map { it.label.text.toString() })
+
+        val noTotal = view(PersonalizationOrderTotals(title = "", rows = listOf(Row("Subtotal", "1 ₽"))))
+        assertEquals(2, noTotal.childCount)
+        assertEquals(1, children(noTotal).count(::isDivider))
+        assertFalse(children(noTotal).any { it is TextView })
+    }
+
+    @Test
+    fun `no totals — nothing, and new totals replace the old ones`() {
+        val view = view(null)
+        assertEquals(0, view.childCount)
+        view.totals = mockUp
+        assertEquals(8, view.childCount)
+        view.totals = PersonalizationOrderTotals(total = Row("Paid", "1 ₽"))
+        assertEquals(listOf("Paid"), rows(view).map { it.label.text.toString() })
+        view.totals = null
+        assertEquals(0, view.childCount)
+    }
+}
