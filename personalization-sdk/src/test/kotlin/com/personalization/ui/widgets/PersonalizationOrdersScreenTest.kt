@@ -297,16 +297,66 @@ class PersonalizationOrdersScreenTest {
     }
 
     @Test
-    fun `a new loader loads at once and the answer of the old one is dropped`() {
+    fun `a new loader on a shown screen with a list waits for the next showing, the list stays`() {
+        val screen = loaded(listOf(assembling))
+        val calls = mutableListOf<String>()
+        screen.loader = { calls += "fresh"; listOf(received) }
+        assertTrue(calls.isEmpty())
+        assertEquals(listOf(assembling), screen.orders)
+        assertFalse(screen.loading)
+
+        showAgain(screen)
+        assertEquals(listOf("fresh"), calls)
+        assertEquals(listOf(received), screen.orders)
+
+        screen.loader = null
+        assertEquals("null loads nothing and keeps the list", listOf(received), screen.orders)
+        assertTrue(screen.cards.isVisibleOnScreen())
+        showAgain(screen)
+        assertEquals(listOf(received), screen.orders)
+    }
+
+    @Test
+    fun `a loader set anew on every binding loads once per showing, no loop of requests`() {
+        var calls = 0
+        lateinit var screen: PersonalizationOrdersScreen
+        // As a host on Compose: every update gives a new lambda, and the loader changes the host's state. A loop
+        // is cut at 10 calls so that it fails instead of running forever.
+        fun bind() {
+            screen.loader = {
+                calls++
+                if (calls < 10) bind()
+                listOf(assembling)
+            }
+        }
+        screen = shown(loader = null)
+        bind()
+        idle()
+        assertEquals(1, calls)
+        assertEquals(listOf(assembling), screen.orders)
+        repeat(3) { bind() }
+        idle()
+        assertEquals(1, calls)
+
+        showAgain(screen)
+        assertEquals(2, calls)
+    }
+
+    @Test
+    fun `a new loader while the first load is on its way starts no second one, the next showing asks it`() {
         val screen = shown()
         val old = answers.single()
-        val fresh = CompletableDeferred<List<PersonalizationOrder>>()
-        screen.loader = { fresh.await() }
+        val fresh = mutableListOf<String>()
+        screen.loader = { fresh += "fresh"; listOf(assembling) }
+        assertTrue(fresh.isEmpty())
+        assertTrue(screen.loading)
+        assertTrue(screen.loaderView.isVisibleOnScreen())
+
         old.complete(listOf(received))
         idle()
-        assertTrue(screen.orders.isEmpty())
-        fresh.complete(listOf(assembling))
-        idle()
+        assertEquals(listOf(received), screen.orders)
+        showAgain(screen)
+        assertEquals(listOf("fresh"), fresh)
         assertEquals(listOf(assembling), screen.orders)
     }
 
