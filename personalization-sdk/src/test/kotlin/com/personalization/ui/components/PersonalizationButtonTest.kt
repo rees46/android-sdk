@@ -108,6 +108,51 @@ class PersonalizationButtonTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `a long text without an icon wraps as before, an icon next to it makes it one line with an ellipsis`() {
+        val text = "Get a 20% discount on your very first order today"
+        val button = PersonalizationButton(context).apply {
+            size = PersonalizationButton.Size.LG
+            this.text = text
+        }.measured(widthDp = 200)
+        val label = button.descendants<TextView>().single()
+        assertTrue(label.lineCount > 1)
+        assertEquals(0, (0 until label.lineCount).sumOf { label.layout.getEllipsisCount(it) })
+        assertEquals(text, label.layout.text.toString())
+
+        button.iconStart = com.personalization.R.drawable.personalization_ic_arrow_rotate_cw
+        button.measured(widthDp = 200)
+        assertEquals(1, label.lineCount)
+        assertTrue(label.layout.getEllipsisCount(0) > 0)
+
+        button.iconStart = null
+        button.iconEnd = com.personalization.R.drawable.personalization_ic_angle_right
+        button.measured(widthDp = 200)
+        assertEquals(1, label.lineCount)
+        assertTrue(label.layout.getEllipsisCount(0) > 0)
+
+        button.iconEnd = null
+        button.measured(widthDp = 200)
+        assertTrue(label.lineCount > 1)
+        assertEquals(0, (0 until label.lineCount).sumOf { label.layout.getEllipsisCount(it) })
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `a stretched button keeps its icon next to the text, the two in the middle`() {
+        val button = PersonalizationButton(context).apply {
+            size = PersonalizationButton.Size.LG
+            text = "Load more"
+            iconStart = com.personalization.R.drawable.personalization_ic_arrow_rotate_cw
+        }.measured(widthDp = 328)
+        val label = button.descendants<TextView>().single()
+        val icon = button.descendants<ImageView>().single { it.visibility == View.VISIBLE }
+        assertEquals(icon.right + context.px(8), label.left)
+        assertTrue(kotlin.math.abs((icon.left - button.paddingLeft) - (button.width - button.paddingRight - label.right)) <= 1)
+        assertTrue("the icon is not at the edge", icon.left > button.paddingLeft + context.px(40))
+    }
+
+    @Test
     fun `the height follows a change of the size`() {
         val button = PersonalizationButton(context).apply { text = "Button"; size = PersonalizationButton.Size.SM }
         assertEquals(context.px(32), textHeight(button))

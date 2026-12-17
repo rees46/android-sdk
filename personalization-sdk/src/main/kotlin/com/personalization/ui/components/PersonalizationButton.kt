@@ -31,8 +31,9 @@ import com.personalization.R
  * Состояние Focus из макета — это нажатие: рисуется через state_pressed,
  * отдельным свойством не управляется. Disabled — обычный [setEnabled].
  *
- * Подпись — в одну строку. Когда кнопке тесно (кнопки поровну в узкой панели), она
- * укорачивается многоточием, а иконки остаются рядом с ней по центру кнопки.
+ * Подпись рядом с иконкой — в одну строку: когда кнопке тесно (кнопки поровну в узкой
+ * панели), она укорачивается многоточием, а иконки остаются рядом с ней по центру кнопки.
+ * Подпись без иконки, как прежде, переносится на следующие строки.
  */
 class PersonalizationButton @JvmOverloads constructor(
     context: Context,
@@ -203,8 +204,6 @@ class PersonalizationButton @JvmOverloads constructor(
 
         label.includeFontPadding = false
         label.gravity = Gravity.CENTER
-        label.maxLines = 1
-        label.ellipsize = TextUtils.TruncateAt.END
         // Inter в SDK не поставляется, ближайшее системное к Emphasized 600.
         label.typeface = PersonalizationTheme.typeface(context, emphasized = true)
         // Цвет текста и тинт иконок приходят из ColorStateList родителя.
@@ -246,6 +245,14 @@ class PersonalizationButton @JvmOverloads constructor(
         applyTypography()
         applyColors()
         applyMetrics()
+        applyLines()
+    }
+
+    /** Одна строка с многоточием — только у подписи рядом с иконкой; без иконки подпись переносится. */
+    private fun applyLines() {
+        val nextToIcon = iconStartView.isVisible || iconEndView.isVisible
+        label.maxLines = if (nextToIcon) 1 else Int.MAX_VALUE
+        label.ellipsize = if (nextToIcon) TextUtils.TruncateAt.END else null
     }
 
     private fun applyTypography() {
