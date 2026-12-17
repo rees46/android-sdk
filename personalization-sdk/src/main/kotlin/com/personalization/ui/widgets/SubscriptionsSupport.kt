@@ -1,6 +1,7 @@
 package com.personalization.ui.widgets
 
 import com.personalization.SDK
+import com.personalization.api.OnApiCallbackListener
 import com.personalization.api.managers.SubscriptionsApi
 import com.personalization.api.models.subscriptions.SubscriptionStatus
 import com.personalization.api.models.subscriptions.SubscriptionsUpdateRequest
@@ -11,6 +12,8 @@ import com.personalization.core.SdkError
 import com.personalization.core.SdkResult
 import com.personalization.core.internal.CoreSelection
 import com.personalization.features.subscriptions.SubscriptionsApiImpl
+import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 
 /** One flag of `subscriptions/check` and `subscriptions/manage`: a channel and a kind of mailings. */
@@ -207,7 +210,8 @@ internal class SubscriptionsForm {
  * The namespace `sdk.subscriptions` runs on the new core only (the bridges), and an app lives on the legacy
  * one. There the screen sends the same `GET subscriptions/check` and `POST subscriptions/manage` as the
  * instance's legacy requests — with the shop, the device and the session, after `/init`, as
- * `manageSubscription` does — and gets the same errors as the namespace ([BridgeErrors]).
+ * `manageSubscription` does — and gets the same errors as the namespace ([BridgeErrors]), but one: the
+ * server's «Client not found» ([isClientNotFound]) is a new customer with every flag off.
  */
 internal interface SubscriptionsSource {
 
@@ -219,6 +223,29 @@ internal interface SubscriptionsSource {
     companion object {
         const val CHECK_PATH = "subscriptions/check"
 
+        /**
+         * The `message` of the server's answer to `subscriptions/check` for a device it does not know:
+         * `400 {"status": "error", "message": "Client not found"}`.
+         */
+        const val CLIENT_NOT_FOUND = "Client not found"
+
+        /**
+         * Is the answer outside `2xx` with the status [code] and the body [body] the server's «Client not
+         * found»: `400` and an object whose `message` is [CLIENT_NOT_FOUND], exactly. Anything else — another
+         * status, another message, a body that is not an object — is not.
+         */
+        fun isClientNotFound(code: Int, body: String?): Boolean {
+            if (code != HTTP_BAD_REQUEST || body.isNullOrEmpty()) return false
+            val answer = try {
+                JSONObject(body)
+            } catch (e: JSONException) {
+                return false
+            }
+            return answer.opt("message") == CLIENT_NOT_FOUND
+        }
+
+        private const val HTTP_BAD_REQUEST = 400
+
         /** The source of [sdk]'s core: the namespace on the new one, the legacy requests on the legacy one. */
         @OptIn(BridgeApi::class)
         fun of(sdk: SDK): SubscriptionsSource {
@@ -226,7 +253,10 @@ internal interface SubscriptionsSource {
             return if (coreV2) namespace(sdk.subscriptions) else legacy(sdk)
         }
 
-        /** `sdk.subscriptions` of the new core. */
+        /**
+         * `sdk.subscriptions` of the new core. It hands an answer outside `2xx` without its body
+         * ([SdkError.Http]), so «Client not found» stays an error here.
+         */
         @OptIn(BridgeApi::class)
         fun namespace(api: SubscriptionsApi): SubscriptionsSource = object : SubscriptionsSource {
             override fun check(done: (SdkResult<SubscriptionStatus>) -> Unit) =
@@ -236,21 +266,32 @@ internal interface SubscriptionsSource {
                 api.manage(SubscriptionFlag.request(changes), CompletionListener<Unit> { done(it) })
         }
 
-        /** The same requests through the legacy core of [sdk]; an answer that is not an object is [SdkError.Decoding]. */
+        /**
+         * The same requests through the legacy core of [sdk]; an answer that is not an object is
+         * [SdkError.Decoding]. The old listener gets the status and the body of an answer outside `2xx`
+         * (`onError(code, msg)`): «Client not found» ([isClientNotFound]) succeeds with [SubscriptionStatus]
+         * as it is by default — `exists = false`, every flag off; any other failure is [BridgeErrors.errorOf] it.
+         */
         @OptIn(BridgeApi::class)
         @Suppress("DEPRECATION")
         fun legacy(sdk: SDK): SubscriptionsSource = object : SubscriptionsSource {
             override fun check(done: (SdkResult<SubscriptionStatus>) -> Unit) =
-                sdk.getAsync(CHECK_PATH, JSONObject(), BridgeErrors.listener { result ->
-                    done(
-                        when (result) {
-                            is SdkResult.Success -> SubscriptionsApiImpl.readStatus(result.value)
-                                ?.let { SdkResult.Success(it) }
-                                ?: SdkResult.Failure(SdkError.Decoding)
-                            is SdkResult.Failure -> result
+                sdk.getAsync(CHECK_PATH, JSONObject(), object : OnApiCallbackListener() {
+                    override fun onSuccess(response: JSONObject?) = done(read(response))
+
+                    override fun onSuccess(response: JSONArray) = done(read(response))
+
+                    override fun onError(code: Int, msg: String?) = done(
+                        if (isClientNotFound(code, msg)) {
+                            SdkResult.Success(SubscriptionStatus())
+                        } else {
+                            SdkResult.Failure(BridgeErrors.errorOf(code, msg))
                         }
                     )
                 })
+
+            private fun read(body: Any?): SdkResult<SubscriptionStatus> =
+                SubscriptionsApiImpl.readStatus(body)?.let { SdkResult.Success(it) } ?: SdkResult.Failure(SdkError.Decoding)
 
             override fun manage(changes: Map<SubscriptionFlag, Boolean>, done: (SdkResult<Unit>) -> Unit) =
                 sdk.manageSubscription(

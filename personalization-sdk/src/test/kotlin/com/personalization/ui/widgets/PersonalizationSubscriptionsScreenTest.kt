@@ -10,6 +10,7 @@ import android.widget.ImageView
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import com.personalization.SDK
+import com.personalization.api.OnApiCallbackListener
 import com.personalization.api.managers.SubscriptionsApi
 import com.personalization.api.models.subscriptions.SubscriptionStatus
 import com.personalization.api.models.subscriptions.SubscriptionsUpdateRequest
@@ -482,6 +483,49 @@ class PersonalizationSubscriptionsScreenTest {
         answer(SubscriptionStatus(smsTransactional = true))
         assertTrue(screen.saveButton.isShown)
         assertTrue(row(screen, SubscriptionToggle.SMS).isChecked)
+    }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun `a device the server does not know is a new customer — every switch off, the screen works, Save as usual`() {
+        val gets = mutableListOf<OnApiCallbackListener>()
+        val managed = mutableListOf<HashMap<String, Boolean>>()
+        every { sdk.getAsync(any(), any(), any()) } answers { gets += thirdArg<OnApiCallbackListener>() }
+        every { sdk.manageSubscription(any(), any(), any<HashMap<String, Boolean>>(), any()) } answers {
+            managed += thirdArg<HashMap<String, Boolean>>()
+        }
+        val screen = shown { sourceOf = { SubscriptionsSource.legacy(it) } }
+
+        gets.single().onError(400, """{"status":"error","message":"Client not found"}""")
+        idle()
+
+        assertTrue(errors.isEmpty())
+        assertFalse(screen.descendants<PersonalizationEmptyState>().single().isShown)
+        assertFalse(loader(screen).isShown)
+        assertTrue(screen.saveButton.isShown)
+        assertFalse(screen.saveButton.isEnabled)
+        SubscriptionToggle.values().forEach { assertFalse(it.name, row(screen, it).isChecked) }
+
+        tap(screen, SubscriptionToggle.MAILINGS)
+        screen.saveButton.performClick()
+        assertEquals(listOf(hashMapOf("email_bulk" to true, "sms_bulk" to true, "mobile_push_bulk" to true)), managed)
+    }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun `another 400 of check is the error with its retry`() {
+        val gets = mutableListOf<OnApiCallbackListener>()
+        every { sdk.getAsync(any(), any(), any()) } answers { gets += thirdArg<OnApiCallbackListener>() }
+        val screen = shown { sourceOf = { SubscriptionsSource.legacy(it) } }
+
+        gets.single().onError(400, """{"status":"error","message":"Shop not found"}""")
+        idle()
+
+        assertEquals(listOf<SdkError>(SdkError.Http(400)), errors)
+        assertTrue(screen.descendants<PersonalizationEmptyState>().single().isShown)
+        assertFalse(screen.saveButton.isShown)
+        screen.descendants<PersonalizationButton>().single { it.text.toString() == "Retry" }.performClick()
+        assertEquals(2, gets.size)
     }
 
     @Test

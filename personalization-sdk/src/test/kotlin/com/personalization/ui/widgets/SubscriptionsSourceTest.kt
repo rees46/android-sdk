@@ -16,6 +16,8 @@ import io.mockk.verify
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,7 +26,8 @@ import org.robolectric.annotation.Config
 
 /**
  * Where the subscriptions screen reads and writes: the namespace on the new core, and on the legacy core, where
- * an app lives, the same `subscriptions/check` and `subscriptions/manage` as the instance's legacy requests.
+ * an app lives, the same `subscriptions/check` and `subscriptions/manage` as the instance's legacy requests;
+ * there the server's «Client not found» is a new customer with every flag off.
  */
 @OptIn(BridgeApi::class)
 @Suppress("DEPRECATION")
@@ -98,6 +101,61 @@ class SubscriptionsSourceTest {
             listOf<SdkResult<SubscriptionStatus>>(SdkResult.Failure(SdkError.Http(400)), SdkResult.Failure(SdkError.Decoding)),
             results
         )
+    }
+
+    @Test
+    fun `the legacy check takes the server's «Client not found» for a new customer with every flag off`() {
+        core(v2 = false)
+        val results = mutableListOf<SdkResult<SubscriptionStatus>>()
+
+        SubscriptionsSource.of(sdk).check { results += it }
+        gets.single().third!!.onError(400, """{"status":"error","message":"Client not found"}""")
+
+        val status = (results.single() as SdkResult.Success).value
+        assertEquals(SubscriptionStatus(), status)
+        assertFalse(status.exists)
+        assertTrue(SubscriptionFlag.of(status).values.none { it })
+    }
+
+    @Test
+    fun `any other failure of the legacy check stays an error`() {
+        core(v2 = false)
+        val results = mutableListOf<SdkResult<SubscriptionStatus>>()
+        val source = SubscriptionsSource.of(sdk)
+        val failures = listOf(
+            400 to """{"status":"error","message":"Shop not found"}""",
+            400 to """{"status":"error","message":"client not found"}""",
+            400 to """{"status":"error","error":"Client not found"}""",
+            400 to "Client not found",
+            400 to """["Client not found"]""",
+            400 to null,
+            404 to """{"status":"error","message":"Client not found"}""",
+            500 to """{"status":"error","message":"Client not found"}""",
+            -1 to "Client not found",
+        )
+
+        failures.forEach { (code, body) ->
+            source.check { results += it }
+            gets.last().third!!.onError(code, body)
+        }
+
+        assertEquals(
+            listOf(
+                SdkError.Http(400), SdkError.Http(400), SdkError.Http(400), SdkError.Http(400), SdkError.Http(400),
+                SdkError.Http(400), SdkError.Http(404), SdkError.Http(500), SdkError.Network
+            ),
+            results.map { (it as SdkResult.Failure).error }
+        )
+    }
+
+    @Test
+    fun `«Client not found» is the status 400 and the message, exactly`() {
+        assertTrue(SubscriptionsSource.isClientNotFound(400, """{"status":"error","message":"Client not found"}"""))
+        assertTrue(SubscriptionsSource.isClientNotFound(400, """{"message":"Client not found"}"""))
+        assertFalse(SubscriptionsSource.isClientNotFound(400, """{"status":"error","message":"Client not found."}"""))
+        assertFalse(SubscriptionsSource.isClientNotFound(400, """{"status":"error","message":"Client not found","x":"""))
+        assertFalse(SubscriptionsSource.isClientNotFound(400, ""))
+        assertFalse(SubscriptionsSource.isClientNotFound(422, """{"status":"error","message":"Client not found"}"""))
     }
 
     @Test
