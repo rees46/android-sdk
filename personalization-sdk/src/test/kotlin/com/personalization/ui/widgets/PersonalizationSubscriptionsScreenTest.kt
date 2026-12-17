@@ -19,6 +19,7 @@ import com.personalization.core.BridgeApi
 import com.personalization.core.CompletionListener
 import com.personalization.core.SdkError
 import com.personalization.core.SdkResult
+import com.personalization.core.internal.Core
 import com.personalization.popups.PopupsV3
 import com.personalization.ui.components.PersonalizationButton
 import com.personalization.ui.components.PersonalizationEmptyState
@@ -30,6 +31,7 @@ import io.mockk.mockk
 import io.mockk.verify
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.json.JSONObject
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -578,6 +580,45 @@ class PersonalizationSubscriptionsScreenTest {
     }
 
     @Test
+    @Suppress("DEPRECATION")
+    fun `an SDK not initialized yet is a failed load with notInitialized, not a crash, the next showing asks again`() {
+        every { sdk.core } returns null
+        // What the legacy requests of an instance before initialize do: its request funnel is not there.
+        every { sdk.getAsync(any(), any(), any()) } throws UninitializedPropertyAccessException("sendNetworkMethodUseCase")
+        val screen = shown { sourceOf = { SubscriptionsSource.of(it) } }
+
+        assertEquals(listOf<SdkError>(SdkError.NotInitialized), errors)
+        assertTrue(screen.descendants<PersonalizationEmptyState>().single().isShown)
+        assertFalse(loader(screen).isShown)
+        assertFalse(screen.saveButton.isShown)
+
+        // initialize() went, on the legacy core.
+        val gets = mutableListOf<OnApiCallbackListener>()
+        every { sdk.core } returns mockk<Core> { every { isV2 } returns false }
+        every { sdk.getAsync(any(), any(), any()) } answers { gets += thirdArg<OnApiCallbackListener>() }
+        showAgain(screen)
+
+        assertEquals(1, gets.size)
+        assertTrue(loader(screen).isShown)
+        gets.single().onSuccess(JSONObject().put("email_transactional", true))
+        idle()
+        assertTrue(screen.saveButton.isShown)
+        assertTrue(row(screen, SubscriptionToggle.EMAIL).isChecked)
+        assertEquals(1, errors.size)
+    }
+
+    @Test
+    fun `a retry with an SDK not initialized yet fails again, without a crash`() {
+        every { sdk.core } returns null
+        val screen = shown { sourceOf = { SubscriptionsSource.of(it) } }
+
+        screen.descendants<PersonalizationButton>().single { it.text.toString() == "Retry" }.performClick()
+
+        assertEquals(listOf<SdkError>(SdkError.NotInitialized, SdkError.NotInitialized), errors)
+        assertTrue(screen.descendants<PersonalizationEmptyState>().single().isShown)
+    }
+
+    @Test
     fun `a retry over loaded subscriptions keeps the customer's changes`() {
         val screen = loaded(SubscriptionStatus())
         tap(screen, SubscriptionToggle.SMS)
@@ -700,6 +741,14 @@ class PersonalizationSubscriptionsScreenTest {
     }
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
+
+    /** Another screen covers this one and goes: a new showing. */
+    private fun showAgain(screen: PersonalizationSubscriptionsScreen) {
+        val parent = screen.parent as View
+        parent.visibility = View.GONE
+        parent.visibility = View.VISIBLE
+        idle()
+    }
 
     private fun row(screen: PersonalizationSubscriptionsScreen, toggle: SubscriptionToggle) = screen.rows.getValue(toggle)
 

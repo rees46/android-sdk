@@ -178,6 +178,25 @@ class SubscriptionsSourceTest {
     }
 
     @Test
+    fun `an instance not initialized yet fails both calls with notInitialized, without a request`() {
+        every { sdk.core } returns null
+        // What the legacy requests of an instance before initialize do: its request funnel is not there.
+        every { sdk.getAsync(any(), any(), any()) } throws UninitializedPropertyAccessException("sendNetworkMethodUseCase")
+        val checked = mutableListOf<SdkResult<SubscriptionStatus>>()
+        val managed = mutableListOf<SdkResult<Unit>>()
+        val source = SubscriptionsSource.of(sdk)
+
+        source.check { checked += it }
+        source.manage(mapOf(SubscriptionFlag.SMS_CHAIN to true)) { managed += it }
+
+        assertEquals(listOf<SdkResult<SubscriptionStatus>>(SdkResult.Failure(SdkError.NotInitialized)), checked)
+        assertEquals(listOf<SdkResult<Unit>>(SdkResult.Failure(SdkError.NotInitialized)), managed)
+        verify(exactly = 0) { sdk.getAsync(any(), any(), any()) }
+        verify(exactly = 0) { sdk.manageSubscription(any(), any(), any<HashMap<String, Boolean>>(), any()) }
+        verify(exactly = 0) { api.check(any<CompletionListener<SubscriptionStatus>>()) }
+    }
+
+    @Test
     fun `every flag's key is its name in the API`() {
         assertEquals("email_bulk", SubscriptionFlag.EMAIL_BULK.key)
         assertEquals("mobile_push_transactional", SubscriptionFlag.MOBILE_PUSH_TRANSACTIONAL.key)

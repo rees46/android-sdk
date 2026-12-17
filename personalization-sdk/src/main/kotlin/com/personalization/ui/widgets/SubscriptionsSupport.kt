@@ -10,7 +10,6 @@ import com.personalization.core.BridgeErrors
 import com.personalization.core.CompletionListener
 import com.personalization.core.SdkError
 import com.personalization.core.SdkResult
-import com.personalization.core.internal.CoreSelection
 import com.personalization.features.subscriptions.SubscriptionsApiImpl
 import org.json.JSONArray
 import org.json.JSONException
@@ -246,11 +245,23 @@ internal interface SubscriptionsSource {
 
         private const val HTTP_BAD_REQUEST = 400
 
-        /** The source of [sdk]'s core: the namespace on the new one, the legacy requests on the legacy one. */
+        /**
+         * The source of [sdk]'s core: the namespace on the new one, the legacy requests on the legacy one. An
+         * instance not initialized yet has no core: both calls fail with [SdkError.NotInitialized] at once,
+         * without a request — the legacy requests would throw there, and the namespace refuses the same way.
+         */
         @OptIn(BridgeApi::class)
         fun of(sdk: SDK): SubscriptionsSource {
-            val coreV2 = sdk.core?.isV2 ?: (CoreSelection.decided() == true)
-            return if (coreV2) namespace(sdk.subscriptions) else legacy(sdk)
+            val core = sdk.core ?: return NOT_INITIALIZED
+            return if (core.isV2) namespace(sdk.subscriptions) else legacy(sdk)
+        }
+
+        /** The source of an instance not initialized yet: every call fails with [SdkError.NotInitialized]. */
+        private val NOT_INITIALIZED = object : SubscriptionsSource {
+            override fun check(done: (SdkResult<SubscriptionStatus>) -> Unit) = done(SdkResult.Failure(SdkError.NotInitialized))
+
+            override fun manage(changes: Map<SubscriptionFlag, Boolean>, done: (SdkResult<Unit>) -> Unit) =
+                done(SdkResult.Failure(SdkError.NotInitialized))
         }
 
         /**
