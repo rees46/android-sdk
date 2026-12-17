@@ -447,6 +447,25 @@ class PersonalizationSubscriptionsScreenTest {
     }
 
     @Test
+    fun `a later value of the host replaces the one saved through onSaveCustom`() {
+        val calls = PersonalizationSubscriptionRow("calls", PersonalizationSubscriptionSection.PROMO, "Calls with offers")
+        val screen = loaded(SubscriptionStatus()) {
+            customRows = listOf(calls)
+            onSaveCustom = { changes -> customRows = listOf(calls.copy(value = changes.getValue("calls"))) }
+        }
+        screen.customRowViews.getValue("calls").performClick()
+        screen.saveButton.performClick()
+        assertTrue(screen.customRowViews.getValue("calls").isChecked)
+
+        // The host read its own backend again: the row is off there now.
+        screen.customRows = listOf(calls.copy(value = false))
+
+        assertFalse(screen.customRowViews.getValue("calls").isChecked)
+        assertFalse(screen.saveButton.isEnabled)
+        assertTrue(screen.form.customChanges().isEmpty())
+    }
+
+    @Test
     fun `unsubscribe from all turns off the host's rows of promo and other, not service ones`() {
         val saved = mutableListOf<Map<String, Boolean>>()
         val screen = loaded(SubscriptionStatus()) {
