@@ -33,6 +33,9 @@ import java.util.concurrent.Executor
  *
  * A path under `api/v3/` goes to the host of API v3, [appUrl] (`Rees46Config.appDomain`), as on the new
  * core; every other path to the API's, [baseUrl].
+ *
+ * The app's network logger gets the shop's secret (`shop_secret`, in the query or in the body) hidden, as on the
+ * new core; the request carries it as it is.
  */
 internal class LegacyCore(
     private val settings: UserSettingsRepository,
@@ -83,7 +86,7 @@ internal class LegacyCore(
     ) {
         threads.execute {
             val startTime = System.currentTimeMillis()
-            val requestBodyForLog = if (networkMethod is NetworkMethod.POST) params.toString() else null
+            val requestBodyForLog = if (networkMethod is NetworkMethod.POST) logged(params).toString() else null
             var logUrl = ""
             var responseCode = -1
             var responseBodyForLog: String? = null
@@ -95,7 +98,7 @@ internal class LegacyCore(
                 logUrl = baseOf(networkMethod) + networkMethod.method
                 val buildUri = build(networkMethod, params)
                 val url = getUrl(networkMethod, buildUri)
-                logUrl = url.toString()
+                logUrl = if (networkMethod is NetworkMethod.POST) url.toString() else build(networkMethod, logged(params)).toString()
                 connection = getConnection(networkMethod, url, params)
 
                 connection.connect()
@@ -192,6 +195,14 @@ internal class LegacyCore(
 
         return builder.build()
     }
+
+    /** [params] as the app's network logger gets them: the shop's secret hidden. */
+    private fun logged(params: JSONObject): JSONObject =
+        if (params.has(CoreHttpClient.SHOP_SECRET)) {
+            JSONObject(params.toString()).put(CoreHttpClient.SHOP_SECRET, CoreHttpClient.HIDDEN)
+        } else {
+            params
+        }
 
     private fun getUrl(
         networkMethod: NetworkMethod,

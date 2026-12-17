@@ -368,7 +368,8 @@ internal class CoreHttpClient(
         const val INIT_PATH = "init"
         /** The field of the shop's secret, in the requests of the server methods that take it. */
         const val SHOP_SECRET = "shop_secret"
-        private const val HIDDEN = "<hidden>"
+        /** What the app's network logger gets in place of the shop's secret, on both cores. */
+        const val HIDDEN = "<hidden>"
         private const val USER_AGENT = "User-Agent"
         private const val RETRY_AFTER = "Retry-After"
 
