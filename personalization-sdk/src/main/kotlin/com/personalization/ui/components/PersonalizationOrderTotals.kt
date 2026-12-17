@@ -1,5 +1,6 @@
 package com.personalization.ui.components
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.util.AttributeSet
 import android.view.Gravity
@@ -81,6 +82,7 @@ class PersonalizationOrderTotalsView @JvmOverloads constructor(
     private fun matchWrap() = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
 
     /** Строка: подпись, пометка и значение; для чтеца — одна фраза. */
+    @SuppressLint("ViewConstructor")
     internal class RowView(context: Context, row: PersonalizationOrderTotals.Row, emphasized: Boolean) : LinearLayout(context) {
         val label = PersonalizationTextView(context)
         val note = PersonalizationTextView(context)
