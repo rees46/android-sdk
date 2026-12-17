@@ -42,8 +42,9 @@ data class PersonalizationOrderTotals @JvmOverloads constructor(
  * [PersonalizationOrderTotals.rows], снова разделитель и итоговая строка
  * [PersonalizationOrderTotals.total]. Строка — подпись 18/28 Text/Primary на всю оставшуюся ширину, справа через 8
  * пометка 18/28 Text/Hint и через 8 значение 18/28 Emphasized цвета тона строки; у итоговой строки и подпись
- * Emphasized. Подпись блока — 18/28 Emphasized Text/Primary. Чего нет, того не видно: без подписи и строк — только
- * итог, без итога — без второго разделителя. `null` — пусто.
+ * Emphasized. Подпись блока — 18/28 Emphasized Text/Primary. Чего нет, того не видно: без подписи и строк —
+ * разделитель и итог, без итога — без второго разделителя; двух разделителей подряд не бывает. `null` и итоги без
+ * подписи, строк и итога — пусто.
  */
 class PersonalizationOrderTotalsView @JvmOverloads constructor(
     context: Context,
@@ -64,17 +65,21 @@ class PersonalizationOrderTotalsView @JvmOverloads constructor(
     private fun render() {
         removeAllViews()
         val totals = totals ?: return
+        val title = totals.title?.takeIf { it.isNotEmpty() }
+        val body = title != null || totals.rows.isNotEmpty()
+        if (!body && totals.total == null) return
         addView(divider())
-        totals.title?.takeIf { it.isNotEmpty() }?.let { title ->
+        title?.let {
             addView(PersonalizationTextView(context).apply {
-                text = title
+                text = it
                 kitText(TEXT_SP, LINE_SP, emphasized = true)
                 kitTextColor(R.color.personalization_text_primary)
             }, matchWrap())
         }
         totals.rows.forEach { addView(RowView(context, it, emphasized = false), matchWrap()) }
         totals.total?.let { total ->
-            addView(divider())
+            // Разделитель — только между частями: без подписи и строк итог идёт сразу за первым.
+            if (body) addView(divider())
             addView(RowView(context, total, emphasized = true), matchWrap())
         }
         kitGaps(kitDimen(R.dimen.personalization_spacing_md))

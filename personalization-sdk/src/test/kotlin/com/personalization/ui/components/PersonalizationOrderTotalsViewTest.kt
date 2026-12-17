@@ -134,17 +134,27 @@ class PersonalizationOrderTotalsViewTest {
     }
 
     @Test
-    fun `without a title, rows or a total those parts are not there`() {
+    fun `without a title, rows or a total those parts are not there, and never two dividers in a row`() {
         val onlyTotal = view(PersonalizationOrderTotals(total = Row("To pay", "25 000 ₽")))
-        assertEquals(3, onlyTotal.childCount)
+        assertEquals(2, onlyTotal.childCount)
         assertTrue(isDivider(onlyTotal.getChildAt(0)))
-        assertTrue(isDivider(onlyTotal.getChildAt(1)))
         assertEquals(listOf("To pay"), rows(onlyTotal).map { it.label.text.toString() })
+
+        val emptyTitle = view(PersonalizationOrderTotals(title = "", total = Row("To pay", "25 000 ₽")))
+        assertEquals(2, emptyTitle.childCount)
+
+        val titleAndTotal = view(PersonalizationOrderTotals(title = "1 item", total = Row("To pay", "25 000 ₽")))
+        assertEquals(listOf(true, false, true, false), children(titleAndTotal).map(::isDivider))
 
         val noTotal = view(PersonalizationOrderTotals(title = "", rows = listOf(Row("Subtotal", "1 ₽"))))
         assertEquals(2, noTotal.childCount)
         assertEquals(1, children(noTotal).count(::isDivider))
         assertFalse(children(noTotal).any { it is TextView })
+
+        assertEquals("empty totals draw nothing, not a lone divider", 0, view(PersonalizationOrderTotals(title = "")).childCount)
+        listOf(mockUp, onlyTotal.totals!!, titleAndTotal.totals!!, noTotal.totals!!).forEach { totals ->
+            children(view(totals)).map(::isDivider).zipWithNext().forEach { (one, next) -> assertFalse(one && next) }
+        }
     }
 
     @Test
