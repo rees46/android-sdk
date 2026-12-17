@@ -45,10 +45,15 @@ internal data class LocalOrder(val id: String, val placedAt: Long, val lines: Li
 
 /**
  * The orders placed in the demo's cart, newest first, kept as JSON under [KEY] next to the cart. They belong to
- * the customer like the cart does; [clear] forgets them. A stored value that does not parse is dropped, and so is
- * a stored order without an id or lines.
+ * the customer like the cart does; [clear] forgets them. A stored value that does not parse (or is not a string)
+ * is dropped, and so is a stored order without an id or lines. A stored value that cannot be read is not broken but
+ * unknown: this session keeps its orders in memory and writes nothing over it.
  */
 internal class OrderHistory(private val storage: ShopStorage, private val log: (String) -> Unit = {}) {
+
+    // The stored value could not be read: what is on the device is unknown, it is not written over. Before [orders]:
+    // its reading sets it.
+    private var unread = false
 
     var orders: List<LocalOrder> = read()
         private set
@@ -57,16 +62,27 @@ internal class OrderHistory(private val storage: ShopStorage, private val log: (
     fun record(order: LocalOrder) {
         if (order.id.isEmpty() || order.lines.isEmpty()) return
         orders = listOf(order) + orders.filterNot { it.id == order.id }
-        storage.write(KEY, toJson(orders))
+        if (!unread) storage.write(KEY, toJson(orders))
     }
 
+    /** Forgets the orders, on the device too: after that what is stored is known again. */
     fun clear() {
         orders = emptyList()
         storage.remove(KEY)
+        unread = false
     }
 
     private fun read(): List<LocalOrder> {
-        val text = storage.read(KEY) ?: return emptyList()
+        val text = try {
+            storage.read(KEY)
+        } catch (error: ClassCastException) {
+            log("orders: the stored value is not a string, dropped: $error")
+            null
+        } catch (error: Exception) {
+            unread = true
+            log("orders: the stored value cannot be read, nothing is written over it this session: $error")
+            null
+        } ?: return emptyList()
         return try {
             fromJson(text, log)
         } catch (error: Exception) {

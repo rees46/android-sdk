@@ -124,6 +124,28 @@ class ShopOrdersTest {
     }
 
     @Test
+    fun `a history that cannot be read is not written over this session, a broken value is`() {
+        storage.values[OrderHistory.KEY] = OrderHistory.toJson(listOf(LocalOrder("demo-1", placedAt, lines)))
+        val failing = object : ShopStorage by storage {
+            override fun read(key: String): String? = throw IllegalStateException("the disk")
+        }
+        val history = OrderHistory(failing, log = { logs += it })
+        assertTrue(history.orders.isEmpty())
+        val shop = orders(history = history)
+        shop.record("demo-2", lines, placedAt + 1)
+        assertEquals(listOf("demo-2"), history.orders.map { it.id })
+        assertEquals("the device's history stays as it was", listOf("demo-1"), history().orders.map { it.id })
+        assertTrue(logs.single().contains("cannot be read"))
+
+        // A value that is not a string is broken, not unread: it is dropped and written over.
+        val notString = object : ShopStorage by storage {
+            override fun read(key: String): String? = throw ClassCastException("not a string")
+        }
+        OrderHistory(notString).record(LocalOrder("demo-3", placedAt, lines))
+        assertEquals(listOf("demo-3"), history().orders.map { it.id })
+    }
+
+    @Test
     fun `a device order — placed, current, by courier, to pay`() = runBlocking {
         val history = history().apply { record(LocalOrder("demo-1", placedAt, lines)) }
         val order = orders(history = history).load().single()
