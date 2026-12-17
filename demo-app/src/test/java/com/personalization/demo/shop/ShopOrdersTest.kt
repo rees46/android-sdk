@@ -6,7 +6,11 @@ import com.personalization.ui.components.PersonalizationOrderCard.Status
 import com.personalization.ui.components.PersonalizationOrderTotals.Row
 import com.personalization.ui.components.PersonalizationOrderTotals.Tone
 import com.personalization.ui.widgets.PersonalizationOrderItem
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -14,6 +18,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import java.util.TimeZone
+import kotlin.coroutines.resume
 
 /**
  * The shop's orders on fakes: the device's history (record, read back, forget), the server's orders mapped for the
@@ -39,6 +44,14 @@ class ShopOrdersTest {
         override suspend fun orders(): List<ServerOrder> {
             asked++
             return answer()
+        }
+    }
+
+    /** A server that answers through a callback, as the SDK does, when the test calls [answer]. */
+    private class CallbackOrdersServer : OrdersServer {
+        var answer: ((List<ServerOrder>) -> Unit)? = null
+        override suspend fun orders(): List<ServerOrder> = suspendCancellableCoroutine { continuation ->
+            answer = { orders -> continuation.resume(orders) }
         }
     }
 
@@ -268,6 +281,37 @@ class ShopOrdersTest {
         val result = orders(FakeOrdersServer { throw OrdersServerError(500) }, history).load()
         assertEquals(listOf("demo-1"), result.map { it.id })
         assertTrue(logs.single().contains("orders/by_user failed (500)"))
+    }
+
+    @Test
+    fun `a server that does not answer in time — the device's orders, its late answer dropped until the next load`() = runBlocking {
+        withTimeout(5_000) {
+            val history = history().apply { record(LocalOrder("demo-1", placedAt, lines)) }
+            val server = CallbackOrdersServer()
+            val orders = ShopOrders(history, server, zone = { utc }, log = { logs += it }, serverTimeoutMs = 200)
+            assertEquals(listOf("demo-1"), orders.load().map { it.id })
+            assertTrue(logs.single(), logs.single().contains("did not answer"))
+
+            server.answer!!(listOf(received))
+            assertEquals(listOf("demo-1"), orders.last.map { it.id })
+
+            val next = async { orders.load() }
+            yield()
+            server.answer!!(listOf(received))
+            assertEquals(listOf("demo-1", "345"), next.await().map { it.id })
+        }
+    }
+
+    @Test
+    fun `a server that does not answer in time with nothing on the device is the screen's error`() = runBlocking {
+        withTimeout(5_000) {
+            try {
+                ShopOrders(history(), CallbackOrdersServer(), serverTimeoutMs = 50).load()
+                fail("the timeout did not reach the screen")
+            } catch (error: OrdersServerTimeout) {
+                assertEquals(50L, error.timeoutMs)
+            }
+        }
     }
 
     @Test

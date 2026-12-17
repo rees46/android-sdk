@@ -14,6 +14,7 @@ import com.personalization.ui.widgets.PersonalizationOrderScreen
 import com.personalization.ui.widgets.PersonalizationOrdersScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.DateFormatSymbols
@@ -135,6 +136,12 @@ internal interface OrdersServer {
 /** The failure of `orders/by_user`: the code only — the message of a failed request is the answer's body. */
 internal class OrdersServerError(val code: Int) : Exception("orders/by_user failed ($code)")
 
+/** `orders/by_user` did not answer within [timeoutMs]. */
+internal class OrdersServerTimeout(val timeoutMs: Long) : Exception("orders/by_user did not answer in $timeoutMs ms")
+
+/** How long the shop's orders wait for the server's before they show the device's: 10 s. */
+internal const val ORDERS_SERVER_TIMEOUT_MS = 10_000L
+
 /**
  * `orders/by_user` through the app-facing `ordersManager.getUserOrders` with the shop's secret, for this device's
  * customer (the SDK's did). The secret is the server's: a real app keeps it on its backend, the demo takes it from
@@ -195,7 +202,9 @@ internal fun Order.toServerOrder(): ServerOrder? {
  * 2. with the shop's secret ([server]), the customer's orders of `orders/by_user`, merged with them by id: the
  *    server's fields win where it has them, the device's fill those it lacks (the demo's purchase sends no
  *    delivery, so the courier and the Delivery row come from the device). A failure of the server with orders on
- *    the device shows those and logs the error; with none it is the screen's load error.
+ *    the device shows those and logs the error; with none it is the screen's load error. The server's orders wait
+ *    [serverTimeoutMs] (10 s; without a did the legacy core holds the request until `init` answers): then they
+ *    are a failure, [OrdersServerTimeout], and a later answer is dropped — the next load asks again.
  * Newest first. The number of an order is the last [ORDER_NUMBER_LENGTH] characters of its id. It keeps the lines
  * of the orders it gave last, for "Repeat".
  */
@@ -203,7 +212,8 @@ internal class ShopOrders(
     private val history: OrderHistory,
     private val server: OrdersServer?,
     private val zone: () -> TimeZone = TimeZone::getDefault,
-    private val log: (String) -> Unit = {}
+    private val log: (String) -> Unit = {},
+    private val serverTimeoutMs: Long = ORDERS_SERVER_TIMEOUT_MS
 ) {
     private var lines: Map<String, List<CartLine>> = emptyMap()
 
@@ -222,7 +232,8 @@ internal class ShopOrders(
         val byId = placed.associateBy { it.id }
         val remote = server?.let { server ->
             try {
-                server.orders().map { order -> order.filledFrom(byId[order.id]).toEntry() }
+                val answer = withTimeoutOrNull(serverTimeoutMs) { server.orders() } ?: throw OrdersServerTimeout(serverTimeoutMs)
+                answer.map { order -> order.filledFrom(byId[order.id]).toEntry() }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
