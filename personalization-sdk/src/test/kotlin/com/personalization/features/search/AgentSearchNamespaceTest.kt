@@ -144,6 +144,14 @@ class AgentSearchNamespaceTest {
         withTimeout(5_000) { while (!sdk.search.agentEnabled) delay(10) }
     }
 
+    /**
+     * Until the `/init` answer was handed to the instance, up to 5 s: its `popups_v3` flag is null until then, and
+     * the agent's flag is set before it. A flag that stays false is told only after this, not right after READY.
+     */
+    private fun awaitAnswerHandedOver(sdk: SDK) = runBlocking {
+        withTimeout(5_000) { while (sdk.popupsV3InitFlag == null) delay(10) }
+    }
+
     private fun <T> outcome(block: suspend () -> T): SdkResult<T> = try {
         SdkResult.Success(runBlocking { withTimeout(10_000) { block() } })
     } catch (e: SdkException) {
@@ -170,6 +178,7 @@ class AgentSearchNamespaceTest {
         initAnswer = """{"did":"D1","seance":"S1","search":{"blank_mode":"history"}}"""
         val sdk = Rees46.initializeBridge(context, config())
         awaitState(sdk, SdkState.READY)
+        awaitAnswerHandedOver(sdk)
 
         assertFalse(sdk.search.agentEnabled)
     }
@@ -179,6 +188,8 @@ class AgentSearchNamespaceTest {
         val sdk = SDK()
         sdk.initializeWith(context, config(), coreV2 = false)
         awaitState(sdk, SdkState.READY)
+        // The legacy core hands its answer over after READY too: the agent's flag stays false after it.
+        awaitAnswerHandedOver(sdk)
 
         assertEquals(SdkResult.Failure(SdkError.NotInitialized), outcome { sdk.search.agentDialog(12) })
         assertEquals(SdkResult.Failure(SdkError.NotInitialized), outcome { sdk.search.agent("") })
