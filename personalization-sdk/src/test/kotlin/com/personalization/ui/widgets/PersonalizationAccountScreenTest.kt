@@ -217,7 +217,12 @@ class PersonalizationAccountScreenTest {
         assertEquals("O", PersonalizationAccountScreen.initialsOf("oleg"))
         assertEquals("ОП", PersonalizationAccountScreen.initialsOf("олег петров"))
         assertEquals("AI", PersonalizationAccountScreen.initialsOf("anna-maria ivanova"))
-        assertEquals("😀S", PersonalizationAccountScreen.initialsOf("😀 smile"))
+        // A letter outside the basic plane stays whole; a word without letters gives none.
+        assertEquals("\uD835\uDC9CB", PersonalizationAccountScreen.initialsOf("\uD835\uDC9Clice Bob"))
+        assertEquals("S", PersonalizationAccountScreen.initialsOf("😀 smile"))
+        // A phone as the name (signed in by phone): no letters, no initials.
+        assertEquals("", PersonalizationAccountScreen.initialsOf("+7 (999) 123-45-67"))
+        assertEquals("AL", PersonalizationAccountScreen.initialsOf("+7 Anna (Lee)"))
         assertEquals("", PersonalizationAccountScreen.initialsOf("   "))
         assertEquals("", PersonalizationAccountScreen.initialsOf(null))
     }

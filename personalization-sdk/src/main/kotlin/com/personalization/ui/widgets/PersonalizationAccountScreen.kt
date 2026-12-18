@@ -463,16 +463,29 @@ class PersonalizationAccountScreen @JvmOverloads constructor(
         private val WORDS = Regex("\\s+")
 
         /**
-         * Инициалы аватара: первые буквы двух первых слов, заглавные («User Name» → «UN», «oleg» → «O»).
-         * Буква — целый символ, не половина суррогатной пары. Пусто — пустая строка.
+         * Инициалы аватара: первые буквы двух первых слов, в которых есть буквы, заглавные («User Name» → «UN»,
+         * «oleg» → «O»). Слова без букв пропускаются: у покупателя, вошедшего по телефону, имя — телефон, и
+         * «+7 (999) 123-45-67» даёт пустой аватар, а не «+(». Буква — целый символ, не половина суррогатной пары.
+         * Пусто — пустая строка.
          */
         @JvmStatic
         fun initialsOf(name: CharSequence?): String =
             name?.toString()?.trim().orEmpty()
                 .split(WORDS)
-                .filter { it.isNotEmpty() }
+                .mapNotNull(::initialOf)
                 .take(2)
-                .joinToString("") { word -> word.substring(0, word.offsetByCodePoints(0, 1)).uppercase() }
+                .joinToString("") { it.uppercase() }
+
+        /** Первая буква слова целиком; `null` — в слове нет букв. */
+        private fun initialOf(word: String): String? {
+            var index = 0
+            while (index < word.length) {
+                val point = word.codePointAt(index)
+                if (Character.isLetter(point)) return String(Character.toChars(point))
+                index += Character.charCount(point)
+            }
+            return null
+        }
 
         private fun CharSequence?.orDefault(default: CharSequence): CharSequence =
             this?.takeIf { it.isNotEmpty() } ?: default
