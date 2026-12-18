@@ -111,6 +111,22 @@ class PersonalizationTextHeightTest {
     }
 
     @Test
+    fun `a long checkbox label goes on in lines, the box stays at the first one`() {
+        val row = PersonalizationCheckboxWithLabel(context).apply {
+            text = "I agree to the processing of personal data under the terms of the shop and its partners"
+        }.measured(200)
+        val box = row.getChildAt(0)
+        val label = row.getChildAt(1) as TextView
+        assertTrue("the label wraps", label.lineCount > 1)
+        assertEquals(context.px(20 * label.lineCount), height(row, 200))
+        // The box of 20 on the first line of 20.
+        assertEquals(0, box.top)
+        assertEquals(0, label.top)
+        assertEquals(context.px(20), box.height)
+        assertTrue("the label stays in the row", label.right <= context.px(200))
+    }
+
+    @Test
     fun `components of several parts`() {
         val details = PersonalizationPageTitle(context).apply {
             variant = PersonalizationPageTitle.Variant.DETAILS

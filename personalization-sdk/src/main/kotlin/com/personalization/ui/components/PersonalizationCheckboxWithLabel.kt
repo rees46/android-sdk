@@ -16,6 +16,7 @@ import com.personalization.R
  * Источник: Figma Mobile SDK UI Kit, фрейм Checkbox with Label (205:10151).
  * Зазор 8, подпись обычного начертания 16/20 (MD) или 14/20 (SM); в disabled
  * подпись уходит в Text/Hint. Чекбокс в обоих размерах один и тот же.
+ * Длинная подпись переносится по строкам, чекбокс стоит у первой: он 20, как и строка.
  */
 class PersonalizationCheckboxWithLabel @JvmOverloads constructor(
     context: Context,
@@ -57,7 +58,7 @@ class PersonalizationCheckboxWithLabel @JvmOverloads constructor(
 
     init {
         orientation = HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
+        gravity = Gravity.TOP
         isClickable = true
 
         addView(checkbox)
