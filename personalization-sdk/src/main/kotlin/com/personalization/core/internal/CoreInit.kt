@@ -610,9 +610,11 @@ internal class CoreInit(
         return Step.Retry(delayMs, waitForNetwork, fallback, serverNamed = retryAfterMs != null)
     }
 
-    /** Must hold [lock]. */
+    /**
+     * Must hold [lock]. The gate turns before the state: whoever hears the new state (the queue, a thread
+     * woken by it) finds requests let through or stopped as it says, never as the state before it did.
+     */
     private fun publish(next: SdkState) {
-        state.set(next)
         gate.value = when (next) {
             SdkState.READY -> Gate.OPEN
             SdkState.RETRYING -> if (settings.getDid().isNotEmpty()) Gate.OPEN else Gate.WAIT
@@ -620,6 +622,7 @@ internal class CoreInit(
             SdkState.INITIALIZING -> Gate.WAIT
             SdkState.NOT_INITIALIZED -> if (released) Gate.CLOSED else Gate.WAIT
         }
+        state.set(next)
     }
 
     /**

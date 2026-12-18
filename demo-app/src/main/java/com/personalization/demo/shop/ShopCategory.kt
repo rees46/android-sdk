@@ -10,7 +10,8 @@ import com.personalization.ui.widgets.PersonalizationListingScreen
  * A category: the kit's category screen as it is. The screen runs `getCategory` itself — pages,
  * filters, sorting, the empty state and errors with Retry — and tracks the category view once. Its
  * title is the category name, its back arrow goes down the shop's stack, sorting is the shop's sheet
- * ([pickSort]), "Add to cart" puts the product into the cart. Search is on Home.
+ * ([pickSort]), "Add to cart" puts the product into the cart, the hearts follow the kit's favorites.
+ * Search is on Home.
  */
 internal class ShopCategory(
     private val shop: DemoShop,
@@ -26,6 +27,7 @@ internal class ShopCategory(
         useShopFacetTitles()
         onProductClick = { product -> shop.open(ShopRoute.Product(product.id)) }
         onProductAction = { product -> shop.addToCart(this, product.toCartProduct()) }
+        followFavorites(shop.favorites)
         categoryId = route.id
     }
 

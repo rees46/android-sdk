@@ -48,6 +48,13 @@ class PersonalizationProfileCard @JvmOverloads constructor(
             editButton.isVisible = value != null
         }
 
+    /** Подпись карандаша для чтеца экрана; по умолчанию «Edit» из строк кита. */
+    var editLabel: CharSequence?
+        get() = editButton.contentDescription
+        set(value) {
+            editButton.contentDescription = value
+        }
+
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL

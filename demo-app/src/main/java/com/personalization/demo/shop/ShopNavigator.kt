@@ -15,9 +15,20 @@ internal sealed class ShopRoute {
     data class Search(val query: String) : ShopRoute()
     object Cart : ShopRoute()
     object OrderPlaced : ShopRoute()
+    object Favorites : ShopRoute()
+    object Account : ShopRoute()
+    object Subscriptions : ShopRoute()
+    object Orders : ShopRoute()
+    data class Order(val id: String) : ShopRoute()
+    object Login : ShopRoute()
+    object Registration : ShopRoute()
 
-    /** Code of the screen for popups v3 (`sdk.popups.screenOpened`). */
-    val screen: String
+    /**
+     * Code of the screen for popups v3 (`sdk.popups.screenOpened`). `null` — the screen reports its own:
+     * the kit's account, favorites, subscriptions, orders, login and registration screens send `account`,
+     * `favorites`, `subscriptions`, `orders`, `order`, `login` and `registration` themselves on every showing.
+     */
+    val screen: String?
         get() = when (this) {
             Home -> DemoScreens.HOME
             is Category -> DemoScreens.CATEGORY
@@ -25,6 +36,13 @@ internal sealed class ShopRoute {
             is Search -> DemoScreens.SEARCH
             Cart -> DemoScreens.CART
             OrderPlaced -> DemoScreens.ORDER_PLACED
+            Favorites -> null
+            Account -> null
+            Subscriptions -> null
+            Orders -> null
+            is Order -> null
+            Login -> null
+            Registration -> null
         }
 
     /** Three strings per route, so the stack fits a plain string list in the saved state. */
@@ -35,6 +53,13 @@ internal sealed class ShopRoute {
         is Search -> listOf(SEARCH, query, "")
         Cart -> listOf(CART, "", "")
         OrderPlaced -> listOf(ORDER_PLACED, "", "")
+        Favorites -> listOf(FAVORITES, "", "")
+        Account -> listOf(ACCOUNT, "", "")
+        Subscriptions -> listOf(SUBSCRIPTIONS, "", "")
+        Orders -> listOf(ORDERS, "", "")
+        is Order -> listOf(ORDER, id, "")
+        Login -> listOf(LOGIN, "", "")
+        Registration -> listOf(REGISTRATION, "", "")
     }
 
     companion object {
@@ -44,6 +69,13 @@ internal sealed class ShopRoute {
         private const val SEARCH = "search"
         private const val CART = "cart"
         private const val ORDER_PLACED = "order_placed"
+        private const val FAVORITES = "favorites"
+        private const val ACCOUNT = "account"
+        private const val SUBSCRIPTIONS = "subscriptions"
+        private const val ORDERS = "orders"
+        private const val ORDER = "order"
+        private const val LOGIN = "login"
+        private const val REGISTRATION = "registration"
 
         fun of(fields: List<String>): ShopRoute? = when (fields.getOrNull(0)) {
             HOME -> Home
@@ -52,6 +84,13 @@ internal sealed class ShopRoute {
             SEARCH -> Search(fields[1])
             CART -> Cart
             ORDER_PLACED -> OrderPlaced
+            FAVORITES -> Favorites
+            ACCOUNT -> Account
+            SUBSCRIPTIONS -> Subscriptions
+            ORDERS -> Orders
+            ORDER -> Order(fields[1])
+            LOGIN -> Login
+            REGISTRATION -> Registration
             else -> null
         }
     }
@@ -127,6 +166,23 @@ internal class ShopNavigator(
             container.removeView(top.screen.view)
         }
         push(route)
+    }
+
+    /**
+     * Back to [route]: every screen above the nearest one of it goes. `false` — [route] is not in the stack, nothing
+     * changes.
+     */
+    fun popTo(route: ShopRoute): Boolean {
+        val index = stack.indexOfLast { it.route == route }
+        if (index < 0) return false
+        if (index == stack.lastIndex) return true
+        while (stack.size > index + 1) {
+            val top = stack.removeAt(stack.lastIndex)
+            container.removeView(top.screen.view)
+        }
+        stack.last().screen.view.visibility = View.VISIBLE
+        onTop(stack.last().route)
+        return true
     }
 
     /** Back to Home: every screen above it goes. */

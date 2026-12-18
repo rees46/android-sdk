@@ -59,12 +59,14 @@ class ShopActivity : AppCompatActivity() {
             sdk = Rees46.instance(BuildConfig.SHOP_ID),
             shopId = BuildConfig.SHOP_ID,
             storiesCode = getString(R.string.shop_stories_code),
-            container = container
+            container = container,
+            shopSecret = BuildConfig.SHOP_SECRET
         )
         // Popups v3: every screen of the shop reports its code; a product of a popup's recommendations
         // opens here, in the shop.
         shop.onScreen = { screen ->
-            shop.sdk.popups.screenOpened(screen)
+            // A screen without a code reports its own (the kit's account, orders, favorites and subscriptions screens).
+            screen?.let(shop.sdk.popups::screenOpened)
             statusBar.setBackgroundColor(shop.topColor)
         }
         shop.sdk.popups.productHandler = { product ->

@@ -1,0 +1,235 @@
+package com.personalization.demo.shop
+
+import com.personalization.ui.widgets.PersonalizationAuthPurpose
+import com.personalization.ui.widgets.PersonalizationAuthResult
+import com.personalization.ui.widgets.PersonalizationRegistrationForm
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The demo's sign-in: the stub of codes, the customer kept on the device, the profile written with what there is,
+ * and Account following who is signed in.
+ */
+class ShopAuthTest {
+
+    private class FakeProfile : ShopProfile {
+        val sets = mutableListOf<Triple<String?, String?, String?>>()
+        override fun set(phone: String?, email: String?, name: String?) {
+            sets += Triple(phone, email, name)
+        }
+    }
+
+    private val storage = MemoryStorage()
+    private val logs = mutableListOf<String>()
+    private val session = ShopSession(storage, log = { logs += it })
+    private val profile = FakeProfile()
+    private val auth = ShopAuth(session, profile)
+
+    // --- The stub --------------------------------------------------------------------------------------------
+
+    @Test
+    fun `the stub sends a code for both purposes`() = runBlocking {
+        val source = DemoAuthSource(delayMs = 0)
+        assertEquals(PersonalizationAuthResult.Ok, source.sendCode("79123456789", PersonalizationAuthPurpose.LOGIN))
+        assertEquals(PersonalizationAuthResult.Ok, source.sendCode("79123456789", PersonalizationAuthPurpose.REGISTRATION))
+    }
+
+    @Test
+    fun `the stub takes 000000 for a wrong code and any other for a right one`() = runBlocking {
+        val source = DemoAuthSource(delayMs = 0)
+        PersonalizationAuthPurpose.values().forEach { purpose ->
+            val form = PersonalizationRegistrationForm("Anna", "79123456789", null, newsletter = false)
+                .takeIf { purpose == PersonalizationAuthPurpose.REGISTRATION }
+            assertEquals(PersonalizationAuthResult.WrongCode, source.checkCode("79123456789", WRONG_DEMO_CODE, purpose, form))
+            assertEquals(PersonalizationAuthResult.Ok, source.checkCode("79123456789", "123456", purpose, form))
+            assertEquals(PersonalizationAuthResult.Ok, source.checkCode("79123456789", "000001", purpose, form))
+        }
+        assertEquals("000000", WRONG_DEMO_CODE)
+    }
+
+    @Test
+    fun `the stub answers after half a second, so the screens show their loaders`() = runBlocking {
+        assertEquals(500L, DEMO_AUTH_DELAY_MS)
+        val source = DemoAuthSource()
+        assertNull(withTimeoutOrNull(200) { source.sendCode("79123456789", PersonalizationAuthPurpose.LOGIN) })
+        assertNull(withTimeoutOrNull(200) { source.checkCode("79123456789", "123456", PersonalizationAuthPurpose.LOGIN, null) })
+        assertEquals(PersonalizationAuthResult.Ok, source.sendCode("79123456789", PersonalizationAuthPurpose.LOGIN))
+    }
+
+    @Test
+    fun `the note under the forms says no SMS goes and 000000 is wrong`() {
+        assertTrue(DEMO_CODE_NOTE.contains("no SMS"))
+        assertTrue(DEMO_CODE_NOTE.contains(WRONG_DEMO_CODE))
+    }
+
+    @Test
+    fun `a Russian number shows as +7 (912) 345-67-89, any other as typed`() {
+        assertEquals("+7 (912) 345-67-89", demoPhoneText("79123456789"))
+        assertEquals("+7 (912) 345-67-89", demoPhoneText("8 912 345 67 89"))
+        assertEquals("+7 (912) 345-67-89", demoPhoneText("+7 (912) 345-67-89"))
+        assertEquals("12345", demoPhoneText("12345"))
+        assertEquals("+1 212 555 0100", demoPhoneText("+1 212 555 0100"))
+    }
+
+    @Test
+    fun `the phone — empty asks for it, 10 to 15 digits pass, other lengths are not valid`() {
+        assertEquals("Enter your phone number", demoPhoneError(""))
+        assertEquals("Enter your phone number", demoPhoneError("   "))
+        assertNull(demoPhoneError("9123456789"))
+        assertNull(demoPhoneError("+7 (912) 345-67-89"))
+        assertNull(demoPhoneError("+123 456 789 012 345"))
+        assertEquals("Enter a valid phone number", demoPhoneError("912345678"))
+        assertEquals("Enter a valid phone number", demoPhoneError("+1234567890123456"))
+        assertEquals("Enter a valid phone number", demoPhoneError("phone"))
+    }
+
+    // --- The session -----------------------------------------------------------------------------------------
+
+    @Test
+    fun `no one is signed in at first`() {
+        assertNull(session.user)
+        assertTrue(storage.values.isEmpty())
+    }
+
+    @Test
+    fun `a sign-in keeps the phone on the device, and the next launch finds it`() {
+        auth.signedIn("79123456789")
+        assertEquals(ShopUser("79123456789"), session.user)
+        assertEquals(ShopUser("79123456789"), ShopSession(storage).user)
+    }
+
+    @Test
+    fun `a registration keeps the phone, the name and the e-mail`() {
+        auth.registered(PersonalizationRegistrationForm("Anna Lee", "79123456789", "anna@example.org", newsletter = true))
+        val user = ShopUser("79123456789", "Anna Lee", "anna@example.org")
+        assertEquals(user, session.user)
+        assertEquals(user, ShopSession(storage).user)
+    }
+
+    @Test
+    fun `a registration without an e-mail keeps none`() {
+        auth.registered(PersonalizationRegistrationForm("Anna", "79123456789", null, newsletter = false))
+        assertEquals(ShopUser("79123456789", "Anna", null), ShopSession(storage).user)
+        auth.registered(PersonalizationRegistrationForm("Anna", "79123456789", "  ", newsletter = false))
+        assertEquals(ShopUser("79123456789", "Anna", null), ShopSession(storage).user)
+    }
+
+    @Test
+    fun `Log out forgets the customer on the device and only it`() {
+        storage.write("demo_cart", "[]")
+        auth.signedIn("79123456789")
+        auth.logout()
+        assertNull(session.user)
+        assertNull(ShopSession(storage).user)
+        assertEquals(mapOf("demo_cart" to "[]"), storage.values)
+    }
+
+    @Test
+    fun `a stored value that does not parse is no one, and the log says so`() {
+        storage.write(ShopSession.KEY, "{not json")
+        assertNull(ShopSession(storage, log = { logs += it }).user)
+        assertEquals(1, logs.size)
+        storage.write(ShopSession.KEY, "{\"name\":\"Anna\"}")
+        assertNull(ShopSession(storage).user)
+    }
+
+    @Test
+    fun `a stored value that cannot be read leaves the log without the customer's data`() {
+        val broken = object : ShopStorage {
+            override fun read(key: String): String? =
+                throw IllegalStateException("{\"phone\":\"79123456789\",\"name\":\"Anna Lee\",\"email\":\"anna@example.org\"}")
+
+            override fun write(key: String, value: String) = Unit
+            override fun remove(key: String) = Unit
+        }
+        assertNull(ShopSession(broken, log = { logs += it }).user)
+        val line = logs.single()
+        listOf("79123456789", "Anna", "anna@example.org").forEach { data ->
+            assertFalse("the log has $data: $line", line.contains(data))
+        }
+        assertTrue(line.contains("IllegalStateException"))
+    }
+
+    @Test
+    fun `the listeners hear a sign-in, a registration and Log out, and a removed one hears nothing`() {
+        var heard = 0
+        val listener: () -> Unit = { heard++ }
+        session.addListener(listener)
+        auth.signedIn("79123456789")
+        auth.registered(PersonalizationRegistrationForm("Anna", "79123456789", null, newsletter = false))
+        auth.logout()
+        assertEquals(3, heard)
+        session.removeListener(listener)
+        auth.signedIn("79123456789")
+        assertEquals(3, heard)
+    }
+
+    // --- The profile -----------------------------------------------------------------------------------------
+
+    @Test
+    fun `a sign-in writes the phone to the profile`() {
+        auth.signedIn("79123456789")
+        assertEquals(listOf(Triple<String?, String?, String?>("79123456789", null, null)), profile.sets)
+    }
+
+    @Test
+    fun `a registration writes the phone, the e-mail and the name`() {
+        auth.registered(PersonalizationRegistrationForm("Anna Lee", "79123456789", "anna@example.org", newsletter = true))
+        assertEquals(listOf(Triple<String?, String?, String?>("79123456789", "anna@example.org", "Anna Lee")), profile.sets)
+    }
+
+    @Test
+    fun `a registration without an e-mail writes no e-mail`() {
+        auth.registered(PersonalizationRegistrationForm("Anna", "79123456789", null, newsletter = false))
+        assertEquals(listOf(Triple<String?, String?, String?>("79123456789", null, "Anna")), profile.sets)
+    }
+
+    @Test
+    fun `Log out writes nothing to the profile`() {
+        auth.signedIn("79123456789")
+        profile.sets.clear()
+        auth.logout()
+        assertTrue(profile.sets.isEmpty())
+    }
+
+    // --- Account ---------------------------------------------------------------------------------------------
+
+    @Test
+    fun `signed out, Account shows Log in and no profile`() {
+        val state = accountStateOf(session.user)
+        assertFalse(state.signedIn)
+        assertNull(state.profile)
+    }
+
+    @Test
+    fun `signed in by phone, the card shows the phone only`() {
+        auth.signedIn("+7 (912) 345-67-89")
+        val state = accountStateOf(session.user)
+        assertTrue(state.signedIn)
+        assertEquals("+7 (912) 345-67-89", state.profile?.name)
+        assertNull(state.profile?.details)
+    }
+
+    @Test
+    fun `registered, the card shows the name with the phone under it`() {
+        auth.registered(PersonalizationRegistrationForm("Anna Lee", "+7 (912) 345-67-89", null, newsletter = false))
+        val state = accountStateOf(session.user)
+        assertTrue(state.signedIn)
+        assertEquals("Anna Lee", state.profile?.name)
+        assertEquals("+7 (912) 345-67-89", state.profile?.details)
+    }
+
+    @Test
+    fun `signing in and out turns Account over`() {
+        val states = mutableListOf<Boolean>()
+        session.addListener { states += accountStateOf(session.user).signedIn }
+        auth.signedIn("79123456789")
+        auth.logout()
+        assertEquals(listOf(true, false), states)
+    }
+}

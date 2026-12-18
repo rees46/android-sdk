@@ -37,19 +37,18 @@ internal enum class Selection { ALL, SOME, NONE }
 internal interface ShopStorage {
     fun read(key: String): String?
     fun write(key: String, value: String)
+    fun remove(key: String)
 }
 
 /**
- * The events the cart and the favorites send — the SDK's public tracking methods (see [SdkShopEvents]).
- * An interface, so the stores can be tested with a fake.
+ * The events the cart sends — the SDK's public tracking methods (see [SdkShopEvents]). An interface, so
+ * the store can be tested with a fake. The favorites are the kit's store, which sends its own events.
  */
 internal interface ShopEvents {
     fun addToCart(id: String, quantity: Int, price: Double, source: CartSource? = null)
     fun syncCart(lines: List<CartLine>)
     fun removeFromCart(id: String)
     fun purchase(orderId: String, lines: List<CartLine>, sum: Double)
-    fun addToFavorites(id: String)
-    fun removeFromFavorites(id: String)
 }
 
 /**
@@ -168,6 +167,32 @@ internal class CartStore(
             val snapshot = product ?: fallback()
             done(snapshot != null && add(snapshot, source))
         }
+        return true
+    }
+
+    /**
+     * "Repeat" of an order: its [lines] into the cart, ticked. A product not in the cart becomes a line with the
+     * order's quantity (`addToCart` with it); one already there gets as many more, up to [MAX_QUANTITY], and then
+     * one `syncCart` tells the new quantities. Lines without an id or a finite price are left out. `false` — nothing
+     * went in.
+     */
+    fun repeat(lines: List<CartLine>): Boolean {
+        val wanted = lines.filter { it.id.isNotEmpty() && it.product.price.isFinite() }
+            .groupBy { it.id }
+            .map { (_, same) -> same.first().copy(quantity = same.sumOf { it.quantity }.coerceIn(1, MAX_QUANTITY), selected = true) }
+        if (wanted.isEmpty()) return false
+        val known = this.lines.map { it.id }.toSet()
+        val grown = this.lines.map { line ->
+            val more = wanted.firstOrNull { it.id == line.id } ?: return@map line
+            line.copy(quantity = (line.quantity + more.quantity).coerceAtMost(MAX_QUANTITY), selected = true)
+        }
+        val fresh = wanted.filterNot { it.id in known }
+        change(grown + fresh)
+        fresh.forEach { line ->
+            events.addToCart(line.id, line.quantity, line.product.price)
+            removedDuringRestore?.remove(line.id)
+        }
+        if (wanted.any { it.id in known }) events.syncCart(this.lines)
         return true
     }
 
@@ -358,57 +383,10 @@ internal class CartStore(
 internal data class CartSource(val blockCode: String)
 
 /**
- * The demo's favorites, one per shop for the whole process: a set of product ids under [KEY], read back at
- * the next launch. The heart of a cart row turns one on (`addToFavorites`) or off (`removeFromFavorites`).
+ * The key of the demo's own favorites before the kit had a store of its own: product ids only. Nothing is
+ * carried over to the kit's store (it keeps whole product snapshots); the key is removed at launch.
  */
-internal class FavoritesStore(
-    private val storage: ShopStorage,
-    private val events: ShopEvents,
-    private val log: (String) -> Unit = {}
-) {
-    var ids: Set<String> = read()
-        private set
-
-    private val listeners = mutableListOf<() -> Unit>()
-
-    fun addListener(listener: () -> Unit) {
-        listeners += listener
-    }
-
-    fun removeListener(listener: () -> Unit) {
-        listeners -= listener
-    }
-
-    fun contains(id: String): Boolean = id in ids
-
-    fun set(id: String, favorite: Boolean) {
-        if (id.isEmpty() || favorite == (id in ids)) return
-        ids = if (favorite) ids + id else ids - id
-        storage.write(KEY, JSONArray(ids.toList()).toString())
-        if (favorite) events.addToFavorites(id) else events.removeFromFavorites(id)
-        listeners.toList().forEach { it() }
-    }
-
-    private fun read(): Set<String> {
-        val text = try {
-            storage.read(KEY)
-        } catch (error: Exception) {
-            log("favorites: the stored value cannot be read, dropped: $error")
-            null
-        } ?: return emptySet()
-        return try {
-            val array = JSONArray(text)
-            (0 until array.length()).mapNotNull { array.get(it) as? String }.filter { it.isNotEmpty() }.toSet()
-        } catch (error: Exception) {
-            log("favorites: the stored value does not parse, dropped: $error")
-            emptySet()
-        }
-    }
-
-    companion object {
-        const val KEY = "demo_shop_favorites"
-    }
-}
+internal const val LEGACY_FAVORITES_KEY = "demo_shop_favorites"
 
 /**
  * A typed quantity of a cart row while its field has the focus: nothing goes to the cart per keystroke;
