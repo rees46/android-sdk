@@ -7,6 +7,7 @@ import android.util.Log
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import com.personalization.ui.components.PersonalizationButton
 import com.personalization.ui.components.PersonalizationPageTitle
 import com.personalization.ui.widgets.PersonalizationAccountScreen
 import com.personalization.ui.widgets.PersonalizationSubscriptionLink
@@ -16,13 +17,21 @@ import com.personalization.ui.widgets.PersonalizationSubscriptionsScreen
  * Account (Figma, page PersonalAccount: Main): the kit's account main screen under the shop's Header, opened by
  * its account button. The menu has the account screens the kit has — "Orders" opens the kit's orders screen,
  * "Favorites" the kit's favorites screen, "Subscriptions" the kit's subscriptions screen. No messages or reviews
- * yet, and no sign-in — so no profile, no loyalty card and no "Log out": the screen shows only the items it has
- * handlers for. It reports its own code `account` to popups v3.
+ * yet and no loyalty card: the screen shows only the items it has handlers for. It reports its own code `account`
+ * to popups v3.
+ *
+ * Signed out, the kit's "Log in" button stands where the profile card goes and opens the login ([ShopLogin]).
+ * Signed in ([ShopSession]), the kit's profile card shows the name — the phone when there is none — with the phone
+ * under it, and "Log out" signs the demo out: only its own state goes, the favorites and the orders stay and
+ * `deleteUserCredentials` is not called. The screen follows the session while it is in the window, so coming back
+ * from the login finds it signed in.
  *
  * The kit's screen has no title of its own, as the mock-up; the demo puts the kit's page title with "back" over
  * it, as on the other account screens, so the screen can be left without the system back.
  */
 internal class ShopAccount(private val shop: DemoShop) : ShopScreen {
+
+    private val session = shop.auth.session
 
     private val screen = PersonalizationAccountScreen(shop.context).apply {
         shopId = shop.shopId
@@ -30,6 +39,16 @@ internal class ShopAccount(private val shop: DemoShop) : ShopScreen {
         onFavorites = { shop.open(ShopRoute.Favorites) }
         onSubscriptions = { shop.open(ShopRoute.Subscriptions) }
     }
+
+    /** "Log in" of a signed-out customer: the kit's button with the screen's side margins. */
+    internal val logIn = PersonalizationButton(shop.context).apply {
+        size = PersonalizationButton.Size.LG
+        buttonView = PersonalizationButton.ButtonView.PRIMARY
+        text = LOG_IN_TEXT
+        setOnClickListener { shop.open(ShopRoute.Login) }
+    }
+
+    private val sessionListener: () -> Unit = { render() }
 
     override val view: View = LinearLayout(shop.context).apply {
         orientation = LinearLayout.VERTICAL
@@ -43,13 +62,41 @@ internal class ShopAccount(private val shop: DemoShop) : ShopScreen {
             },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         )
+        addView(
+            logIn,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                setMargins(padding, padding, padding, 0)
+            }
+        )
         addView(screen, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         // The Header above takes the status bar; the screen keeps clear of the navigation bar.
         onSystemBars { _, bottom -> setPadding(0, 0, 0, bottom) }
+        addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                session.addListener(sessionListener)
+                render()
+            }
+
+            override fun onViewDetachedFromWindow(v: View) {
+                session.removeListener(sessionListener)
+            }
+        })
+    }
+
+    init {
+        render()
+    }
+
+    private fun render() {
+        val state = accountStateOf(session.user?.let { it.copy(phone = demoPhoneText(it.phone)) })
+        screen.profile = state.profile
+        screen.onLogout = if (state.signedIn) shop.auth::logout else null
+        logIn.visibility = if (state.signedIn) View.GONE else View.VISIBLE
     }
 
     private companion object {
         const val ACCOUNT_TITLE_TEXT = "Account"
+        const val LOG_IN_TEXT = "Log in"
     }
 }
 

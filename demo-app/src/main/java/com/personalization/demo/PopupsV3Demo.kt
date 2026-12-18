@@ -14,9 +14,10 @@ internal object DemoScreens {
     const val SEARCH = "search"
     const val CART = "cart"
     const val ORDER_PLACED = "order_placed"
-    // "account", "favorites" and "subscriptions" — the kit's screens report them themselves
-    // (PersonalizationAccountScreen.screenName, PersonalizationFavoritesScreen.screenName,
-    // PersonalizationSubscriptionsScreen.screenName).
+    // "account", "favorites", "subscriptions", "login" and "registration" — the kit's screens report them
+    // themselves (PersonalizationAccountScreen.screenName, PersonalizationFavoritesScreen.screenName,
+    // PersonalizationSubscriptionsScreen.screenName, PersonalizationLoginScreen.screenName,
+    // PersonalizationRegistrationScreen.screenName).
 
     // The other tabs of the full demo; its first tab, the API one, is its home.
     const val UI_KIT = "ui_kit"

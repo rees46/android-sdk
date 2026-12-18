@@ -420,6 +420,12 @@ private fun BlocksShowcase(shopId: String) {
         Exhibit("Orders screens — a current order: totals, Repeat and Cancel", edgeToEdge = true) { ctx ->
             ctx.orderScreen(finished = false)
         }
+        Exhibit("Login screen — the phone, then the code (000000 is wrong)", edgeToEdge = true) { ctx ->
+            ctx.loginScreen()
+        }
+        Exhibit("Registration screen — the form, the code, You are registered", edgeToEdge = true) { ctx ->
+            ctx.registrationScreen()
+        }
     }
 }
 

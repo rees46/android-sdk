@@ -13,7 +13,9 @@ import com.personalization.demo.openGameLink
 import com.personalization.ui.PersonalizationTheme
 import com.personalization.ui.components.PersonalizationProduct
 import com.personalization.ui.components.PersonalizationToast
+import com.personalization.ui.widgets.PersonalizationAuthSource
 import com.personalization.ui.widgets.PersonalizationFavorites
+import com.personalization.ui.widgets.PersonalizationRegistrationForm
 import com.personalization.ui.widgets.PersonalizationSearchResultsScreen
 
 /**
@@ -29,7 +31,9 @@ import com.personalization.ui.widgets.PersonalizationSearchResultsScreen
  * - Account ([ShopAccount]) — the kit's account main screen, from the Header's account button;
  * - Orders ([ShopOrdersList]) and an order ([ShopOrderDetails]) — the kit's orders screens, from Account;
  * - Favorites ([ShopFavorites]) — the kit's favorites screen, from Account;
- * - Subscriptions ([ShopSubscriptions]) — the kit's subscriptions screen, from Account.
+ * - Subscriptions ([ShopSubscriptions]) — the kit's subscriptions screen, from Account;
+ * - Log in ([ShopLogin]) and Sign up ([ShopRegistration]) — the kit's screens of a code from an SMS, on the
+ *   demo's stub of codes ([DemoAuthSource]), from Account's "Log in".
  *
  * Every screen has the kit's Header on top ([header]): the shop's title, the cart with the number of
  * units in it and the account button, which opens Account. Home has the instant search field under
@@ -42,7 +46,8 @@ import com.personalization.ui.widgets.PersonalizationSearchResultsScreen
  * recommender blocks, Category and Search — follows it. "Add to cart" anywhere puts a snapshot of the
  * product into the cart and shows the kit's toast. Attribution of the recommender block is set by the
  * block itself before it hands over a product. The orders are the shop's "backend" ([ShopOrders]): those
- * placed in the cart, kept on the device, and with [shopSecret] the customer's orders of the server.
+ * placed in the cart, kept on the device, and with [shopSecret] the customer's orders of the server. Who is
+ * signed in is the demo's own too ([ShopSession]), kept on the device; a sign-in writes the profile ([ShopAuth]).
  */
 internal class DemoShop(
     val context: Context,
@@ -72,6 +77,12 @@ internal class DemoShop(
 
     /** The shop's orders for the kit's orders screens: one per shop for the whole process, like the cart. */
     val orders: ShopOrders get() = stores.orders
+
+    /** Who is signed in, and the profile written on a sign-in: one per shop for the whole process, like the cart. */
+    val auth: ShopAuth get() = stores.auth
+
+    /** The codes of the login and the registration: the demo's stub, no SMS and no network. */
+    val authSource: PersonalizationAuthSource = DemoAuthSource()
 
     /**
      * Code of the shop screen on top, for popups v3; `null` — the screen reports its own code (the kit's
@@ -117,6 +128,22 @@ internal class DemoShop(
      */
     fun repeat(anchor: View, orderId: String) {
         if (cart.repeat(orders.linesOf(orderId))) open(ShopRoute.Cart) else PersonalizationToast.show(anchor, NOT_ADDED_TEXT)
+    }
+
+    /** Signed in by a code: the customer is kept and the profile written, then Account again. */
+    fun signedIn(phone: String) {
+        auth.signedIn(phone)
+        backToAccount()
+    }
+
+    /** Registered: the customer with the name and the e-mail is kept and the profile written, then Account again. */
+    fun registered(form: PersonalizationRegistrationForm) {
+        auth.registered(form)
+        backToAccount()
+    }
+
+    private fun backToAccount() {
+        if (!navigator.popTo(ShopRoute.Account)) navigator.replace(ShopRoute.Account)
     }
 
     /** System back; `false` — the shop is at Home with nothing open. */
@@ -172,6 +199,8 @@ internal class DemoShop(
         ShopRoute.Subscriptions -> HeaderedScreen(this, ShopSubscriptions(this))
         ShopRoute.Orders -> HeaderedScreen(this, ShopOrdersList(this))
         is ShopRoute.Order -> HeaderedScreen(this, ShopOrderDetails(this, route))
+        ShopRoute.Login -> HeaderedScreen(this, ShopLogin(this))
+        ShopRoute.Registration -> HeaderedScreen(this, ShopRegistration(this))
     }
 
     private companion object {
@@ -184,7 +213,8 @@ internal class DemoShop(
             val cart: CartStore,
             val favorites: PersonalizationFavorites,
             val server: SdkCartServer,
-            val orders: ShopOrders
+            val orders: ShopOrders,
+            val auth: ShopAuth
         )
 
         private val stores = mutableMapOf<String, Stores>()
@@ -207,7 +237,8 @@ internal class DemoShop(
                     history = OrderHistory(storage, log = { Log.w(TAG, it) }),
                     server = secret?.let { SdkOrdersServer(sdk, it) },
                     log = { Log.w(TAG, it) }
-                )
+                ),
+                auth = ShopAuth(ShopSession(storage, log = { Log.w(TAG, it) }), SdkShopProfile(sdk))
             ).also { it.cart.restore(server) }
         }
     }

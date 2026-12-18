@@ -20,11 +20,13 @@ internal sealed class ShopRoute {
     object Subscriptions : ShopRoute()
     object Orders : ShopRoute()
     data class Order(val id: String) : ShopRoute()
+    object Login : ShopRoute()
+    object Registration : ShopRoute()
 
     /**
      * Code of the screen for popups v3 (`sdk.popups.screenOpened`). `null` — the screen reports its own:
-     * the kit's account, favorites, subscriptions and orders screens send `account`, `favorites`,
-     * `subscriptions`, `orders` and `order` themselves on every showing.
+     * the kit's account, favorites, subscriptions, orders, login and registration screens send `account`,
+     * `favorites`, `subscriptions`, `orders`, `order`, `login` and `registration` themselves on every showing.
      */
     val screen: String?
         get() = when (this) {
@@ -39,6 +41,8 @@ internal sealed class ShopRoute {
             Subscriptions -> null
             Orders -> null
             is Order -> null
+            Login -> null
+            Registration -> null
         }
 
     /** Three strings per route, so the stack fits a plain string list in the saved state. */
@@ -54,6 +58,8 @@ internal sealed class ShopRoute {
         Subscriptions -> listOf(SUBSCRIPTIONS, "", "")
         Orders -> listOf(ORDERS, "", "")
         is Order -> listOf(ORDER, id, "")
+        Login -> listOf(LOGIN, "", "")
+        Registration -> listOf(REGISTRATION, "", "")
     }
 
     companion object {
@@ -68,6 +74,8 @@ internal sealed class ShopRoute {
         private const val SUBSCRIPTIONS = "subscriptions"
         private const val ORDERS = "orders"
         private const val ORDER = "order"
+        private const val LOGIN = "login"
+        private const val REGISTRATION = "registration"
 
         fun of(fields: List<String>): ShopRoute? = when (fields.getOrNull(0)) {
             HOME -> Home
@@ -81,6 +89,8 @@ internal sealed class ShopRoute {
             SUBSCRIPTIONS -> Subscriptions
             ORDERS -> Orders
             ORDER -> Order(fields[1])
+            LOGIN -> Login
+            REGISTRATION -> Registration
             else -> null
         }
     }
@@ -156,6 +166,23 @@ internal class ShopNavigator(
             container.removeView(top.screen.view)
         }
         push(route)
+    }
+
+    /**
+     * Back to [route]: every screen above the nearest one of it goes. `false` — [route] is not in the stack, nothing
+     * changes.
+     */
+    fun popTo(route: ShopRoute): Boolean {
+        val index = stack.indexOfLast { it.route == route }
+        if (index < 0) return false
+        if (index == stack.lastIndex) return true
+        while (stack.size > index + 1) {
+            val top = stack.removeAt(stack.lastIndex)
+            container.removeView(top.screen.view)
+        }
+        stack.last().screen.view.visibility = View.VISIBLE
+        onTop(stack.last().route)
+        return true
     }
 
     /** Back to Home: every screen above it goes. */

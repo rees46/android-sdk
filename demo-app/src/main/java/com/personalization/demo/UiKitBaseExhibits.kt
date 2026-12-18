@@ -90,6 +90,8 @@ internal fun FieldExhibits() {
             ctx.field(PersonalizationInputField.Size.SM, PersonalizationInputField.Type.SELECT) { text = "Size 42"; isEnabled = false }
         )
     }
+    Exhibit("Code Field — empty, a whole code, 4 digits") { ctx -> ctx.codeFields() }
+    Exhibit("Code Field — error: Danger cells and Wrong code, cleared by the next digit") { ctx -> ctx.codeFieldWithError() }
     Exhibit("Field Label and Field Message — LG / MD / SM, default · danger · disabled") { ctx ->
         ctx.column(
             *PersonalizationFieldLabel.Size.values().map { size ->

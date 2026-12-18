@@ -1,0 +1,264 @@
+package com.personalization.demo.shop
+
+import android.util.Log
+import android.view.View
+import android.widget.FrameLayout
+import com.personalization.SDK
+import com.personalization.api.OnApiCallbackListener
+import com.personalization.api.params.ProfileParams
+import com.personalization.ui.widgets.PersonalizationAccountProfile
+import com.personalization.ui.widgets.PersonalizationAuthPurpose
+import com.personalization.ui.widgets.PersonalizationAuthResult
+import com.personalization.ui.widgets.PersonalizationAuthSource
+import com.personalization.ui.widgets.PersonalizationLoginScreen
+import com.personalization.ui.widgets.PersonalizationRegistrationForm
+import com.personalization.ui.widgets.PersonalizationRegistrationScreen
+import kotlinx.coroutines.delay
+import org.json.JSONObject
+
+/** The code the demo's stub takes for a wrong one; any other whole code is right. */
+internal const val WRONG_DEMO_CODE = "000000"
+
+/** How long the stub "sends" and "checks" a code, so the screens show their loaders. */
+internal const val DEMO_AUTH_DELAY_MS = 500L
+
+/** The hint under the demo's login and registration forms: no SMS goes anywhere. */
+internal const val DEMO_CODE_NOTE = "Demo: no SMS is sent. Any 6 digits sign you in; 000000 is a wrong code."
+
+/**
+ * The demo's source of codes, without any network: a code "goes" in [delayMs], and [WRONG_DEMO_CODE] is wrong while
+ * any other is right. A real host asks its backend here, or the loyalty program's OTP (`otp/send`, `otp/check`), which
+ * needs the shop's secret and so stays on the trusted side.
+ */
+internal class DemoAuthSource(private val delayMs: Long = DEMO_AUTH_DELAY_MS) : PersonalizationAuthSource {
+
+    override suspend fun sendCode(phone: String, purpose: PersonalizationAuthPurpose): PersonalizationAuthResult {
+        delay(delayMs)
+        return PersonalizationAuthResult.Ok
+    }
+
+    override suspend fun checkCode(phone: String, code: String, purpose: PersonalizationAuthPurpose): PersonalizationAuthResult {
+        delay(delayMs)
+        return if (code == WRONG_DEMO_CODE) PersonalizationAuthResult.WrongCode else PersonalizationAuthResult.Ok
+    }
+}
+
+/** The phone on the code step: a Russian number of 11 digits as "+7 (912) 345-67-89", any other as typed. */
+internal fun demoPhoneText(raw: String): String {
+    val digits = raw.filter(Char::isDigit)
+    if (digits.length != 11 || (digits[0] != '7' && digits[0] != '8')) return raw
+    return "+7 (${digits.substring(1, 4)}) ${digits.substring(4, 7)}-${digits.substring(7, 9)}-${digits.substring(9, 11)}"
+}
+
+/** The customer signed in on this device: the phone, and after a registration the name and e-mail. */
+internal data class ShopUser(val phone: String, val name: String? = null, val email: String? = null)
+
+/**
+ * Who is signed in to the demo shop, kept on the device as JSON under [KEY] next to the cart. "Log out" forgets it
+ * and only it: the device's favorites, cart and orders stay, `deleteUserCredentials` is not called. A stored value
+ * that does not parse is no one.
+ */
+internal class ShopSession(private val storage: ShopStorage, private val log: (String) -> Unit = {}) {
+
+    private val listeners = mutableListOf<() -> Unit>()
+
+    var user: ShopUser? = read()
+        private set
+
+    /** Signed in by a code: the phone only. */
+    fun signIn(phone: String) = save(ShopUser(phone))
+
+    /** Registered: the phone, the name and the e-mail of the form. */
+    fun register(form: PersonalizationRegistrationForm) =
+        save(ShopUser(form.phone, form.name.takeIf { it.isNotBlank() }, form.email?.takeIf { it.isNotBlank() }))
+
+    fun logout() {
+        user = null
+        storage.remove(KEY)
+        listeners.toList().forEach { it() }
+    }
+
+    fun addListener(listener: () -> Unit) {
+        listeners += listener
+    }
+
+    fun removeListener(listener: () -> Unit) {
+        listeners -= listener
+    }
+
+    private fun save(next: ShopUser) {
+        user = next
+        storage.write(KEY, toJson(next))
+        listeners.toList().forEach { it() }
+    }
+
+    private fun read(): ShopUser? {
+        val text = try {
+            storage.read(KEY)
+        } catch (error: Exception) {
+            log("session: the stored value cannot be read: $error")
+            null
+        } ?: return null
+        return try {
+            fromJson(text)
+        } catch (error: Exception) {
+            log("session: the stored value does not parse, no one is signed in")
+            null
+        }
+    }
+
+    companion object {
+        const val KEY = "demo_shop_user"
+
+        fun toJson(user: ShopUser): String = JSONObject().apply {
+            put("phone", user.phone)
+            user.name?.let { put("name", it) }
+            user.email?.let { put("email", it) }
+        }.toString()
+
+        fun fromJson(text: String): ShopUser? {
+            val json = JSONObject(text)
+            val phone = json.optString("phone").takeIf { it.isNotBlank() } ?: return null
+            return ShopUser(
+                phone = phone,
+                name = json.optString("name").takeIf { it.isNotBlank() },
+                email = json.optString("email").takeIf { it.isNotBlank() }
+            )
+        }
+    }
+}
+
+/** Where the demo writes the customer's profile on a sign-in: an interface, so the flow is tested with a fake. */
+internal interface ShopProfile {
+    /** Writes what there is; `null` — not sent. */
+    fun set(phone: String?, email: String?, name: String?)
+}
+
+/**
+ * The profile through the SDK: `profile/set` with the phone, the e-mail and the first name, as the loyalty app's
+ * profile has them. The demo runs on the SDK's legacy core, where the `sdk.profile.set` namespace is not served
+ * (`NotInitialized`), so it is the legacy core's call of the same request, `sdk.profile(ProfileParams)`. A failure
+ * is only logged, without the customer's data.
+ */
+internal class SdkShopProfile(private val sdk: SDK) : ShopProfile {
+
+    override fun set(phone: String?, email: String?, name: String?) {
+        val params = ProfileParams.Builder().apply {
+            phone?.let { put(PHONE, it) }
+            email?.let { put(EMAIL, it) }
+            name?.let { put(FIRST_NAME, it) }
+        }.build()
+        val fields = listOfNotNull(phone?.let { PHONE }, email?.let { EMAIL }, name?.let { FIRST_NAME })
+        sdk.profile(params, object : OnApiCallbackListener() {
+            override fun onSuccess(response: JSONObject?) {
+                Log.d(TAG, "profile set: $fields")
+            }
+
+            override fun onError(code: Int, msg: String?) {
+                Log.w(TAG, "profile set failed: $code, fields $fields")
+            }
+        })
+    }
+
+    private companion object {
+        const val TAG = "ShopProfile"
+        const val PHONE = "phone"
+        const val EMAIL = "email"
+        const val FIRST_NAME = "first_name"
+    }
+}
+
+/**
+ * The demo's sign-in: the session on the device and the profile through the SDK. A signed-in customer writes the
+ * phone; a registered one the phone, the e-mail (when given) and the name. "Log out" forgets the session only.
+ */
+internal class ShopAuth(val session: ShopSession, private val profile: ShopProfile) {
+
+    fun signedIn(phone: String) {
+        session.signIn(phone)
+        profile.set(phone = phone, email = null, name = null)
+    }
+
+    fun registered(form: PersonalizationRegistrationForm) {
+        session.register(form)
+        val user = session.user ?: return
+        profile.set(phone = user.phone, email = user.email, name = user.name)
+    }
+
+    fun logout() = session.logout()
+}
+
+/** What Account shows: the profile card of the signed-in customer, or "Log in" in its place. */
+internal data class AccountState(val profile: PersonalizationAccountProfile?, val signedIn: Boolean)
+
+/** A customer with a name: the name and the phone under it; with the phone only: the phone. No one: "Log in". */
+internal fun accountStateOf(user: ShopUser?): AccountState {
+    user ?: return AccountState(profile = null, signedIn = false)
+    val name = user.name?.takeIf { it.isNotBlank() }
+    return AccountState(
+        profile = PersonalizationAccountProfile(name = name ?: user.phone, details = if (name != null) user.phone else null),
+        signedIn = true
+    )
+}
+
+/**
+ * Log in (Figma, page PersonalAccount: Login / Form and the code): the kit's login screen on the demo's stub. A
+ * signed-in customer goes back to Account; "Create an account" opens the registration. It reports its own code
+ * `login`. The system back on the code step is the phone step again (the kit's screen does that itself).
+ */
+internal class ShopLogin(private val shop: DemoShop) : ShopScreen {
+
+    private val screen = PersonalizationLoginScreen(shop.context).apply {
+        shopId = shop.shopId
+        source = shop.authSource
+        formatPhone = ::demoPhoneText
+        noteText = DEMO_CODE_NOTE
+        onBack = { shop.close() }
+        onRegister = { shop.open(ShopRoute.Registration) }
+        onSignedIn = { phone -> shop.signedIn(phone) }
+        onError = { error -> Log.w(TAG, "login: ${error.message ?: error.cause?.message}") }
+    }
+
+    override val view: View = FrameLayout(shop.context).apply {
+        setBackgroundColor(context.pageBackground())
+        addView(screen, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        // The Header above takes the status bar; the screen keeps clear of the navigation bar and the keyboard.
+        onSystemBars { _, bottom -> setPadding(0, 0, 0, bottom) }
+    }
+
+    override fun onBack(): Boolean = screen.back()
+
+    private companion object {
+        const val TAG = "ShopLogin"
+    }
+}
+
+/**
+ * Sign up (Figma, page PersonalAccount: Registration / Form, the code and Success): the kit's registration screen on
+ * the demo's stub. Continue of the success keeps the customer's phone, name and e-mail and goes back to Account. It
+ * reports its own code `registration`.
+ */
+internal class ShopRegistration(private val shop: DemoShop) : ShopScreen {
+
+    private val screen = PersonalizationRegistrationScreen(shop.context).apply {
+        shopId = shop.shopId
+        source = shop.authSource
+        formatPhone = ::demoPhoneText
+        noteText = DEMO_CODE_NOTE
+        onBack = { shop.close() }
+        onRegistered = { form -> shop.registered(form) }
+        onError = { error -> Log.w(TAG, "registration: ${error.message ?: error.cause?.message}") }
+    }
+
+    override val view: View = FrameLayout(shop.context).apply {
+        setBackgroundColor(context.pageBackground())
+        addView(screen, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        onSystemBars { _, bottom -> setPadding(0, 0, 0, bottom) }
+    }
+
+    override fun onBack(): Boolean = screen.back()
+
+    private companion object {
+        const val TAG = "ShopRegistration"
+    }
+}
