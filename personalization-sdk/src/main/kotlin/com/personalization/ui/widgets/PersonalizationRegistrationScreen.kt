@@ -50,8 +50,8 @@ import kotlinx.coroutines.CoroutineDispatcher
  *
  * Тексты чекбоксов заменяемые; ссылкой текст согласия чекбокс кита сделать не умеет, поэтому обработчика ссылки
  * нет. «Назад» заголовка и системное «назад» на шаге кода возвращают к анкете (она остаётся как была); на анкете
- * «назад» заголовка — [onBack] (только с ним); на успехе «назад» заголовка нет, системное — хоста ([back] даёт
- * `false`).
+ * «назад» заголовка — [onBack] (только с ним), системное — хоста; на успехе «назад» заголовка нет, а системное — то же,
+ * что «Continue» ([onRegistered] с анкетой): покупатель уже зарегистрирован, и уход назад не должен его потерять.
  *
  * Коды — только от хоста ([source]), кит не зовёт сервер REES46 и ничего не хранит; что делать с анкетой (вступление
  * в программу, профиль), решает хост. Без источника поля есть, кнопки неактивны, в лог — предупреждение при каждом
@@ -253,8 +253,12 @@ class PersonalizationRegistrationScreen @JvmOverloads constructor(
             render()
         }
 
-    /** «Continue» на шаге успеха: анкета, по которой покупатель зарегистрирован. */
+    /** «Continue» на шаге успеха (и системное «назад» там же): анкета, по которой покупатель зарегистрирован. */
     var onRegistered: ((PersonalizationRegistrationForm) -> Unit)? = null
+        set(value) {
+            field = value
+            core.updateBack()
+        }
 
     /** Ответ `error` источника (или его исключение) на любом шаге. */
     var onError: ((PersonalizationAuthResult.Error) -> Unit)? = null
@@ -272,7 +276,7 @@ class PersonalizationRegistrationScreen @JvmOverloads constructor(
         this,
         LOG_NAME,
         goBack = ::back,
-        canGoBack = { step == Step.CODE },
+        canGoBack = { step == Step.CODE || (step == Step.SUCCESS && form != null && onRegistered != null) },
         onShowing = ::warnWithoutSource
     )
     internal val codeStep = AuthCodeStep(context, core)
@@ -352,7 +356,7 @@ class PersonalizationRegistrationScreen @JvmOverloads constructor(
         successState.tone = PersonalizationState.Tone.SUCCESS
         successState.title = successText
         successState.actionText = continueText
-        successState.onAction = { form?.let { onRegistered?.invoke(it) } }
+        successState.onAction = ::continueRegistered
         content.addView(successState, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
 
         content.addView(noteView, matchWrap().apply { topMargin = padding })
@@ -384,10 +388,11 @@ class PersonalizationRegistrationScreen @JvmOverloads constructor(
     fun attach(sdk: SDK) = core.attach(sdk)
 
     /**
-     * Шаг назад: с кода — к анкете (она как была, ответы в пути отбрасываются). `false` — на анкете и на успехе:
-     * уходить с экрана решает хост.
+     * Шаг назад: с кода — к анкете (она как была, ответы в пути отбрасываются); на успехе — «Continue»
+     * ([onRegistered] с анкетой; без обработчика — `false`). `false` на анкете: уходить с экрана решает хост.
      */
     fun back(): Boolean {
+        if (step == Step.SUCCESS) return continueRegistered()
         if (step != Step.CODE) return false
         core.cancelRequests()
         codeStep.stop()
@@ -474,6 +479,14 @@ class PersonalizationRegistrationScreen @JvmOverloads constructor(
         if (!field.danger && field.message == null) return
         field.danger = false
         field.message = null
+    }
+
+    /** «Continue»: анкета хосту. `false` — некому отдать. */
+    private fun continueRegistered(): Boolean {
+        val form = form ?: return false
+        val handler = onRegistered ?: return false
+        handler(form)
+        return true
     }
 
     private fun succeed() {

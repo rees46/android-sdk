@@ -262,10 +262,25 @@ class PersonalizationRegistrationScreenTest {
     }
 
     @Test
-    fun `on the success step back is the host's`() {
+    fun `on the success step the system back is Continue, so the registered customer is not lost`() {
+        val screen = onCode(newsletter = true)
+        screen.typeCode("123456")
+        source.answer(Ok)
+        assertTrue(activity.onBackPressedDispatcher.hasEnabledCallbacks())
+        activity.onBackPressedDispatcher.onBackPressed()
+        val form = PersonalizationRegistrationForm("Oleg", "+79123456789", "oleg@shop.test", newsletter = true)
+        assertEquals(listOf(form), registered)
+        assertTrue(screen.back())
+        assertEquals(listOf(form, form), registered)
+        assertEquals(Step.SUCCESS, screen.step)
+    }
+
+    @Test
+    fun `on the success step without onRegistered back is the host's`() {
         val screen = onCode()
         screen.typeCode("123456")
         source.answer(Ok)
+        screen.onRegistered = null
         assertFalse(screen.back())
         assertFalse(activity.onBackPressedDispatcher.hasEnabledCallbacks())
         assertEquals(Step.SUCCESS, screen.step)
