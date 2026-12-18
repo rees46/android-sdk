@@ -169,9 +169,9 @@ class PushEventsTest {
     }
 
     /**
-     * Until the new core has handed [sdk] the `/init` answer, up to 5 s. The core turns the state READY before
-     * it opens the gate its requests and the queue wait at, and hands the answer over after both: right after
-     * READY a refused shop's gate may still be shut, after the answer's flag (null until then) never.
+     * Until the new core has handed [sdk] the `/init` answer, up to 5 s: its flag is null until then. The core
+     * hands it over once the gate its requests and the queue wait at and the state have both turned: after it a
+     * refused shop's gate is never shut.
      */
     private fun awaitAnswerHandedOver(sdk: SDK) = runBlocking {
         withTimeout(5_000) { while (sdk.popupsV3InitFlag == null) delay(10) }

@@ -167,9 +167,9 @@ class SdkInstanceTest {
     }
 
     /**
-     * Until the new core has handed [sdk] the `/init` answer, up to 5 s. The core turns the state READY before
-     * it opens the gate its requests wait at, and hands the answer over after both: a request made right after
-     * READY may still find a refused shop's gate shut, one made after the answer's flag (null until then) never.
+     * Until the new core has handed [sdk] the `/init` answer, up to 5 s: its flag is null until then. The core
+     * hands it over once the gate its requests wait at and the state have both turned: a request made after it
+     * never finds a refused shop's gate shut.
      */
     private fun awaitAnswerHandedOver(sdk: SDK) = runBlocking {
         withTimeout(5_000) { while (sdk.popupsV3InitFlag == null) delay(10) }
