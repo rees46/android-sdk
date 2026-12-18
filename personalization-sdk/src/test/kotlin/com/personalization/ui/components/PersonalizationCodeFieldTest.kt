@@ -8,6 +8,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Looper
 import android.text.InputType
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
@@ -134,6 +135,52 @@ class PersonalizationCodeFieldTest {
         assertEquals(2, field.editText.selectionStart)
         field.type("3")
         assertEquals("123", field.code)
+    }
+
+    @Test
+    fun `no selection — a range or a long press with an empty clipboard leave the cursor at the end, no handles`() {
+        val field = field()
+        field.type("123")
+        field.editText.setSelection(0, 2)
+        assertEquals(3, field.editText.selectionStart)
+        assertEquals(3, field.editText.selectionEnd)
+
+        clipboard().clearPrimaryClip()
+        field.editText.performLongClick()
+        assertEquals(3, field.editText.selectionStart)
+        assertEquals(3, field.editText.selectionEnd)
+        assertFalse(field.editText.isCursorVisible)
+        field.type("4")
+        assertEquals("1234", field.code)
+    }
+
+    // --- Touch ----------------------------------------------------------------------------------------
+
+    @Test
+    fun `the input covers the whole row of cells, as high as a cell`() {
+        val field = field()
+        field.measured(360)
+        val row = field.cellsRow
+        assertEquals(row.height, field.editText.height)
+        val rowAt = IntArray(2).also(row::getLocationInWindow)
+        val inputAt = IntArray(2).also(field.editText::getLocationInWindow)
+        assertEquals(rowAt[1], inputAt[1])
+        assertTrue(field.editText.width >= row.width)
+    }
+
+    @Test
+    fun `a tap in the middle of a cell, low in it, puts the focus in the field`() {
+        // A context without the AppCompat theme, whose EditText style alone makes a field focusable by a touch.
+        val field = field()
+        val cell = cells(field)[4]
+        val cellAt = IntArray(2).also(cell::getLocationInWindow)
+        val fieldAt = IntArray(2).also(field::getLocationInWindow)
+        val x = (cellAt[0] - fieldAt[0] + cell.width / 2).toFloat()
+        val y = (cellAt[1] - fieldAt[1] + cell.height * 3 / 4).toFloat()
+        assertFalse(field.editText.hasFocus())
+        field.touch(MotionEvent.ACTION_DOWN, x, y)
+        field.touch(MotionEvent.ACTION_UP, x, y)
+        assertTrue(field.editText.hasFocus())
     }
 
     // --- A whole code at once --------------------------------------------------------------------------

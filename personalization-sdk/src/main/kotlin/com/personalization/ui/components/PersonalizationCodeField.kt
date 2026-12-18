@@ -38,9 +38,10 @@ import com.personalization.ui.PersonalizationTheme
  * 36 × 56; [length], кратная 3, — группы по 3 с зазором 4 внутри и 16 между ними, иначе одна группа. Узкому полю
  * ячейки уступают ширину. В 16 под ячейками — сообщение ошибки 18/28 Semantic/Danger по центру.
  *
- * Ввод — одно поле [editText] поверх ячеек: клавиатура цифровая, принимаются только цифры, лишнее отрезается.
- * Вставка из буфера (долгое нажатие) и автозаполнение кода из SMS раскладывают код по ячейкам: вставленный
- * целый код заменяет набранное. Стирание назад убирает последнюю цифру; курсор всегда в конце.
+ * Ввод — одно поле [editText] поверх ячеек и во всю высоту их ряда: касание любой ячейки ставит в него фокус.
+ * Клавиатура цифровая, принимаются только цифры, лишнее отрезается. Вставка из буфера (долгое нажатие) и
+ * автозаполнение кода из SMS раскладывают код по ячейкам: вставленный целый код заменяет набранное. Стирание назад
+ * убирает последнюю цифру; курсор всегда в конце.
  *
  * - [onChange] — каждый ввод пользователя; [onComplete] — набраны все [length] цифр (один раз на набор).
  * - [danger] — ошибка: ячейки в Danger и под ними [errorText] («Wrong code»). Снимается сама при следующем вводе.
@@ -82,6 +83,9 @@ class PersonalizationCodeField @JvmOverloads constructor(
     /** Набраны все [length] цифр — один раз на набор; стёр и набрал снова — снова. */
     var onComplete: ((String) -> Unit)? = null
 
+    /** Для экранов кита: любая смена набранного, и ввода, и программная, — после [onChange] и [onComplete]. */
+    internal var onCodeChanged: ((String) -> Unit)? = null
+
     /** Ошибка: ячейки в Danger, под ними [errorText]. Снимается при следующем вводе и [clear]. */
     var danger: Boolean = false
         set(value) {
@@ -120,7 +124,7 @@ class PersonalizationCodeField @JvmOverloads constructor(
         cellsRow.layoutDirection = View.LAYOUT_DIRECTION_LTR
         cellsFrame.addView(cellsRow, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL))
 
-        // Поле ввода поверх ячеек и во всю их ширину: нажатие ставит фокус, долгое — вставку.
+        // Поле ввода поверх ячеек, во всю их ширину и высоту: нажатие ставит фокус, долгое — вставку.
         editText.background = null
         editText.setPadding(0, 0, 0, 0)
         editText.setTextColor(Color.TRANSPARENT)
@@ -130,11 +134,15 @@ class PersonalizationCodeField @JvmOverloads constructor(
         editText.isSingleLine = true
         editText.inputType = InputType.TYPE_CLASS_NUMBER
         editText.gravity = Gravity.CENTER
+        // Касание ставит фокус и без стиля поля в теме хоста (его даёт только тема AppCompat).
+        editText.isFocusableInTouchMode = true
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             editText.setAutofillHints(AUTOFILL_HINT_SMS_OTP)
             editText.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_YES
         }
-        cellsFrame.addView(editText, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        // Высота — ряда: FrameLayout по содержимому растягивает единственного MATCH_PARENT-ребёнка только до его
+        // собственной высоты, и поле осталось бы в строку над верхом ячеек.
+        cellsFrame.addView(editText, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, kitDp(CELL_HEIGHT_DP)))
         addView(cellsFrame, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         messageView.kitText(18, 28)
@@ -226,10 +234,13 @@ class PersonalizationCodeField @JvmOverloads constructor(
         val changed = next != typed
         typed = next
         renderCells()
-        if (!changed || programmatic) return
-        if (danger) danger = false
-        onChange?.invoke(next)
-        if (next.length == length) onComplete?.invoke(next)
+        if (!changed) return
+        if (!programmatic) {
+            if (danger) danger = false
+            onChange?.invoke(next)
+            if (next.length == length) onComplete?.invoke(next)
+        }
+        onCodeChanged?.invoke(next)
     }
 
     private fun buildCells() {
