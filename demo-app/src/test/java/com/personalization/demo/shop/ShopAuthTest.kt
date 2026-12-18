@@ -76,6 +76,18 @@ class ShopAuthTest {
         assertEquals("+1 212 555 0100", demoPhoneText("+1 212 555 0100"))
     }
 
+    @Test
+    fun `the phone — empty asks for it, 10 to 15 digits pass, other lengths are not valid`() {
+        assertEquals("Enter your phone number", demoPhoneError(""))
+        assertEquals("Enter your phone number", demoPhoneError("   "))
+        assertNull(demoPhoneError("9123456789"))
+        assertNull(demoPhoneError("+7 (912) 345-67-89"))
+        assertNull(demoPhoneError("+123 456 789 012 345"))
+        assertEquals("Enter a valid phone number", demoPhoneError("912345678"))
+        assertEquals("Enter a valid phone number", demoPhoneError("+1234567890123456"))
+        assertEquals("Enter a valid phone number", demoPhoneError("phone"))
+    }
+
     // --- The session -----------------------------------------------------------------------------------------
 
     @Test

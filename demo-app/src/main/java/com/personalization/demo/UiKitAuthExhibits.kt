@@ -4,6 +4,7 @@ import android.content.Context
 import android.view.View
 import com.personalization.demo.shop.DEMO_CODE_NOTE
 import com.personalization.demo.shop.DemoAuthSource
+import com.personalization.demo.shop.demoPhoneError
 import com.personalization.demo.shop.demoPhoneText
 import com.personalization.ui.components.PersonalizationCodeField
 import com.personalization.ui.components.PersonalizationToast
@@ -34,6 +35,7 @@ internal fun Context.codeFieldWithError(): View = PersonalizationCodeField(this)
 internal fun Context.loginScreen(): View = PersonalizationLoginScreen(this).apply {
     screenName = null
     source = DemoAuthSource()
+    validatePhone = ::demoPhoneError
     formatPhone = ::demoPhoneText
     noteText = DEMO_CODE_NOTE
     onBack = { PersonalizationToast.show(this, "Back") }
@@ -45,6 +47,7 @@ internal fun Context.loginScreen(): View = PersonalizationLoginScreen(this).appl
 internal fun Context.registrationScreen(): View = PersonalizationRegistrationScreen(this).apply {
     screenName = null
     source = DemoAuthSource()
+    validatePhone = ::demoPhoneError
     formatPhone = ::demoPhoneText
     noteText = DEMO_CODE_NOTE
     onBack = { PersonalizationToast.show(this, "Back") }

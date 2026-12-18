@@ -48,6 +48,22 @@ internal class DemoAuthSource(private val delayMs: Long = DEMO_AUTH_DELAY_MS) : 
     }
 }
 
+/**
+ * The demo's check of a phone, the same on the four platforms: empty — "Enter your phone number", 10 to 15 digits —
+ * good, any other — "Enter a valid phone number".
+ */
+internal fun demoPhoneError(raw: String): String? {
+    if (raw.isBlank()) return DEMO_EMPTY_PHONE_TEXT
+    val digits = raw.count(Char::isDigit)
+    return if (digits in DEMO_PHONE_DIGITS) null else DEMO_INVALID_PHONE_TEXT
+}
+
+internal const val DEMO_EMPTY_PHONE_TEXT = "Enter your phone number"
+internal const val DEMO_INVALID_PHONE_TEXT = "Enter a valid phone number"
+
+/** How many digits a phone has, with the country code: E.164 allows 15 at most, a national number has 10. */
+internal val DEMO_PHONE_DIGITS = 10..15
+
 /** The phone on the code step: a Russian number of 11 digits as "+7 (912) 345-67-89", any other as typed. */
 internal fun demoPhoneText(raw: String): String {
     val digits = raw.filter(Char::isDigit)
@@ -216,6 +232,7 @@ internal class ShopLogin(private val shop: DemoShop) : ShopScreen {
     private val screen = PersonalizationLoginScreen(shop.context).apply {
         shopId = shop.shopId
         source = shop.authSource
+        validatePhone = ::demoPhoneError
         formatPhone = ::demoPhoneText
         noteText = DEMO_CODE_NOTE
         onBack = { shop.close() }
@@ -248,6 +265,7 @@ internal class ShopRegistration(private val shop: DemoShop) : ShopScreen {
     private val screen = PersonalizationRegistrationScreen(shop.context).apply {
         shopId = shop.shopId
         source = shop.authSource
+        validatePhone = ::demoPhoneError
         formatPhone = ::demoPhoneText
         noteText = DEMO_CODE_NOTE
         onBack = { shop.close() }
