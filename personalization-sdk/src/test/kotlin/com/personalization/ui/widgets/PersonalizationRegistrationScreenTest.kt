@@ -1,0 +1,337 @@
+package com.personalization.ui.widgets
+
+import android.text.InputType
+import androidx.activity.ComponentActivity
+import com.personalization.R
+import com.personalization.SDK
+import com.personalization.SdkRegistry
+import com.personalization.ui.components.PersonalizationButton
+import com.personalization.ui.components.PersonalizationCheckbox.CheckState
+import com.personalization.ui.components.PersonalizationState
+import com.personalization.ui.components.descendants
+import com.personalization.ui.widgets.PersonalizationAuthResult.Error
+import com.personalization.ui.widgets.PersonalizationAuthResult.Ok
+import com.personalization.ui.widgets.PersonalizationAuthResult.WrongCode
+import com.personalization.ui.widgets.PersonalizationRegistrationScreen.Step
+import kotlinx.coroutines.Dispatchers
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * The registration screen on a source answered by hand: the form with its errors under the fields, Sign up off
+ * without the consent, the code step, the success step whose Continue hands the form over with the newsletter
+ * choice, back, no source, and the screen code for popups v3.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28])
+class PersonalizationRegistrationScreenTest {
+
+    private lateinit var sdk: SDK
+    private val screens = mutableListOf<String>()
+    private val registered = mutableListOf<PersonalizationRegistrationForm>()
+    private val errors = mutableListOf<Error>()
+    private val source = HandSource()
+    private lateinit var activity: ComponentActivity
+
+    @Before
+    fun setUp() {
+        SdkRegistry.reset()
+        sdk = screensSdk(screens)
+    }
+
+    @After
+    fun tearDown() = SdkRegistry.reset()
+
+    private fun shown(
+        source: PersonalizationAuthSource? = this.source,
+        configure: PersonalizationRegistrationScreen.() -> Unit = {}
+    ): PersonalizationRegistrationScreen {
+        val (activity, screen) = inWindow { context ->
+            PersonalizationRegistrationScreen(context).apply {
+                dispatcher = Dispatchers.Unconfined
+                this.source = source
+                onRegistered = { registered += it }
+                onError = { errors += it }
+                configure()
+                attach(sdk)
+            }
+        }
+        this.activity = activity
+        return screen
+    }
+
+    private fun PersonalizationRegistrationScreen.fill(name: String = "Oleg", phone: String = "+79123456789", email: String = "") {
+        nameField.text = name
+        phoneField.text = phone
+        emailField.text = email
+    }
+
+    private fun PersonalizationRegistrationScreen.consent() {
+        consentCheckbox.performClick()
+    }
+
+    /** The form filled, consented and sent: the code step. */
+    private fun onCode(
+        email: String = "oleg@shop.test",
+        newsletter: Boolean = false,
+        configure: PersonalizationRegistrationScreen.() -> Unit = {}
+    ): PersonalizationRegistrationScreen {
+        val screen = shown(configure = configure)
+        screen.fill(email = email)
+        screen.consent()
+        if (newsletter) screen.newsletterCheckbox.performClick()
+        screen.signUpButton.performClick()
+        source.answer(Ok)
+        return screen
+    }
+
+    private fun PersonalizationRegistrationScreen.typeCode(code: String) {
+        codeField.editText.setText(code)
+        idle()
+    }
+
+    // --- The form -------------------------------------------------------------------------------------
+
+    @Test
+    fun `the form — Name, Phone, E-mail, the two checkboxes, Sign up`() {
+        val screen = shown()
+        assertEquals(Step.FORM, screen.step)
+        assertEquals("Sign up", screen.title.text.toString())
+        assertEquals(listOf("Name", "Phone", "E-mail"), listOf(screen.nameField, screen.phoneField, screen.emailField).map { it.label.toString() })
+        assertEquals("I agree to the processing of personal data", screen.consentCheckbox.text.toString())
+        assertEquals("I want to receive news and offers", screen.newsletterCheckbox.text.toString())
+        assertEquals(CheckState.UNCHECKED, screen.consentCheckbox.checkState)
+        assertEquals(CheckState.UNCHECKED, screen.newsletterCheckbox.checkState)
+        assertEquals("Sign up", screen.signUpButton.text.toString())
+        assertEquals(InputType.TYPE_CLASS_PHONE, screen.phoneField.editText.inputType)
+        assertEquals(
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+            screen.emailField.editText.inputType
+        )
+    }
+
+    @Test
+    fun `Sign up is off until the consent is ticked`() {
+        val screen = shown()
+        screen.fill()
+        assertFalse(screen.signUpButton.isEnabled)
+        screen.signUpButton.performClick()
+        screen.signUp()
+        assertTrue(source.calls.isEmpty())
+
+        screen.consent()
+        assertTrue(screen.signUpButton.isEnabled)
+        screen.consent()
+        assertFalse(screen.signUpButton.isEnabled)
+    }
+
+    @Test
+    fun `the errors stand under their fields, as Form error, and go with an edit`() {
+        val screen = shown()
+        screen.fill(name = " ", phone = "", email = "oleg@shop")
+        screen.consent()
+        screen.signUpButton.performClick()
+        assertTrue(source.calls.isEmpty())
+        assertTrue(screen.nameField.danger)
+        assertEquals("Enter your name", screen.nameField.message.toString())
+        assertTrue(screen.phoneField.danger)
+        assertEquals("Enter your phone number", screen.phoneField.message.toString())
+        assertTrue(screen.emailField.danger)
+        assertEquals("Enter a valid e-mail", screen.emailField.message.toString())
+        // The first wrong field gets the focus.
+        assertTrue(screen.nameField.editText.hasFocus())
+
+        screen.nameField.text = "Oleg"
+        assertFalse(screen.nameField.danger)
+        assertNull(screen.nameField.message)
+        assertTrue(screen.phoneField.danger)
+    }
+
+    @Test
+    fun `an e-mail is not needed, a typed one must look like x@y_z`() {
+        assertTrue(PersonalizationRegistrationScreen.isEmail("a@b.c"))
+        assertFalse(PersonalizationRegistrationScreen.isEmail("a@b"))
+        assertFalse(PersonalizationRegistrationScreen.isEmail("a b@c.d"))
+        assertFalse(PersonalizationRegistrationScreen.isEmail("@b.c"))
+
+        val screen = shown()
+        screen.fill(email = "")
+        screen.consent()
+        screen.signUpButton.performClick()
+        assertFalse(screen.emailField.danger)
+        assertEquals(listOf("send +79123456789 REGISTRATION"), source.calls)
+    }
+
+    @Test
+    fun `the host's check of the phone`() {
+        val screen = shown { validatePhone = { raw -> if (raw.startsWith("+7")) null else "Only Russian numbers" } }
+        screen.fill(phone = "+1 212 555")
+        screen.consent()
+        screen.signUpButton.performClick()
+        assertEquals("Only Russian numbers", screen.phoneField.message.toString())
+        assertTrue(source.calls.isEmpty())
+    }
+
+    @Test
+    fun `a failed send stays on the form, with the toast and onError`() {
+        val screen = shown()
+        screen.fill()
+        screen.consent()
+        screen.signUpButton.performClick()
+        assertTrue(screen.signUpLoader.isVisibleOnScreen())
+        assertFalse(screen.nameField.isEnabled)
+        source.answer(Error())
+        assertEquals(Step.FORM, screen.step)
+        assertEquals(listOf("Something went wrong. Try again."), toasts(screen))
+        assertEquals(1, errors.size)
+        assertTrue(screen.nameField.isEnabled)
+        assertNull(screen.form)
+    }
+
+    // --- Code and success -----------------------------------------------------------------------------
+
+    @Test
+    fun `the code goes for registration, ok is the success step`() {
+        val screen = onCode()
+        assertEquals(Step.CODE, screen.step)
+        assertEquals("We sent an SMS with a confirmation code to +79123456789", screen.codeStep.sentView.text.toString())
+        screen.typeCode("123456")
+        assertEquals("check +79123456789 123456 REGISTRATION", source.calls.last())
+        source.answer(Ok)
+        assertEquals(Step.SUCCESS, screen.step)
+        assertTrue(screen.successState.isVisibleOnScreen())
+        assertFalse(screen.codeStep.isVisibleOnScreen())
+        assertEquals("You are registered", screen.successState.title.toString())
+        assertEquals(R.drawable.personalization_ic_check_rosette, screen.successState.icon)
+        assertEquals(PersonalizationState.Tone.SUCCESS, screen.successState.tone)
+        assertEquals("Continue", screen.successState.actionText.toString())
+        assertFalse(screen.title.showBack)
+        assertTrue(registered.isEmpty())
+    }
+
+    @Test
+    fun `Continue hands the form over, with the newsletter choice`() {
+        val screen = onCode(newsletter = true)
+        screen.typeCode("123456")
+        source.answer(Ok)
+        screen.successState.descendants<PersonalizationButton>().single().performClick()
+        assertEquals(listOf(PersonalizationRegistrationForm("Oleg", "+79123456789", "oleg@shop.test", newsletter = true)), registered)
+    }
+
+    @Test
+    fun `without an e-mail and without the newsletter the form says so`() {
+        val screen = onCode(email = "")
+        screen.typeCode("123456")
+        source.answer(Ok)
+        screen.successState.descendants<PersonalizationButton>().single().performClick()
+        assertEquals(listOf(PersonalizationRegistrationForm("Oleg", "+79123456789", null, newsletter = false)), registered)
+    }
+
+    @Test
+    fun `wrongCode and error on the code step`() {
+        val screen = onCode()
+        screen.typeCode("000000")
+        source.answer(WrongCode)
+        assertTrue(screen.codeField.danger)
+        assertEquals(Step.CODE, screen.step)
+
+        screen.typeCode("111111")
+        source.answer(Error("Server is down"))
+        assertEquals("", screen.codeField.code)
+        assertEquals(listOf("Server is down"), toasts(screen))
+        assertEquals(1, errors.size)
+    }
+
+    @Test
+    fun `back from the code step is the form as it was`() {
+        val screen = onCode()
+        assertTrue(activity.onBackPressedDispatcher.hasEnabledCallbacks())
+        activity.onBackPressedDispatcher.onBackPressed()
+        assertEquals(Step.FORM, screen.step)
+        assertEquals("Oleg", screen.nameField.text.toString())
+        assertEquals(CheckState.CHECKED, screen.consentCheckbox.checkState)
+        assertFalse(activity.onBackPressedDispatcher.hasEnabledCallbacks())
+    }
+
+    @Test
+    fun `on the success step back is the host's`() {
+        val screen = onCode()
+        screen.typeCode("123456")
+        source.answer(Ok)
+        assertFalse(screen.back())
+        assertFalse(activity.onBackPressedDispatcher.hasEnabledCallbacks())
+        assertEquals(Step.SUCCESS, screen.step)
+    }
+
+    @Test
+    fun `a late check after going back is not read`() {
+        val screen = onCode()
+        screen.typeCode("123456")
+        screen.title.onBack?.invoke()
+        source.answer(Ok)
+        assertEquals(Step.FORM, screen.step)
+    }
+
+    // --- No source, texts, screen code ----------------------------------------------------------------
+
+    @Test
+    fun `without a source the form is there and Sign up is off, nothing breaks`() {
+        val screen = shown(source = null)
+        screen.fill()
+        screen.consent()
+        assertFalse(screen.signUpButton.isEnabled)
+        screen.signUp()
+        assertEquals(Step.FORM, screen.step)
+    }
+
+    @Test
+    fun `the host's texts of the checkboxes and the success`() {
+        val screen = shown {
+            consentText = "Согласен на обработку данных"
+            newsletterText = "Хочу получать новости"
+            successText = "Вы зарегистрированы"
+            continueText = "Продолжить"
+        }
+        assertEquals("Согласен на обработку данных", screen.consentCheckbox.text.toString())
+        assertEquals("Хочу получать новости", screen.newsletterCheckbox.text.toString())
+        assertEquals("Вы зарегистрированы", screen.successState.title.toString())
+        assertEquals("Продолжить", screen.successState.actionText.toString())
+    }
+
+    @Test
+    fun `every showing reports registration`() {
+        val screen = shown()
+        assertEquals(listOf("registration"), screens)
+        showAgain(screen)
+        assertEquals(listOf("registration", "registration"), screens)
+    }
+
+    @Test
+    fun `the focused field and Sign up are scrolled above a short window`() {
+        val screen = shown()
+        // A window cut by the keyboard: the screen is 300 high.
+        screen.layoutParams = screen.layoutParams.apply { height = (300 * screen.resources.displayMetrics.density).toInt() }
+        idle()
+        screen.emailField.editText.requestFocus()
+        idle()
+        val scroll = screen.getChildAt(0) as android.widget.ScrollView
+        // The scroll goes smoothly: Robolectric draws no frames, so the animation is stepped by hand to its end.
+        passMillis(1000)
+        scroll.computeScroll()
+        idle()
+        val button = IntArray(2).also { screen.signUpButton.getLocationInWindow(it) }
+        val window = IntArray(2).also { scroll.getLocationInWindow(it) }
+        val bottom = button[1] + screen.signUpButton.height
+        assertTrue("Sign up ends at $bottom, the scroll at ${window[1] + scroll.height}", bottom <= window[1] + scroll.height)
+        val field = IntArray(2).also { screen.emailField.getLocationInWindow(it) }
+        assertTrue(field[1] >= window[1])
+    }
+}
