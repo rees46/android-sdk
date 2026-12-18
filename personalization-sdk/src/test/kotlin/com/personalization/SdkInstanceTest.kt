@@ -485,6 +485,49 @@ class SdkInstanceTest {
         assertEquals(listOf("S" to true), heard)
     }
 
+    @OptIn(BridgeApi::class)
+    @Test
+    fun `on the new core a cancelled init answer listener hears nothing more, not even the answer on its way`() {
+        val main = HeldMain()
+        val inFlight = AtomicInteger()
+        val first = AtomicInteger()
+        val kept = AtomicInteger()
+        val sdk = SDK().apply { dispatchers = CoreDispatchers(main = { main }) }
+        val inFlightHandle = sdk.onInitAnswer { inFlight.incrementAndGet() }
+        val firstHandle = sdk.onInitAnswer { first.incrementAndGet() }
+        sdk.onInitAnswer { kept.incrementAndGet() }
+        sdk.initializeWith(context, config(), coreV2 = true)
+        nextRequest("init")
+        awaitAnswerHandedOver(sdk)
+        // The answer was applied and its signal is on its way: nothing runs on the main thread before this.
+        inFlightHandle.cancel()
+        while (kept.get() < 1 && main.runNext()) Unit
+        assertEquals(listOf(0, 1, 1), listOf(inFlight.get(), first.get(), kept.get()))
+
+        firstHandle.cancel()
+        // A later answer: the shop's check.
+        assertEquals(true, (sdk.core as CoreV2).init?.checkShop())
+        nextRequest("init")
+        while (kept.get() < 2 && main.runNext()) Unit
+
+        assertEquals(listOf(0, 1, 2), listOf(inFlight.get(), first.get(), kept.get()))
+    }
+
+    @OptIn(BridgeApi::class)
+    @Test
+    fun `on the new core an init answer listener that throws is logged, and the others still hear it on the main thread`() {
+        val main = HeldMain()
+        val heard = CopyOnWriteArrayList<Boolean>()
+        val sdk = SDK().apply { dispatchers = CoreDispatchers(main = { main }) }
+        sdk.onInitAnswer { throw IllegalStateException("the bridge's init answer listener") }
+        sdk.onInitAnswer { heard += Looper.myLooper() == Looper.getMainLooper() }
+        sdk.initializeWith(context, config(), coreV2 = true)
+        while (heard.isEmpty() && main.runNext()) Unit
+
+        assertEquals(listOf(true), heard)
+        assertEquals(1, logged.count { it.code == LogCodes.CALLBACK_FAILED && it.message == "An init answer listener threw" })
+    }
+
     @Test
     fun `on the new core the v3 clients check the session's window and take the live sid`() {
         var seance = "S1"

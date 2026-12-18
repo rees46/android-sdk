@@ -541,6 +541,52 @@ open class SDK {
         }
     }
 
+    /** A bridge's listener of an applied `/init` answer ([onInitAnswer]); a cancelled one hears nothing more. */
+    private class InitAnswerListener(val listener: () -> Unit) {
+        @Volatile
+        var active = true
+    }
+
+    /** The bridges' listeners of an applied `/init` answer ([onInitAnswer]). */
+    private val initAnswerListeners = CopyOnWriteArrayList<InitAnswerListener>()
+
+    /**
+     * For the bridges: [listener] hears, on the main thread, every `/init` answer the new core applied — a
+     * fresh one, and the saved one the instance works on while `/init` is repeated — once the answer's flags
+     * (`search.agentEnabled` among them) are set, until the handle is cancelled. An answer may change them
+     * while neither [state] nor the session changes (a stored `did` is ready at once, and its `/init` may keep
+     * the `sid`): a bridge that keeps a copy of them reads them again here. The legacy core does not call it.
+     * May be set before the instance is initialized. An exception it throws is logged as `callback_failed`.
+     */
+    @BridgeApi
+    fun onInitAnswer(listener: () -> Unit): Cancellable {
+        val subscription = InitAnswerListener(listener)
+        initAnswerListeners += subscription
+        return Cancellable {
+            subscription.active = false
+            initAnswerListeners -= subscription
+        }
+    }
+
+    /** Tells the bridges' listeners on the main thread that an `/init` answer was applied; one that throws is logged. */
+    private fun initAnswerApplied() {
+        val targets = initAnswerListeners.toList()
+        if (targets.isEmpty()) return
+        calls.launch {
+            withContext(dispatchers.main) {
+                targets.forEach { target ->
+                    // Cancelled while the answer was on its way.
+                    if (!target.active) return@forEach
+                    try {
+                        target.listener()
+                    } catch (e: Exception) {
+                        log(LogLevel.ERROR, LogCodes.CALLBACK_FAILED, "An init answer listener threw", throwable = e)
+                    }
+                }
+            }
+        }
+    }
+
     /** The app's callbacks on this shop's pushes ([setPushCallbacks]). */
     @Volatile
     internal var pushCallbacks: PushCallbacks? = null
@@ -1102,13 +1148,18 @@ open class SDK {
             },
             hooks = object : InitHooks {
                 override fun onAnswer(answer: JSONObject, fresh: Boolean) {
-                    agentSearchEnabled = answer.optJSONObject(INIT_SEARCH)?.optString(INIT_BLANK_MODE) == BLANK_MODE_AGENT
-                    val response = answer.mapToSdkInitResponse()
-                    // A popup is shown from a fresh answer only, never again from the saved one.
-                    if (fresh) response?.popupDto?.let { inAppNotificationManager.shopPopUp(popupDto = it) }
-                    val flag = response?.popupsV3 == true
-                    popupsV3InitFlag = flag
-                    popupsV3?.onInit(flag)
+                    try {
+                        agentSearchEnabled = answer.optJSONObject(INIT_SEARCH)?.optString(INIT_BLANK_MODE) == BLANK_MODE_AGENT
+                        val response = answer.mapToSdkInitResponse()
+                        // A popup is shown from a fresh answer only, never again from the saved one.
+                        if (fresh) response?.popupDto?.let { inAppNotificationManager.shopPopUp(popupDto = it) }
+                        val flag = response?.popupsV3 == true
+                        popupsV3InitFlag = flag
+                        popupsV3?.onInit(flag)
+                    } finally {
+                        // Last, once the flags are set; a popup that failed does not keep it from the bridges.
+                        initAnswerApplied()
+                    }
                 }
 
                 override fun onUsable() {
