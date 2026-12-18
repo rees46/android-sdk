@@ -34,9 +34,9 @@ import com.personalization.ui.PersonalizationTheme
  * (679:23558) и «Code error» (678:20547). Своего символа в секции Components у поля нет: ячейки берут токены Input
  * Field LG (Input 205:10194) — фон Background/Input (у неактивного Background/Input Disabled), рамка 1 Line/Input,
  * у ячейки, куда пойдёт следующая цифра, — Line/Input Focus, при ошибке — Semantic/Danger; радиус Button LG (12,
- * как у Input Field LG), цифра 2XL 24/36 Text/Primary. Ячейка 36 × 56; [length], кратная 3, — группы по 3 с
- * зазором 4 внутри и 16 между ними, иначе одна группа. Узкому полю ячейки уступают ширину. В 16 под ячейками —
- * сообщение ошибки ([PersonalizationFieldMessage] LG в Danger, по центру).
+ * как у Input Field LG), цифра 2XL 24/36 Text/Primary по центру; пустая ячейка показывает «_» в Text/Hint. Ячейка
+ * 36 × 56; [length], кратная 3, — группы по 3 с зазором 4 внутри и 16 между ними, иначе одна группа. Узкому полю
+ * ячейки уступают ширину. В 16 под ячейками — сообщение ошибки 18/28 Semantic/Danger по центру.
  *
  * Ввод — одно поле [editText] поверх ячеек: клавиатура цифровая, принимаются только цифры, лишнее отрезается.
  * Вставка из буфера (долгое нажатие) и автозаполнение кода из SMS раскладывают код по ячейкам: вставленный
@@ -98,7 +98,7 @@ class PersonalizationCodeField @JvmOverloads constructor(
 
     private val cellsFrame = FrameLayout(context)
     internal val cellsRow = CellsRow(context)
-    internal val messageView = PersonalizationFieldMessage(context)
+    internal val messageView = PersonalizationTextView(context)
 
     private var typed = ""
 
@@ -137,8 +137,8 @@ class PersonalizationCodeField @JvmOverloads constructor(
         cellsFrame.addView(editText, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         addView(cellsFrame, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-        messageView.size = PersonalizationFieldLabel.Size.LG
-        messageView.state = PersonalizationFieldLabel.State.DANGER
+        messageView.kitText(18, 28)
+        messageView.kitTextColor(R.color.personalization_semantic_danger)
         messageView.gravity = Gravity.CENTER_HORIZONTAL
         messageView.isVisible = false
         // Появившуюся ошибку чтец произносит сам, как у Input Field.
@@ -283,7 +283,7 @@ class PersonalizationCodeField @JvmOverloads constructor(
         }
     }
 
-    /** Ячейка одной цифры. */
+    /** Ячейка одной цифры; пустая показывает «_» в Text/Hint, как в макете. */
     @SuppressLint("ViewConstructor")
     internal class CellView(context: Context) : AppCompatTextView(context) {
         private var key: Int? = null
@@ -291,12 +291,15 @@ class PersonalizationCodeField @JvmOverloads constructor(
         init {
             gravity = Gravity.CENTER
             kitText(24, 36)
+            hint = PLACEHOLDER
+            setHintTextColor(kitColor(R.color.personalization_text_hint))
             isFocusable = false
             isClickable = false
         }
 
         fun render(enabled: Boolean, focused: Boolean, danger: Boolean) {
             kitTextColor(if (enabled) R.color.personalization_text_primary else R.color.personalization_text_hint)
+            setHintTextColor(kitColor(R.color.personalization_text_hint))
             val next = (if (enabled) 1 else 0) or (if (focused) 2 else 0) or (if (danger) 4 else 0)
             if (next == key) return
             key = next
@@ -374,6 +377,9 @@ class PersonalizationCodeField @JvmOverloads constructor(
     companion object {
         const val DEFAULT_LENGTH = 6
         const val DEFAULT_ERROR_TEXT = "Wrong code"
+
+        /** Что видно в пустой ячейке. */
+        internal const val PLACEHOLDER = "_"
 
         /** Ячеек в группе: код из 6 цифр — две группы по 3. */
         private const val GROUP = 3

@@ -21,6 +21,9 @@ import java.time.Duration
 /** A source of codes whose every answer the test gives by hand; it keeps what it was asked, in order. */
 internal class HandSource : PersonalizationAuthSource {
     val calls = mutableListOf<String>()
+
+    /** The form of every checkCode, in order: null for the login. */
+    val checkedForms = mutableListOf<PersonalizationRegistrationForm?>()
     private val answers = mutableListOf<CompletableDeferred<PersonalizationAuthResult>>()
 
     /** Calls whose answer is still on its way. */
@@ -31,8 +34,14 @@ internal class HandSource : PersonalizationAuthSource {
         return CompletableDeferred<PersonalizationAuthResult>().also { answers += it }.await()
     }
 
-    override suspend fun checkCode(phone: String, code: String, purpose: PersonalizationAuthPurpose): PersonalizationAuthResult {
+    override suspend fun checkCode(
+        phone: String,
+        code: String,
+        purpose: PersonalizationAuthPurpose,
+        form: PersonalizationRegistrationForm?
+    ): PersonalizationAuthResult {
         calls += "check $phone $code $purpose"
+        checkedForms += form
         return CompletableDeferred<PersonalizationAuthResult>().also { answers += it }.await()
     }
 
@@ -58,7 +67,12 @@ internal class InstantSource(private val code: String = "123456") : Personalizat
         return PersonalizationAuthResult.Ok
     }
 
-    override suspend fun checkCode(phone: String, code: String, purpose: PersonalizationAuthPurpose): PersonalizationAuthResult {
+    override suspend fun checkCode(
+        phone: String,
+        code: String,
+        purpose: PersonalizationAuthPurpose,
+        form: PersonalizationRegistrationForm?
+    ): PersonalizationAuthResult {
         calls += "check $phone $code $purpose"
         return if (code == this.code) PersonalizationAuthResult.Ok else PersonalizationAuthResult.WrongCode
     }

@@ -42,8 +42,8 @@ import kotlinx.coroutines.CoroutineDispatcher
  *    «Enter your phone number». Ошибка снимается при правке поля. Затем `sendCode(phone, LOGIN)`: пока он идёт,
  *    кнопка с загрузчиком, поле неактивно.
  * 2. **Код** ([Step.CODE]): иконка `check-rosette`, текст [codeSentText] с телефоном в виде [formatPhone], поле кода,
- *    кнопка [confirmText] «Confirm» и таймер повтора [resendInText] / ссылка [resendText] (см. шаг кода у
- *    [PersonalizationAuthSource]). Ответ `ok` — [onSignedIn] с телефоном, как его ввёл покупатель; экрана успеха
+ *    кнопка [confirmText] «Confirm» и таймер повтора [resendInText] / ссылка [resendText]; `checkCode(phone, code,
+ *    LOGIN, null)`. Ответ `ok` — [onSignedIn] с телефоном, как его ввёл покупатель; экрана успеха
  *    нет. `wrongCode` — ошибка поля [wrongCodeText]; `error` — тост с сообщением (без него — [errorText]), поле
  *    очищается, [onError].
  *
@@ -292,7 +292,8 @@ class PersonalizationLoginScreen @JvmOverloads constructor(
         codeStep.onOk = { onSignedIn?.invoke(codeStep.phone) }
         codeStep.onFailure = ::fail
         codeField.errorText = wrongCodeText
-        content.addView(codeStep, matchWrap().apply { topMargin = kitDimen(R.dimen.personalization_spacing_xl3) })
+        // Иконка шага — в 16 под заголовком.
+        content.addView(codeStep, matchWrap().apply { topMargin = padding })
 
         content.addView(noteView, matchWrap().apply { topMargin = padding })
 
@@ -371,7 +372,7 @@ class PersonalizationLoginScreen @JvmOverloads constructor(
             if (result == PersonalizationAuthResult.Ok) {
                 step = Step.CODE
                 render()
-                codeStep.start(raw, formatPhone?.invoke(raw) ?: raw, PersonalizationAuthPurpose.LOGIN)
+                codeStep.start(raw, formatPhone?.invoke(raw) ?: raw, PersonalizationAuthPurpose.LOGIN, form = null)
             } else {
                 render()
                 fail(result as? PersonalizationAuthResult.Error ?: PersonalizationAuthResult.Error())

@@ -77,10 +77,16 @@ interface PersonalizationAuthSource {
     suspend fun sendCode(phone: String, purpose: PersonalizationAuthPurpose): PersonalizationAuthResult
 
     /**
-     * Проверить [code] для [phone]: `Ok`, `WrongCode` или `Error`. Анкету регистрации экран сюда не передаёт —
-     * она приходит хосту в [PersonalizationRegistrationScreen.onRegistered] после успеха.
+     * Проверить [code] для [phone]: `Ok`, `WrongCode` или `Error`. [form] — анкета регистрации
+     * ([PersonalizationAuthPurpose.REGISTRATION]): хост может завести покупателя, когда код верный, не дожидаясь
+     * «Continue»; у входа — `null`. После успеха та же анкета приходит в [PersonalizationRegistrationScreen.onRegistered].
      */
-    suspend fun checkCode(phone: String, code: String, purpose: PersonalizationAuthPurpose): PersonalizationAuthResult
+    suspend fun checkCode(
+        phone: String,
+        code: String,
+        purpose: PersonalizationAuthPurpose,
+        form: PersonalizationRegistrationForm?
+    ): PersonalizationAuthResult
 }
 
 /** Анкета регистрации: как её заполнил покупатель, без пробелов по краям; e-mail не обязателен. */
@@ -287,19 +293,26 @@ internal fun showKeyboard(view: View) {
 }
 
 /**
+ * Цвет иконки `check-rosette` на шаге кода и на успехе регистрации: Brand/Primary, общий у четырёх платформ
+ * (в макете цвет иконки не задан токеном).
+ */
+internal val AUTH_ICON_COLOR = R.color.personalization_brand_primary
+
+/**
  * Шаг «код» экранов входа и регистрации. Источник: Figma, PersonalAccount — «Registration» (678:20330), «Submit
- * code» (678:20467), «Code error» (678:20547), «Code fill» (679:23558). Сверху иконка `check-rosette` (80, Semantic/
- * Success), под ней текст 16/24 Text/Secondary о том, куда ушёл код; через 24 — поле [PersonalizationCodeField],
- * через 24 — кнопка Primary LG на всю ширину, через 16 — таймер повтора 14/20 Text/Hint или ссылка повтора.
+ * code» (678:20467), «Code error» (678:20547), «Code fill» (679:23558). Сверху вниз, всё через 16: иконка
+ * `check-rosette` 80 по центру ([AUTH_ICON_COLOR]); текст LG 18/28 Text/Secondary по центру о том, куда ушёл код;
+ * ячейки [PersonalizationCodeField] (при ошибке под ними «Wrong code» 18/28 Danger); кнопка Primary LG 48 на всю
+ * ширину; строка повтора 28 по центру — таймер 18/28 Text/Hint или ссылка 18/28 Brand/Primary.
  *
  * Таймер: «Resend code in 30 s» и вниз по секунде; на нуле — ссылка «Send the code again», она снова зовёт
- * `sendCode` и, когда код ушёл, запускает таймер заново. Кнопка активна, когда код набран; набор последней цифры
- * отправляет код сразу. Пока идёт проверка, кнопка с загрузчиком, поле неактивно.
+ * `sendCode` и, когда код ушёл, запускает таймер заново с пустым полем. Кнопка активна, когда код набран; набор
+ * последней цифры отправляет код сразу. Пока идёт проверка, кнопка с загрузчиком, поле неактивно.
  */
 @SuppressLint("ViewConstructor")
 internal class AuthCodeStep(context: Context, private val core: AuthScreenCore) : LinearLayout(context) {
 
-    private val iconView = AppCompatImageView(context)
+    internal val iconView = AppCompatImageView(context)
     internal val sentView = PersonalizationTextView(context)
     val codeField = PersonalizationCodeField(context)
     internal val confirmButton = PersonalizationButton(context)
@@ -343,6 +356,10 @@ internal class AuthCodeStep(context: Context, private val core: AuthScreenCore) 
     var purpose: PersonalizationAuthPurpose = PersonalizationAuthPurpose.LOGIN
         private set
 
+    /** Анкета регистрации для `checkCode`; у входа `null`. */
+    var form: PersonalizationRegistrationForm? = null
+        private set
+
     var phone: String = ""
         private set
     private var shownPhone: CharSequence = ""
@@ -361,18 +378,19 @@ internal class AuthCodeStep(context: Context, private val core: AuthScreenCore) 
         orientation = VERTICAL
         gravity = Gravity.CENTER_HORIZONTAL
 
-        iconView.kitIcon(R.drawable.personalization_ic_check_rosette, R.color.personalization_semantic_success)
+        val gap = kitDimen(R.dimen.personalization_spacing_xl)
+        iconView.kitIcon(R.drawable.personalization_ic_check_rosette, AUTH_ICON_COLOR)
         iconView.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         addView(iconView, LayoutParams(kitDp(ICON_DP), kitDp(ICON_DP)))
 
-        sentView.kitText(16, 24)
+        sentView.kitText(18, 28)
         sentView.kitTextColor(R.color.personalization_text_secondary)
         sentView.gravity = Gravity.CENTER
-        addView(sentView, matchWrap().apply { topMargin = kitDimen(R.dimen.personalization_spacing_xl) })
+        addView(sentView, matchWrap().apply { topMargin = gap })
 
         codeField.onChange = { render() }
         codeField.onComplete = { check() }
-        addView(codeField, matchWrap().apply { topMargin = kitDimen(R.dimen.personalization_spacing_xl3) })
+        addView(codeField, matchWrap().apply { topMargin = gap })
 
         val confirmFrame = FrameLayout(context)
         confirmButton.size = PersonalizationButton.Size.LG
@@ -387,28 +405,32 @@ internal class AuthCodeStep(context: Context, private val core: AuthScreenCore) 
             FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL)
                 .apply { marginEnd = kitDimen(R.dimen.personalization_spacing_xl) }
         )
-        addView(confirmFrame, matchWrap().apply { topMargin = kitDimen(R.dimen.personalization_spacing_xl3) })
+        addView(confirmFrame, matchWrap().apply { topMargin = gap })
 
-        resendInfo.kitText(14, 20)
+        resendInfo.kitText(18, 28)
         resendInfo.kitTextColor(R.color.personalization_text_hint)
         resendInfo.gravity = Gravity.CENTER
-        addView(resendInfo, matchWrap().apply { topMargin = kitDimen(R.dimen.personalization_spacing_xl) })
+        addView(resendInfo, matchWrap().apply { topMargin = gap })
 
+        // Ссылка той же строки 28, что и таймер, в цвете бренда.
         resendLink.text = resendText
+        resendLink.kitText(18, 28, emphasized = true)
+        resendLink.kitTextColor(R.color.personalization_brand_primary)
         resendLink.gravity = Gravity.CENTER
         resendLink.kitRole(android.widget.Button::class.java)
         resendLink.setOnClickListener { resend() }
         addView(resendLink, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-            topMargin = kitDimen(R.dimen.personalization_spacing_xl)
+            topMargin = gap
         })
         render()
     }
 
-    /** Код ушёл на [phone]: пустое поле, таймер с начала, фокус в поле. */
-    fun start(phone: String, shownPhone: CharSequence, purpose: PersonalizationAuthPurpose) {
+    /** Код ушёл на [phone]: пустое поле, таймер с начала, фокус в поле. [form] — анкета регистрации, у входа `null`. */
+    fun start(phone: String, shownPhone: CharSequence, purpose: PersonalizationAuthPurpose, form: PersonalizationRegistrationForm?) {
         this.phone = phone
         this.shownPhone = shownPhone
         this.purpose = purpose
+        this.form = form
         checking = false
         resending = false
         codeField.clear()
@@ -451,9 +473,10 @@ internal class AuthCodeStep(context: Context, private val core: AuthScreenCore) 
         val phone = phone
         val code = codeField.code
         val purpose = purpose
+        val form = form
         checking = true
         render()
-        core.request({ source.checkCode(phone, code, purpose) }) { result ->
+        core.request({ source.checkCode(phone, code, purpose, form) }) { result ->
             checking = false
             when (result) {
                 PersonalizationAuthResult.Ok -> {
@@ -475,7 +498,7 @@ internal class AuthCodeStep(context: Context, private val core: AuthScreenCore) 
         }
     }
 
-    /** «Send the code again»: новый `sendCode`; ушёл — таймер с начала. */
+    /** «Send the code again»: новый `sendCode`; ушёл — таймер с начала и пустое поле: старые цифры ни к чему. */
     fun resend() {
         val source = source()
         if (source == null || resending || remainingSeconds() > 0) return
@@ -485,9 +508,15 @@ internal class AuthCodeStep(context: Context, private val core: AuthScreenCore) 
         render()
         core.request({ source.sendCode(phone, purpose) }) { result ->
             resending = false
-            if (result == PersonalizationAuthResult.Ok) restartTimer()
-            render()
-            if (result != PersonalizationAuthResult.Ok) onFailure(result as? PersonalizationAuthResult.Error ?: PersonalizationAuthResult.Error())
+            if (result == PersonalizationAuthResult.Ok) {
+                codeField.clear()
+                restartTimer()
+                render()
+                if (core.shown) showKeyboard(codeField.editText)
+            } else {
+                render()
+                onFailure(result as? PersonalizationAuthResult.Error ?: PersonalizationAuthResult.Error())
+            }
         }
     }
 

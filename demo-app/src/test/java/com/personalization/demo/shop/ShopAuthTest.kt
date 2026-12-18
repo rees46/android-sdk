@@ -43,9 +43,11 @@ class ShopAuthTest {
     fun `the stub takes 000000 for a wrong code and any other for a right one`() = runBlocking {
         val source = DemoAuthSource(delayMs = 0)
         PersonalizationAuthPurpose.values().forEach { purpose ->
-            assertEquals(PersonalizationAuthResult.WrongCode, source.checkCode("79123456789", WRONG_DEMO_CODE, purpose))
-            assertEquals(PersonalizationAuthResult.Ok, source.checkCode("79123456789", "123456", purpose))
-            assertEquals(PersonalizationAuthResult.Ok, source.checkCode("79123456789", "000001", purpose))
+            val form = PersonalizationRegistrationForm("Anna", "79123456789", null, newsletter = false)
+                .takeIf { purpose == PersonalizationAuthPurpose.REGISTRATION }
+            assertEquals(PersonalizationAuthResult.WrongCode, source.checkCode("79123456789", WRONG_DEMO_CODE, purpose, form))
+            assertEquals(PersonalizationAuthResult.Ok, source.checkCode("79123456789", "123456", purpose, form))
+            assertEquals(PersonalizationAuthResult.Ok, source.checkCode("79123456789", "000001", purpose, form))
         }
         assertEquals("000000", WRONG_DEMO_CODE)
     }
@@ -55,7 +57,7 @@ class ShopAuthTest {
         assertEquals(500L, DEMO_AUTH_DELAY_MS)
         val source = DemoAuthSource()
         assertNull(withTimeoutOrNull(200) { source.sendCode("79123456789", PersonalizationAuthPurpose.LOGIN) })
-        assertNull(withTimeoutOrNull(200) { source.checkCode("79123456789", "123456", PersonalizationAuthPurpose.LOGIN) })
+        assertNull(withTimeoutOrNull(200) { source.checkCode("79123456789", "123456", PersonalizationAuthPurpose.LOGIN, null) })
         assertEquals(PersonalizationAuthResult.Ok, source.sendCode("79123456789", PersonalizationAuthPurpose.LOGIN))
     }
 

@@ -37,7 +37,12 @@ internal class DemoAuthSource(private val delayMs: Long = DEMO_AUTH_DELAY_MS) : 
         return PersonalizationAuthResult.Ok
     }
 
-    override suspend fun checkCode(phone: String, code: String, purpose: PersonalizationAuthPurpose): PersonalizationAuthResult {
+    override suspend fun checkCode(
+        phone: String,
+        code: String,
+        purpose: PersonalizationAuthPurpose,
+        form: PersonalizationRegistrationForm?
+    ): PersonalizationAuthResult {
         delay(delayMs)
         return if (code == WRONG_DEMO_CODE) PersonalizationAuthResult.WrongCode else PersonalizationAuthResult.Ok
     }

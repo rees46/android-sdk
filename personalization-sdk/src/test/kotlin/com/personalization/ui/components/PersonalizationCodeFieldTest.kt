@@ -187,8 +187,10 @@ class PersonalizationCodeFieldTest {
         field.danger = true
         assertTrue(field.messageView.isShown)
         assertEquals("Wrong code", field.messageView.text.toString())
-        field.messageView.assertText(18, 24, R.color.personalization_semantic_danger)
+        // 18/28 Danger, 16 under the cells: nothing more above the line.
+        field.messageView.assertText(18, 28, R.color.personalization_semantic_danger)
         assertEquals(context.px(16), (field.messageView.layoutParams as ViewGroup.MarginLayoutParams).topMargin)
+        assertEquals(0, field.messageView.paddingTop)
         cells(field).forEach { assertEquals(token(R.color.personalization_semantic_danger), border(it)) }
 
         field.backspace()
@@ -297,6 +299,19 @@ class PersonalizationCodeFieldTest {
         field.type("12")
         assertEquals(token(R.color.personalization_line_input_focus), border(cells[2]))
         assertEquals(token(R.color.personalization_line_input), border(cells[0]))
+    }
+
+    @Test
+    fun `an empty cell shows _ in Text Hint, a typed one its digit in Text Primary`() {
+        val field = field()
+        field.type("12")
+        val cells = cells(field)
+        assertEquals(listOf("1", "2", "", "", "", ""), cells.map { it.text.toString() })
+        cells.forEach { assertEquals("_", it.hint?.toString()) }
+        cells.forEach { assertEquals(token(R.color.personalization_text_hint), it.currentHintTextColor) }
+        cells.forEach { assertEquals(token(R.color.personalization_text_primary), it.currentTextColor) }
+        // What is drawn: the digit where there is one, the placeholder elsewhere.
+        assertEquals("12____", cells.joinToString("") { it.text.ifEmpty { it.hint } })
     }
 
     @Test

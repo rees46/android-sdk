@@ -2,8 +2,13 @@ package com.personalization.ui.widgets
 
 import android.view.View
 import androidx.activity.ComponentActivity
+import com.personalization.R
 import com.personalization.SDK
 import com.personalization.SdkRegistry
+import com.personalization.ui.components.assertText
+import com.personalization.ui.components.px
+import com.personalization.ui.components.tint
+import com.personalization.ui.components.token
 import com.personalization.ui.widgets.PersonalizationAuthResult.Error
 import com.personalization.ui.widgets.PersonalizationAuthResult.Ok
 import com.personalization.ui.widgets.PersonalizationAuthResult.WrongCode
@@ -194,6 +199,18 @@ class PersonalizationLoginScreenTest {
         source.answer(Ok)
         assertEquals(listOf("+7 912 345-67-89"), signedIn)
         assertTrue(errors.isEmpty())
+        // The login has no form to give.
+        assertEquals(listOf<PersonalizationRegistrationForm?>(null), source.checkedForms)
+    }
+
+    @Test
+    fun `check-rosette over the code is 80 in Brand Primary`() {
+        val screen = onCode()
+        val icon = screen.codeStep.iconView
+        assertTrue(icon.isVisibleOnScreen())
+        assertEquals(icon.context.px(80), icon.layoutParams.width)
+        assertEquals(icon.context.px(80), icon.layoutParams.height)
+        assertEquals(icon.context.token(R.color.personalization_brand_primary), icon.tint)
     }
 
     @Test
@@ -286,6 +303,30 @@ class PersonalizationLoginScreenTest {
         assertFalse(step.resendLink.isVisibleOnScreen())
         passSeconds(10)
         assertEquals("Resend code in 20 s", step.resendInfo.text.toString())
+    }
+
+    @Test
+    fun `a new code clears the digits typed for the old one, a failed resend keeps them`() {
+        val screen = onCode()
+        screen.typeCode("123")
+        passSeconds(30)
+        screen.codeStep.resendLink.performClick()
+        source.answer(Error("No SMS today"))
+        assertEquals("123", screen.codeField.code)
+
+        screen.codeStep.resendLink.performClick()
+        source.answer(Ok)
+        assertEquals("", screen.codeField.code)
+    }
+
+    @Test
+    fun `the resend row is 18 by 28 — the timer in Text Hint, the link in Brand Primary`() {
+        val screen = onCode()
+        val step = screen.codeStep
+        step.resendInfo.assertText(18, 28, R.color.personalization_text_hint)
+        passSeconds(30)
+        step.resendLink.assertText(18, 28, R.color.personalization_brand_primary)
+        step.sentView.assertText(18, 28, R.color.personalization_text_secondary)
     }
 
     @Test

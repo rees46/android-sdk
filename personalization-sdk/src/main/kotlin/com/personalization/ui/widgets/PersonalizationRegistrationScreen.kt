@@ -43,10 +43,11 @@ import kotlinx.coroutines.CoroutineDispatcher
  *    [validatePhone] хоста или «пусто / не пусто» ([emptyPhoneText]); e-mail не обязателен, а введённый проверяется
  *    как `x@y.z` ([invalidEmailText]). Ошибки — под полями (Danger и сообщение, «Form error»), снимаются правкой
  *    поля; фокус — в первое поле с ошибкой. Затем `sendCode(phone, REGISTRATION)`.
- * 2. **Код** ([Step.CODE]) — как у [PersonalizationLoginScreen]; анкета в `checkCode` не уходит.
- * 3. **Успех** ([Step.SUCCESS]): иконка `check-rosette`, [successText] «You are registered» и кнопка [continueText]
- *    «Continue» → [onRegistered] с анкетой ([PersonalizationRegistrationForm]: имя, телефон, e-mail или `null`,
- *    согласие на рассылки).
+ * 2. **Код** ([Step.CODE]) — как у [PersonalizationLoginScreen]; `checkCode(phone, code, REGISTRATION, form)` получает
+ *    анкету ([PersonalizationRegistrationForm]: имя, телефон, e-mail или `null`, согласие на рассылки).
+ * 3. **Успех** ([Step.SUCCESS]): иконка `check-rosette` 80 в цвете бренда, [successText] «You are registered» и кнопка
+ *    [continueText] «Continue» → [onRegistered] с той же анкетой. В макете на успехе только иконка; текст и кнопка —
+ *    наши: без кнопки с экрана не уйти.
  *
  * Тексты чекбоксов заменяемые; ссылкой текст согласия чекбокс кита сделать не умеет, поэтому обработчика ссылки
  * нет. «Назад» заголовка и системное «назад» на шаге кода возвращают к анкете (она остаётся как была); на анкете
@@ -350,10 +351,11 @@ class PersonalizationRegistrationScreen @JvmOverloads constructor(
         codeStep.onOk = ::succeed
         codeStep.onFailure = ::fail
         codeField.errorText = wrongCodeText
-        content.addView(codeStep, matchWrap().apply { topMargin = kitDimen(R.dimen.personalization_spacing_xl3) })
+        // Иконка шага — в 16 под заголовком.
+        content.addView(codeStep, matchWrap().apply { topMargin = padding })
 
         successState.icon = R.drawable.personalization_ic_check_rosette
-        successState.tone = PersonalizationState.Tone.SUCCESS
+        successState.iconColor = AUTH_ICON_COLOR
         successState.title = successText
         successState.actionText = continueText
         successState.onAction = ::continueRegistered
@@ -446,7 +448,7 @@ class PersonalizationRegistrationScreen @JvmOverloads constructor(
                 this.form = form
                 step = Step.CODE
                 render()
-                codeStep.start(phone, formatPhone?.invoke(phone) ?: phone, PersonalizationAuthPurpose.REGISTRATION)
+                codeStep.start(phone, formatPhone?.invoke(phone) ?: phone, PersonalizationAuthPurpose.REGISTRATION, form)
             } else {
                 render()
                 fail(result as? PersonalizationAuthResult.Error ?: PersonalizationAuthResult.Error())

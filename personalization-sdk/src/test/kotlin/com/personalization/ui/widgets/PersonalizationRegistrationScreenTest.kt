@@ -1,14 +1,17 @@
 package com.personalization.ui.widgets
 
 import android.text.InputType
+import android.widget.ImageView
 import androidx.activity.ComponentActivity
 import com.personalization.R
 import com.personalization.SDK
 import com.personalization.SdkRegistry
 import com.personalization.ui.components.PersonalizationButton
 import com.personalization.ui.components.PersonalizationCheckbox.CheckState
-import com.personalization.ui.components.PersonalizationState
 import com.personalization.ui.components.descendants
+import com.personalization.ui.components.px
+import com.personalization.ui.components.tint
+import com.personalization.ui.components.token
 import com.personalization.ui.widgets.PersonalizationAuthResult.Error
 import com.personalization.ui.widgets.PersonalizationAuthResult.Ok
 import com.personalization.ui.widgets.PersonalizationAuthResult.WrongCode
@@ -211,10 +214,26 @@ class PersonalizationRegistrationScreenTest {
         assertFalse(screen.codeStep.isVisibleOnScreen())
         assertEquals("You are registered", screen.successState.title.toString())
         assertEquals(R.drawable.personalization_ic_check_rosette, screen.successState.icon)
-        assertEquals(PersonalizationState.Tone.SUCCESS, screen.successState.tone)
+        // check-rosette in Brand Primary, as over the code.
+        val icon = screen.successState.descendants<ImageView>().first()
+        assertEquals(icon.context.token(R.color.personalization_brand_primary), icon.tint)
+        assertEquals(icon.context.px(80), icon.layoutParams.height)
         assertEquals("Continue", screen.successState.actionText.toString())
         assertFalse(screen.title.showBack)
         assertTrue(registered.isEmpty())
+    }
+
+    @Test
+    fun `checkCode gets the form, the same that Continue hands over`() {
+        val screen = onCode(newsletter = true)
+        screen.typeCode("000000")
+        source.answer(WrongCode)
+        screen.typeCode("123456")
+        val form = PersonalizationRegistrationForm("Oleg", "+79123456789", "oleg@shop.test", newsletter = true)
+        assertEquals(listOf<PersonalizationRegistrationForm?>(form, form), source.checkedForms)
+        source.answer(Ok)
+        screen.successState.descendants<PersonalizationButton>().single().performClick()
+        assertEquals(listOf(form), registered)
     }
 
     @Test
