@@ -77,7 +77,7 @@ internal data class ShopUser(val phone: String, val name: String? = null, val em
 /**
  * Who is signed in to the demo shop, kept on the device as JSON under [KEY] next to the cart. "Log out" forgets it
  * and only it: the device's favorites, cart and orders stay, `deleteUserCredentials` is not called. A stored value
- * that does not parse is no one.
+ * that does not parse is no one; the log gets the kind of the failure only, never the value.
  */
 internal class ShopSession(private val storage: ShopStorage, private val log: (String) -> Unit = {}) {
 
@@ -117,7 +117,8 @@ internal class ShopSession(private val storage: ShopStorage, private val log: (S
         val text = try {
             storage.read(KEY)
         } catch (error: Exception) {
-            log("session: the stored value cannot be read: $error")
+            // Only the kind of the error: its message may carry the stored phone, name or e-mail.
+            log("session: the stored value cannot be read (${error.javaClass.simpleName}), no one is signed in")
             null
         } ?: return null
         return try {

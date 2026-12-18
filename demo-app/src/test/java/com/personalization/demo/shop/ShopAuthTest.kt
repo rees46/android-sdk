@@ -139,6 +139,23 @@ class ShopAuthTest {
     }
 
     @Test
+    fun `a stored value that cannot be read leaves the log without the customer's data`() {
+        val broken = object : ShopStorage {
+            override fun read(key: String): String? =
+                throw IllegalStateException("{\"phone\":\"79123456789\",\"name\":\"Anna Lee\",\"email\":\"anna@example.org\"}")
+
+            override fun write(key: String, value: String) = Unit
+            override fun remove(key: String) = Unit
+        }
+        assertNull(ShopSession(broken, log = { logs += it }).user)
+        val line = logs.single()
+        listOf("79123456789", "Anna", "anna@example.org").forEach { data ->
+            assertFalse("the log has $data: $line", line.contains(data))
+        }
+        assertTrue(line.contains("IllegalStateException"))
+    }
+
+    @Test
     fun `the listeners hear a sign-in, a registration and Log out, and a removed one hears nothing`() {
         var heard = 0
         val listener: () -> Unit = { heard++ }
