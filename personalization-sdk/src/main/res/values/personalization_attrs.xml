@@ -164,6 +164,15 @@
         <attr name="shop_id" />
     </declare-styleable>
 
+    <!-- Вход и регистрация по коду из SMS: shop_id нужен только для кода экрана попапов v3. -->
+    <declare-styleable name="PersonalizationLoginScreen">
+        <attr name="shop_id" />
+    </declare-styleable>
+
+    <declare-styleable name="PersonalizationRegistrationScreen">
+        <attr name="shop_id" />
+    </declare-styleable>
+
     <declare-styleable name="PersonalizationBannerGroupView">
         <attr name="code" />
         <attr name="shop_id" />
