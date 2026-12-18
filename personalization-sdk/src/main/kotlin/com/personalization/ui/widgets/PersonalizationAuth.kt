@@ -14,10 +14,12 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.widget.AppCompatImageView
 import androidx.core.view.isVisible
+import androidx.lifecycle.findViewTreeLifecycleOwner
 import com.personalization.Cancellable
 import com.personalization.R
 import com.personalization.Rees46
@@ -34,12 +36,12 @@ import com.personalization.ui.components.kitIcon
 import com.personalization.ui.components.kitRole
 import com.personalization.ui.components.kitText
 import com.personalization.ui.components.kitTextColor
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /** Зачем покупателю код: вход ([PersonalizationLoginScreen]) или регистрация ([PersonalizationRegistrationScreen]). */
@@ -68,8 +70,9 @@ sealed class PersonalizationAuthResult {
  * регистрации.
  *
  * Обе функции зовутся на главном потоке; сеть хост уводит в свой диспетчер. Брошенное исключение — то же, что
- * [PersonalizationAuthResult.Error] с ним в `cause`. Ответ, пришедший после ухода с экрана (экран снят с окна,
- * покупатель вернулся с шага кода), экран не читает: корутина отменяется.
+ * [PersonalizationAuthResult.Error] с ним в `cause`, и отмена, которую бросил сам источник (`withTimeout` —
+ * `TimeoutCancellationException`), тоже. Ответ, пришедший после ухода с экрана (экран снят с окна, покупатель
+ * вернулся с шага кода), экран не читает: его корутина отменяется.
  */
 interface PersonalizationAuthSource {
 
@@ -156,8 +159,12 @@ internal class AuthScreenCore(
 
     fun attached() {
         if (sdk == null) resolve()
-        // Позже колбэков активити — раньше них: шаг назад на экране важнее закрытия.
-        (screen.context.findActivity() as? ComponentActivity)?.onBackPressedDispatcher?.addCallback(backCallback)
+        // Позже колбэков активити — раньше них: шаг назад на экране важнее закрытия. С жизненным циклом окна, как
+        // колбэки хоста (FragmentManager, NavController, BackHandler): они снимаются на ON_STOP и встают заново на
+        // ON_START, и без него колбэк кита после первого ухода в фон оказался бы под ними.
+        (screen.context.findActivity() as? ComponentActivity)?.let { activity ->
+            activity.onBackPressedDispatcher.addCallback(screen.findViewTreeLifecycleOwner() ?: activity, backCallback)
+        }
         focusWatcher?.let(screen.viewTreeObserver::addOnGlobalFocusChangeListener)
         updateShown()
     }
@@ -218,7 +225,10 @@ internal class AuthScreenCore(
         }
     }
 
-    /** Запрос к источнику: исключение — `Error` с ним; ответ после [cancelRequests] не доходит до [done]. */
+    /**
+     * Запрос к источнику: исключение — `Error` с ним, и чужая отмена тоже (`withTimeout` источника); дальше уходит
+     * только отмена своей корутины. Ответ после [cancelRequests] не доходит до [done].
+     */
     fun request(call: suspend () -> PersonalizationAuthResult, done: (PersonalizationAuthResult) -> Unit) {
         val requestGeneration = generation
         // Главный диспетчер ищется при первом запросе, а не при создании экрана.
@@ -226,9 +236,9 @@ internal class AuthScreenCore(
         scope.launch {
             val result = try {
                 call()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
             } catch (error: Exception) {
+                // Отменена своя корутина (ушли с экрана или с шага) — ответа нет; иначе это сбой источника.
+                ensureActive()
                 PersonalizationAuthResult.Error(cause = error)
             }
             if (requestGeneration != generation) return@launch
@@ -292,6 +302,24 @@ internal fun showKeyboard(view: View) {
     view.post { if (view.hasFocus()) manager.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT) }
 }
 
+/** Убрать клавиатуру окна [view]. */
+internal fun hideKeyboard(view: View) {
+    val manager = view.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return
+    manager.hideSoftInputFromWindow(view.windowToken, 0)
+}
+
+/** Клавиша [action] клавиатуры поля — [run]; остальные — как обычно. */
+internal fun TextView.onImeAction(action: Int, run: () -> Unit) {
+    setOnEditorActionListener { _, actionId, _ ->
+        if (actionId == action) {
+            run()
+            true
+        } else {
+            false
+        }
+    }
+}
+
 /**
  * Цвет иконки `check-rosette` на шаге кода и на успехе регистрации: Brand/Primary, общий у четырёх платформ
  * (в макете цвет иконки не задан токеном).
@@ -303,11 +331,19 @@ internal val AUTH_ICON_COLOR = R.color.personalization_brand_primary
  * code» (678:20467), «Code error» (678:20547), «Code fill» (679:23558). Сверху вниз, всё через 16: иконка
  * `check-rosette` 80 по центру ([AUTH_ICON_COLOR]); текст LG 18/28 Text/Secondary по центру о том, куда ушёл код;
  * ячейки [PersonalizationCodeField] (при ошибке под ними «Wrong code» 18/28 Danger); кнопка Primary LG 48 на всю
- * ширину; строка повтора 28 по центру — таймер 18/28 Text/Hint или ссылка 18/28 Brand/Primary.
+ * ширину; строка повтора 28 по центру — таймер 18/28 Text/Hint или ссылка 18/28 Brand/Primary, обе обычного
+ * начертания: на смене таймера ссылкой строка не меняется.
  *
- * Таймер: «Resend code in 30 s» и вниз по секунде; на нуле — ссылка «Send the code again», она снова зовёт
- * `sendCode` и, когда код ушёл, запускает таймер заново с пустым полем. Кнопка активна, когда код набран; набор
- * последней цифры отправляет код сразу. Пока идёт проверка, кнопка с загрузчиком, поле неактивно.
+ * Таймер: «Resend code in 30 s» и вниз по секунде, по часам реального времени (`elapsedRealtime`: сон устройства
+ * тоже идёт в счёт); тикает, только пока шаг показан, и при новом показе сразу пересчитывается. На нуле — ссылка
+ * «Send the code again», она снова зовёт `sendCode` и, когда код ушёл, запускает таймер заново с пустым полем.
+ * Кнопка активна, когда код набран; набор последней цифры отправляет код сразу — и код, который хост поставил в
+ * поле сам (`code`, [fill]). Пока идёт проверка, кнопка с загрузчиком, поле неактивно, ссылка повтора тоже; пока
+ * идёт повтор, код не отправляется. Код верный — шаг остановлен до нового [start]: поле, кнопка и ссылка неактивны,
+ * таймер стоит, фокуса и клавиатуры нет; поздний ответ повтора ничего не меняет.
+ *
+ * Поле слушается не через его `onChange` / `onComplete`: они остаются хосту. Фокус и клавиатура — только у
+ * показанного экрана; ответ, пришедший к скрытому, ставит фокус при следующем показе ([shown]).
  */
 @SuppressLint("ViewConstructor")
 internal class AuthCodeStep(context: Context, private val core: AuthScreenCore) : LinearLayout(context) {
@@ -369,7 +405,17 @@ internal class AuthCodeStep(context: Context, private val core: AuthScreenCore) 
     internal var resending = false
         private set
 
-    // Когда можно просить код снова (uptime); 0 — таймер не идёт.
+    /** Код верный: шаг заперт до нового [start], ответ `ok` отдаётся один раз. */
+    internal var confirmed = false
+        private set
+
+    // Фокус в поле нужен, но экран скрыт: поставить при следующем показе.
+    private var focusOnShow = false
+
+    /** Часы таймера: реального времени, сон устройства идёт в счёт. Тесты подменяют. */
+    internal var clock: () -> Long = { SystemClock.elapsedRealtime() }
+
+    // Когда можно просить код снова (по [clock]); 0 — таймер не идёт.
     private var resendAt = 0L
     private val handler = Handler(Looper.getMainLooper())
     private val tick = Runnable { render() }
@@ -388,8 +434,11 @@ internal class AuthCodeStep(context: Context, private val core: AuthScreenCore) 
         sentView.gravity = Gravity.CENTER
         addView(sentView, matchWrap().apply { topMargin = gap })
 
-        codeField.onChange = { render() }
-        codeField.onComplete = { check() }
+        // Любая смена кода — набор, вставка, автозаполнение или код хоста — то же, что ввод.
+        codeField.onCodeChanged = {
+            render()
+            if (codeField.isComplete) check()
+        }
         addView(codeField, matchWrap().apply { topMargin = gap })
 
         val confirmFrame = FrameLayout(context)
@@ -412,9 +461,9 @@ internal class AuthCodeStep(context: Context, private val core: AuthScreenCore) 
         resendInfo.gravity = Gravity.CENTER
         addView(resendInfo, matchWrap().apply { topMargin = gap })
 
-        // Ссылка той же строки 28, что и таймер, в цвете бренда.
+        // Ссылка той же строки 28 и того же начертания, что и таймер, в цвете бренда.
         resendLink.text = resendText
-        resendLink.kitText(18, 28, emphasized = true)
+        resendLink.kitText(18, 28)
         resendLink.kitTextColor(R.color.personalization_brand_primary)
         resendLink.gravity = Gravity.CENTER
         resendLink.kitRole(android.widget.Button::class.java)
@@ -433,10 +482,11 @@ internal class AuthCodeStep(context: Context, private val core: AuthScreenCore) 
         this.form = form
         checking = false
         resending = false
+        confirmed = false
         codeField.clear()
         restartTimer()
         render()
-        if (core.shown) showKeyboard(codeField.editText)
+        focusField()
     }
 
     /** Ушли с шага: таймер стоит, ответы в пути не нужны (их отбрасывает экран). */
@@ -445,8 +495,31 @@ internal class AuthCodeStep(context: Context, private val core: AuthScreenCore) 
         resendAt = 0L
         checking = false
         resending = false
+        confirmed = false
+        focusOnShow = false
         codeField.clear()
         render()
+    }
+
+    /** Экран снова показан: таймер пересчитан сразу, фокус, отложенный, пока экран был скрыт, — в поле. */
+    fun shown() {
+        render()
+        if (focusOnShow && isShown) focusField()
+    }
+
+    /** Код от хоста (SMS Retriever, User Consent) — как ввод: полный уходит на проверку. Пока поле неактивно — нет. */
+    fun fill(code: CharSequence) {
+        if (codeField.isEnabled) codeField.editText.setText(code)
+    }
+
+    /** Фокус и клавиатура — у показанного экрана; у скрытого — при следующем показе. */
+    private fun focusField() {
+        if (core.shown && isShown) {
+            focusOnShow = false
+            showKeyboard(codeField.editText)
+        } else {
+            focusOnShow = true
+        }
     }
 
     /** Запросы в пути отменены (экран снят с окна): ни загрузчика, ни неактивного поля. */
@@ -466,10 +539,22 @@ internal class AuthCodeStep(context: Context, private val core: AuthScreenCore) 
         super.onDetachedFromWindow()
     }
 
-    /** Отправить набранный код: по кнопке и по последней цифре. */
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        // Шаг или экран скрыт — тик снят; показан — таймер пересчитан сразу.
+        render()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        // Вернулись в приложение (в том числе после сна): таймер — сразу по часам, а не со следующим тиком.
+        if (visibility == VISIBLE) render()
+    }
+
+    /** Отправить набранный код: по кнопке и по последней цифре. Не во время проверки, повтора и после `ok`. */
     fun check() {
         val source = source()
-        if (source == null || checking || !codeField.isComplete) return
+        if (source == null || checking || resending || confirmed || !codeField.isComplete) return
         val phone = phone
         val code = codeField.code
         val purpose = purpose
@@ -480,39 +565,52 @@ internal class AuthCodeStep(context: Context, private val core: AuthScreenCore) 
             checking = false
             when (result) {
                 PersonalizationAuthResult.Ok -> {
+                    // Шаг остановлен: таймер стоит, клавиатуры и фокуса нет.
+                    confirmed = true
+                    focusOnShow = false
+                    hideKeyboard(codeField.editText)
+                    codeField.editText.clearFocus()
                     render()
                     onOk()
                 }
                 PersonalizationAuthResult.WrongCode -> {
                     codeField.danger = true
                     render()
-                    if (core.shown) showKeyboard(codeField.editText)
+                    focusField()
                 }
                 is PersonalizationAuthResult.Error -> {
                     codeField.clear()
                     render()
                     onFailure(result)
-                    if (core.shown) showKeyboard(codeField.editText)
+                    focusField()
                 }
             }
         }
     }
 
-    /** «Send the code again»: новый `sendCode`; ушёл — таймер с начала и пустое поле: старые цифры ни к чему. */
+    /**
+     * «Send the code again»: новый `sendCode`; ушёл — таймер с начала и пустое поле: старые цифры ни к чему. Не во
+     * время проверки: новый код стёр бы проверяемый.
+     */
     fun resend() {
         val source = source()
-        if (source == null || resending || remainingSeconds() > 0) return
+        if (source == null || resending || checking || confirmed || remainingSeconds() > 0) return
         val phone = phone
         val purpose = purpose
         resending = true
         render()
         core.request({ source.sendCode(phone, purpose) }) { result ->
             resending = false
+            // Поздний ответ к проверке или к верному коду ничего не трогает: ни поле, ни ошибку, ни таймер, ни фокус.
+            if (checking || confirmed) {
+                render()
+                return@request
+            }
             if (result == PersonalizationAuthResult.Ok) {
                 codeField.clear()
                 restartTimer()
                 render()
-                if (core.shown) showKeyboard(codeField.editText)
+                focusField()
             } else {
                 render()
                 onFailure(result as? PersonalizationAuthResult.Error ?: PersonalizationAuthResult.Error())
@@ -521,32 +619,32 @@ internal class AuthCodeStep(context: Context, private val core: AuthScreenCore) 
     }
 
     private fun restartTimer() {
-        resendAt = SystemClock.uptimeMillis() + RESEND_SECONDS * 1000L
+        resendAt = clock() + RESEND_SECONDS * 1000L
     }
 
     /** Секунд до повтора, с округлением вверх: 30, 29 … 1, потом 0. */
     internal fun remainingSeconds(): Int {
         if (resendAt == 0L) return 0
-        val left = resendAt - SystemClock.uptimeMillis()
+        val left = resendAt - clock()
         return if (left <= 0) 0 else ((left + 999) / 1000).toInt()
     }
 
     fun render() {
         sentView.text = sentText(shownPhone)
         val hasSource = source() != null
-        codeField.isEnabled = !checking
-        confirmButton.isEnabled = hasSource && codeField.isComplete && !checking
+        codeField.isEnabled = !checking && !confirmed
+        confirmButton.isEnabled = hasSource && codeField.isComplete && !checking && !resending && !confirmed
         confirmLoader.isVisible = checking
         val remaining = remainingSeconds()
         resendInfo.isVisible = remaining > 0
         resendInfo.text = if (remaining > 0) resendInText(remaining) else null
         resendLink.isVisible = remaining == 0
-        resendLink.isEnabled = hasSource && !resending
+        resendLink.isEnabled = hasSource && !resending && !checking && !confirmed
         resendLink.alpha = if (resendLink.isEnabled) 1f else DISABLED_ALPHA
         handler.removeCallbacks(tick)
-        if (remaining > 0 && isAttachedToWindow) {
-            // Следующая смена числа — на границе секунды.
-            val delay = (resendAt - SystemClock.uptimeMillis()) % 1000L
+        if (remaining > 0 && isAttachedToWindow && isShown && !confirmed) {
+            // Следующая смена числа — на границе секунды; у скрытого шага тиков нет, показ пересчитает сам.
+            val delay = (resendAt - clock()) % 1000L
             handler.postDelayed(tick, if (delay <= 0) 1000L else delay)
         }
     }
@@ -556,7 +654,7 @@ internal class AuthCodeStep(context: Context, private val core: AuthScreenCore) 
     companion object {
         const val RESEND_SECONDS = 30
         private const val ICON_DP = 80
-        private const val DISABLED_ALPHA = 0.5f
+        internal const val DISABLED_ALPHA = 0.5f
 
         const val DEFAULT_CONFIRM_TEXT = "Confirm"
         const val DEFAULT_RESEND_TEXT = "Send the code again"

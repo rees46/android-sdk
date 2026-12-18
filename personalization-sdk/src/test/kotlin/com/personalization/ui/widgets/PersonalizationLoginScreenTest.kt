@@ -1,10 +1,18 @@
 package com.personalization.ui.widgets
 
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.res.Resources
 import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
+import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import com.personalization.R
 import com.personalization.SDK
 import com.personalization.SdkRegistry
+import com.personalization.ui.PersonalizationTheme
 import com.personalization.ui.components.assertText
 import com.personalization.ui.components.px
 import com.personalization.ui.components.tint
@@ -14,18 +22,26 @@ import com.personalization.ui.widgets.PersonalizationAuthResult.Ok
 import com.personalization.ui.widgets.PersonalizationAuthResult.WrongCode
 import com.personalization.ui.widgets.PersonalizationLoginScreen.Step
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
 import java.io.IOException
+import java.time.Duration
 
 /**
  * The login screen on a source answered by hand: the phone and its check, "Create an account" only with its handler,
@@ -35,6 +51,22 @@ import java.io.IOException
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 class PersonalizationLoginScreenTest {
+
+    /**
+     * A host's source that limits its network by time the usual way, `withTimeout`, and whose network never answers:
+     * the timeout's cancellation is the source's own, not the screen's.
+     */
+    private class TimingOutSource(private val sendTimesOut: Boolean) : PersonalizationAuthSource {
+        override suspend fun sendCode(phone: String, purpose: PersonalizationAuthPurpose): PersonalizationAuthResult =
+            if (sendTimesOut) withTimeout(TIMEOUT_MS) { awaitCancellation() } else Ok
+
+        override suspend fun checkCode(
+            phone: String,
+            code: String,
+            purpose: PersonalizationAuthPurpose,
+            form: PersonalizationRegistrationForm?
+        ): PersonalizationAuthResult = withTimeout(TIMEOUT_MS) { awaitCancellation() }
+    }
 
     private lateinit var sdk: SDK
     private val screens = mutableListOf<String>()
@@ -83,6 +115,33 @@ class PersonalizationLoginScreenTest {
     private fun PersonalizationLoginScreen.typeCode(code: String) {
         codeField.editText.setText(codeField.code + code)
         idle()
+    }
+
+    private fun PersonalizationLoginScreen.hide() {
+        (parent as View).visibility = View.GONE
+        idle()
+    }
+
+    private fun PersonalizationLoginScreen.show() {
+        (parent as View).visibility = View.VISIBLE
+        idle()
+    }
+
+    /** Resources of a host whose Brand Primary is its own colour, unlike Text/Link. */
+    @Suppress("DEPRECATION")
+    private class BrandResources(base: Resources, private val brand: Int) :
+        Resources(base.assets, base.displayMetrics, base.configuration) {
+        override fun getColor(id: Int, theme: Theme?): Int =
+            if (id == R.color.personalization_brand_primary) brand else super.getColor(id, theme)
+    }
+
+    private class BrandContext(base: Context, brand: Int) : ContextWrapper(base) {
+        private val brandResources = BrandResources(base.resources, brand)
+        override fun getResources(): Resources = brandResources
+    }
+
+    private companion object {
+        const val TIMEOUT_MS = 10_000L
     }
 
     // --- The phone ------------------------------------------------------------------------------------
@@ -488,5 +547,313 @@ class PersonalizationLoginScreenTest {
         screen.typeCode("1234")
         assertEquals("check +7 912 345-67-89 1234 LOGIN", source.calls.last())
         assertEquals(View.VISIBLE, screen.codeStep.visibility)
+    }
+
+    // --- Review fixes ---------------------------------------------------------------------------------
+
+    @Test
+    fun `a timeout of the source's own on the phone step is an error, not a loader for ever`() {
+        // The main dispatcher, as in an app: withTimeout's clock is the main looper's.
+        val screen = shown(source = TimingOutSource(sendTimesOut = true)) { dispatcher = null }
+        screen.phoneField.text = "+79123456789"
+        screen.getCodeButton.performClick()
+        assertTrue(screen.getCodeLoader.isVisibleOnScreen())
+
+        passMillis(TIMEOUT_MS)
+        assertEquals(Step.PHONE, screen.step)
+        assertFalse(screen.getCodeLoader.isVisibleOnScreen())
+        assertTrue(screen.getCodeButton.isEnabled)
+        assertTrue(screen.phoneField.isEnabled)
+        assertEquals(listOf("Something went wrong. Try again."), toasts(screen))
+        assertTrue(errors.single().cause is TimeoutCancellationException)
+    }
+
+    @Test
+    fun `a timeout of the source's own on the code step is an error, the field and Confirm come back`() {
+        val screen = shown(source = TimingOutSource(sendTimesOut = false)) { dispatcher = null }
+        screen.phoneField.text = "+79123456789"
+        screen.getCodeButton.performClick()
+        idle()
+        assertEquals(Step.CODE, screen.step)
+        screen.typeCode("123456")
+        assertTrue(screen.codeStep.confirmLoader.isVisibleOnScreen())
+
+        passMillis(TIMEOUT_MS)
+        assertFalse(screen.codeStep.confirmLoader.isVisibleOnScreen())
+        assertTrue(screen.codeField.isEnabled)
+        assertEquals("", screen.codeField.code)
+        assertTrue(errors.single().cause is TimeoutCancellationException)
+    }
+
+    @Test
+    fun `the system back stays the screen's after the app went to the background and came back`() {
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        val activity = controller.get()
+        // The host's own back, tied to its lifecycle as FragmentManager, NavController and BackHandler are,
+        // added before the screen.
+        val hostBacks = mutableListOf<String>()
+        activity.onBackPressedDispatcher.addCallback(activity, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                hostBacks += "host"
+            }
+        })
+        val screen = PersonalizationLoginScreen(activity).apply {
+            dispatcher = Dispatchers.Unconfined
+            source = this@PersonalizationLoginScreenTest.source
+        }
+        activity.setContentView(FrameLayout(activity).apply {
+            addView(screen, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        })
+        idle()
+        screen.phoneField.text = "+79123456789"
+        screen.getCodeButton.performClick()
+        source.answer(Ok)
+        assertEquals(Step.CODE, screen.step)
+
+        // The customer goes to Messages for the code and comes back.
+        controller.pause().stop()
+        controller.restart().resume()
+        idle()
+
+        activity.onBackPressedDispatcher.onBackPressed()
+        assertEquals(Step.PHONE, screen.step)
+        assertTrue(hostBacks.isEmpty())
+        // On the phone step back is the host's.
+        activity.onBackPressedDispatcher.onBackPressed()
+        assertEquals(listOf("host"), hostBacks)
+    }
+
+    @Test
+    fun `ok is given once — the code step is locked, a second Confirm checks nothing`() {
+        val screen = onCode()
+        screen.typeCode("123456")
+        source.answer(Ok)
+        assertEquals(listOf("+7 912 345-67-89"), signedIn)
+
+        assertFalse(screen.codeField.isEnabled)
+        assertFalse(screen.codeStep.confirmButton.isEnabled)
+        screen.codeStep.confirmButton.performClick()
+        screen.codeStep.check()
+        // A code put in by the host now goes nowhere either.
+        screen.codeField.code = "654321"
+        screen.fillCode("111111")
+        passSeconds(30)
+        assertFalse(screen.codeStep.resendLink.isEnabled)
+        screen.codeStep.resend()
+        assertEquals(1, source.calls.count { it.startsWith("check") })
+        assertEquals(1, source.calls.count { it.startsWith("send") })
+        assertEquals(listOf("+7 912 345-67-89"), signedIn)
+    }
+
+    @Test
+    fun `a new code after going back opens the step again for a new sign-in`() {
+        val screen = onCode()
+        screen.typeCode("123456")
+        source.answer(Ok)
+        screen.back()
+        screen.getCodeButton.performClick()
+        source.answer(Ok)
+        assertTrue(screen.codeField.isEnabled)
+        screen.typeCode("123456")
+        source.answer(Ok)
+        assertEquals(2, signedIn.size)
+    }
+
+    @Test
+    fun `Create an account is off while the code goes`() {
+        val registers = mutableListOf<String>()
+        val screen = shown { onRegister = { registers += "register" } }
+        screen.phoneField.text = "+79123456789"
+        screen.getCodeButton.performClick()
+        assertFalse(screen.registerLink.isEnabled)
+        screen.registerLink.performClick()
+        assertTrue(registers.isEmpty())
+
+        source.answer(Error("No SMS today"))
+        assertTrue(screen.registerLink.isEnabled)
+        screen.registerLink.performClick()
+        assertEquals(listOf("register"), registers)
+    }
+
+    @Test
+    fun `a code sent while the screen is hidden takes the focus at its next showing, not before`() {
+        val screen = shown()
+        screen.phoneField.text = "+79123456789"
+        screen.getCodeButton.performClick()
+        // Another screen of the host covers the login while the code goes.
+        screen.hide()
+        source.answer(Ok)
+        assertEquals(Step.CODE, screen.step)
+        assertFalse(screen.codeField.editText.hasFocus())
+
+        screen.show()
+        assertTrue(screen.codeField.editText.hasFocus())
+    }
+
+    @Test
+    fun `the timer does not tick on a hidden screen and is counted again at its showing`() {
+        val screen = onCode()
+        screen.hide()
+        passSeconds(10)
+        // No ticks while hidden: the text was not redrawn.
+        assertEquals("Resend code in 30 s", screen.codeStep.resendInfo.text.toString())
+        screen.show()
+        assertEquals("Resend code in 20 s", screen.codeStep.resendInfo.text.toString())
+    }
+
+    @Test
+    fun `a check on its way keeps Send the code again off, so a new code does not wipe the one checked`() {
+        val screen = onCode()
+        passSeconds(30)
+        screen.typeCode("123456")
+        assertFalse(screen.codeStep.resendLink.isEnabled)
+        screen.codeStep.resendLink.performClick()
+        screen.codeStep.resend()
+        assertEquals(1, source.calls.count { it.startsWith("send") })
+
+        source.answer(WrongCode)
+        assertTrue(screen.codeStep.resendLink.isEnabled)
+        assertEquals("123456", screen.codeField.code)
+        assertTrue(screen.codeField.danger)
+    }
+
+    @Test
+    fun `a resend on its way sends no code — neither Confirm nor the last digit`() {
+        val screen = onCode()
+        passSeconds(30)
+        screen.codeStep.resendLink.performClick()
+        screen.typeCode("123456")
+        assertFalse(screen.codeStep.confirmButton.isEnabled)
+        screen.codeStep.confirmButton.performClick()
+        assertTrue(source.calls.none { it.startsWith("check") })
+
+        // The new code failed to go: the typed code is still there, Confirm sends it.
+        source.answer(Error("No SMS today"))
+        assertTrue(screen.codeStep.confirmButton.isEnabled)
+        screen.codeStep.confirmButton.performClick()
+        assertEquals(1, source.calls.count { it.startsWith("check") })
+    }
+
+    @Test
+    fun `the timer counts by the real-time clock, which goes on in deep sleep`() {
+        val screen = onCode()
+        passSeconds(5)
+        assertEquals("Resend code in 25 s", screen.codeStep.resendInfo.text.toString())
+        // A minute of deep sleep: the uptime stands, the real time goes on. Robolectric puts the real time back to
+        // the uptime as soon as its clock moves (a view changed is enough), so the count is read at once; what the
+        // step shows after a sleep is the next test's, on a clock of its own.
+        ShadowSystemClock.simulateDeepSleep(Duration.ofSeconds(60))
+        assertEquals(0, screen.codeStep.remainingSeconds())
+    }
+
+    @Test
+    fun `back on the screen after a sleep, the timer is counted at once, not at its next tick`() {
+        var now = 1_000_000L
+        val screen = onCode { codeStep.clock = { now } }
+        assertEquals("Resend code in 30 s", screen.codeStep.resendInfo.text.toString())
+        screen.hide()
+        // The device slept a minute: the looper's time did not move.
+        now += 60_000L
+        screen.show()
+        assertTrue(screen.codeStep.resendLink.isVisibleOnScreen())
+        assertFalse(screen.codeStep.resendInfo.isVisibleOnScreen())
+    }
+
+    @Test
+    fun `fillCode is the customer's input — the whole code goes to the check, the digits of an SMS text only`() {
+        val screen = onCode()
+        screen.fillCode("Your code: 123-456")
+        assertEquals("123456", screen.codeField.code)
+        assertEquals("check +7 912 345-67-89 123456 LOGIN", source.calls.last())
+        source.answer(Ok)
+        assertEquals(1, signedIn.size)
+    }
+
+    @Test
+    fun `fillCode clears the error of a wrong code, and does nothing off the code step`() {
+        val screen = onCode()
+        screen.typeCode("000000")
+        source.answer(WrongCode)
+        screen.fillCode("123")
+        assertFalse(screen.codeField.danger)
+        assertEquals("123", screen.codeField.code)
+        assertTrue(screen.back())
+        screen.fillCode("123456")
+        assertEquals("", screen.codeField.code)
+        assertEquals(1, source.calls.count { it.startsWith("check") })
+    }
+
+    @Test
+    fun `a code the host puts in the field itself is input too — Confirm comes on, the whole one goes`() {
+        val screen = onCode()
+        screen.codeField.code = "12345"
+        assertFalse(screen.codeStep.confirmButton.isEnabled)
+        screen.codeField.code = "123456"
+        assertEquals("check +7 912 345-67-89 123456 LOGIN", source.calls.last())
+        source.answer(WrongCode)
+        assertTrue(screen.codeStep.confirmButton.isEnabled)
+    }
+
+    @Test
+    fun `the code field's callbacks are the host's — taking them over breaks nothing`() {
+        val heard = mutableListOf<String>()
+        val screen = onCode {
+            codeField.onChange = { heard += "change $it" }
+            codeField.onComplete = { heard += "complete $it" }
+        }
+        screen.typeCode("12345")
+        screen.typeCode("6")
+        assertEquals("check +7 912 345-67-89 123456 LOGIN", source.calls.last())
+        assertEquals(listOf("change 12345", "change 123456", "complete 123456"), heard)
+    }
+
+    @Test
+    fun `the resend link is the timer's style — 18 by 28, regular, only its colour is Brand`() {
+        val screen = onCode()
+        passSeconds(30)
+        val step = screen.codeStep
+        val regular = PersonalizationTheme.typeface(screen.context, emphasized = false)
+        assertEquals(regular, step.resendLink.typeface)
+        assertEquals(step.resendInfo.typeface, step.resendLink.typeface)
+        step.resendLink.assertText(18, 28, R.color.personalization_brand_primary)
+    }
+
+    @Test
+    fun `after ok the step stops — the timer stands, no focus, no keyboard`() {
+        val screen = onCode()
+        val keyboard = shadowOf(screen.context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+        idle()
+        assertTrue(keyboard.isSoftInputVisible)
+        screen.typeCode("123456")
+        source.answer(Ok)
+
+        assertFalse(keyboard.isSoftInputVisible)
+        assertFalse(screen.codeField.editText.hasFocus())
+        val timer = screen.codeStep.resendInfo.text.toString()
+        passSeconds(5)
+        assertEquals(timer, screen.codeStep.resendInfo.text.toString())
+        // Shown again, it takes no focus either.
+        screen.hide()
+        screen.show()
+        assertFalse(screen.codeField.editText.hasFocus())
+    }
+
+    @Test
+    fun `the resend link and check-rosette take the host's Brand Primary, not Text Link`() {
+        val brand = 0xFFE5007E.toInt()
+        val (_, screen) = inWindow { activity ->
+            PersonalizationLoginScreen(BrandContext(activity, brand)).apply {
+                dispatcher = Dispatchers.Unconfined
+                source = this@PersonalizationLoginScreenTest.source
+            }
+        }
+        assertNotEquals(brand, PersonalizationTheme.color(screen.context, R.color.personalization_text_link))
+        screen.phoneField.text = "+79123456789"
+        screen.getCodeButton.performClick()
+        source.answer(Ok)
+        assertEquals(brand, screen.codeStep.iconView.tint)
+        passSeconds(30)
+        assertTrue(screen.codeStep.resendLink.isVisibleOnScreen())
+        assertEquals(brand, screen.codeStep.resendLink.currentTextColor)
     }
 }

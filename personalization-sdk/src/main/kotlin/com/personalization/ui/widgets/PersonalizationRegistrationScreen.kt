@@ -42,12 +42,15 @@ import kotlinx.coroutines.CoroutineDispatcher
  *    активна, только когда согласие отмечено. По кнопке — проверка: пустое имя — [emptyNameText]; телефон —
  *    [validatePhone] хоста или «пусто / не пусто» ([emptyPhoneText]); e-mail не обязателен, а введённый проверяется
  *    как `x@y.z` ([invalidEmailText]). Ошибки — под полями (Danger и сообщение, «Form error»), снимаются правкой
- *    поля; фокус — в первое поле с ошибкой. Затем `sendCode(phone, REGISTRATION)`.
+ *    поля; фокус — в первое поле с ошибкой. Затем `sendCode(phone, REGISTRATION)`. Клавиша «Next» клавиатуры
+ *    ведёт Name → Phone → E-mail, «Done» у E-mail только закрывает клавиатуру: согласие ниже полей.
  * 2. **Код** ([Step.CODE]) — как у [PersonalizationLoginScreen]; `checkCode(phone, code, REGISTRATION, form)` получает
- *    анкету ([PersonalizationRegistrationForm]: имя, телефон, e-mail или `null`, согласие на рассылки).
+ *    анкету ([PersonalizationRegistrationForm]: имя, телефон, e-mail или `null`, согласие на рассылки). Код из SMS,
+ *    прочитанный хостом, — [fillCode]: как ввод.
  * 3. **Успех** ([Step.SUCCESS]): иконка `check-rosette` 80 в цвете бренда, [successText] «You are registered» и кнопка
- *    [continueText] «Continue» → [onRegistered] с той же анкетой. В макете на успехе только иконка; текст и кнопка —
- *    наши: без кнопки с экрана не уйти.
+ *    [continueText] «Continue» → [onRegistered] с той же анкетой, один раз: повторное «Continue» и системное
+ *    «назад» после него ничего не делают. В макете на успехе только иконка; текст и кнопка — наши: без кнопки с
+ *    экрана не уйти.
  *
  * Тексты чекбоксов заменяемые; ссылкой текст согласия чекбокс кита сделать не умеет, поэтому обработчика ссылки
  * нет. «Назад» заголовка и системное «назад» на шаге кода возвращают к анкете (она остаётся как была); на анкете
@@ -75,13 +78,19 @@ class PersonalizationRegistrationScreen @JvmOverloads constructor(
     val phoneField = PersonalizationInputField(context)
     val emailField = PersonalizationInputField(context)
 
-    /** Обязательное согласие на обработку данных. */
+    /**
+     * Обязательное согласие на обработку данных. Галочка, поставленная или снятая хостом (`checkState`), сразу
+     * включает или выключает «Sign up»; `onCheckedChange` экран не занимает.
+     */
     val consentCheckbox = PersonalizationCheckboxWithLabel(context)
 
     /** Согласие на рассылки, по желанию. */
     val newsletterCheckbox = PersonalizationCheckboxWithLabel(context)
 
-    /** Поле кода шага «код». */
+    /**
+     * Поле кода шага «код». Код, поставленный в него хостом (`code`), — то же, что ввод; лучше [fillCode]. Его
+     * `onChange` / `onComplete` экран не занимает.
+     */
     val codeField: PersonalizationCodeField
         get() = codeStep.codeField
 
@@ -254,7 +263,10 @@ class PersonalizationRegistrationScreen @JvmOverloads constructor(
             render()
         }
 
-    /** «Continue» на шаге успеха (и системное «назад» там же): анкета, по которой покупатель зарегистрирован. */
+    /**
+     * «Continue» на шаге успеха (и системное «назад» там же): анкета, по которой покупатель зарегистрирован. Один раз
+     * на регистрацию.
+     */
     var onRegistered: ((PersonalizationRegistrationForm) -> Unit)? = null
         set(value) {
             field = value
@@ -278,7 +290,7 @@ class PersonalizationRegistrationScreen @JvmOverloads constructor(
         LOG_NAME,
         goBack = ::back,
         canGoBack = { step == Step.CODE || (step == Step.SUCCESS && form != null && onRegistered != null) },
-        onShowing = ::warnWithoutSource
+        onShowing = ::onShowing
     )
     internal val codeStep = AuthCodeStep(context, core)
 
@@ -290,6 +302,9 @@ class PersonalizationRegistrationScreen @JvmOverloads constructor(
 
     internal var sending = false
         private set
+
+    // «Continue» уже отдал анкету: второй раз не отдаёт.
+    private var handedOver = false
 
     init {
         setBackgroundColor(PersonalizationTheme.color(context, R.color.personalization_background_generic))
@@ -316,20 +331,17 @@ class PersonalizationRegistrationScreen @JvmOverloads constructor(
             phoneField.editText.setAutofillHints(View.AUTOFILL_HINT_PHONE)
             emailField.editText.setAutofillHints(View.AUTOFILL_HINT_EMAIL_ADDRESS)
         }
-        emailField.editText.setOnEditorActionListener { _, action, _ ->
-            if (action == EditorInfo.IME_ACTION_DONE) {
-                signUp()
-                true
-            } else {
-                false
-            }
-        }
+        // «Next» — в следующее поле анкеты; «Done» у E-mail — только убрать клавиатуру: до «Sign up» ещё согласие.
+        nameField.editText.onImeAction(EditorInfo.IME_ACTION_NEXT) { phoneField.editText.requestFocus() }
+        phoneField.editText.onImeAction(EditorInfo.IME_ACTION_NEXT) { emailField.editText.requestFocus() }
+        emailField.editText.onImeAction(EditorInfo.IME_ACTION_DONE) { hideKeyboard(emailField.editText) }
         formStep.addView(nameField, matchWrap().apply { topMargin = padding })
         formStep.addView(phoneField, matchWrap().apply { topMargin = padding })
         formStep.addView(emailField, matchWrap().apply { topMargin = padding })
 
         consentCheckbox.text = consentText
-        consentCheckbox.onCheckedChange = { render() }
+        // Галочку ставит и покупатель, и хост кодом: «Sign up» следует за ней всегда; onCheckedChange — хосту.
+        consentCheckbox.onStateChanged = { render() }
         formStep.addView(consentCheckbox, matchWrap().apply { topMargin = kitDimen(R.dimen.personalization_spacing_xl3) })
         newsletterCheckbox.text = newsletterText
         formStep.addView(newsletterCheckbox, matchWrap().apply { topMargin = kitDimen(R.dimen.personalization_spacing_lg) })
@@ -390,8 +402,17 @@ class PersonalizationRegistrationScreen @JvmOverloads constructor(
     fun attach(sdk: SDK) = core.attach(sdk)
 
     /**
+     * Код из SMS, который прочитал хост (SMS Retriever, SMS User Consent), — как ввод покупателя: цифры по ячейкам,
+     * полный код уходит на проверку. Только на шаге кода и пока поле активно; текст SMS годится — берутся цифры.
+     */
+    fun fillCode(code: CharSequence) {
+        if (step == Step.CODE) codeStep.fill(code)
+    }
+
+    /**
      * Шаг назад: с кода — к анкете (она как была, ответы в пути отбрасываются); на успехе — «Continue»
-     * ([onRegistered] с анкетой; без обработчика — `false`). `false` на анкете: уходить с экрана решает хост.
+     * ([onRegistered] с анкетой; без обработчика — `false`; после «Continue» — `true` без второго вызова).
+     * `false` на анкете: уходить с экрана решает хост.
      */
     fun back(): Boolean {
         if (step == Step.SUCCESS) return continueRegistered()
@@ -483,23 +504,27 @@ class PersonalizationRegistrationScreen @JvmOverloads constructor(
         field.message = null
     }
 
-    /** «Continue»: анкета хосту. `false` — некому отдать. */
+    /** «Continue»: анкета хосту, один раз. `false` — некому отдать. */
     private fun continueRegistered(): Boolean {
         val form = form ?: return false
         val handler = onRegistered ?: return false
+        if (handedOver) return true
+        handedOver = true
         handler(form)
         return true
     }
 
     private fun succeed() {
+        handedOver = false
         step = Step.SUCCESS
         // Клавиатура уходит с полем кода: на успехе вводить нечего.
         codeField.editText.clearFocus()
         render()
     }
 
-    private fun warnWithoutSource() {
+    private fun onShowing() {
         if (source == null) SDK.warn("$LOG_NAME: no source — the screen sends no codes, its buttons are disabled")
+        codeStep.shown()
     }
 
     private fun fail(error: PersonalizationAuthResult.Error) {

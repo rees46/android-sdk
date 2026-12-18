@@ -1,6 +1,9 @@
 package com.personalization.ui.widgets
 
+import android.content.Context
 import android.text.InputType
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.ImageView
 import androidx.activity.ComponentActivity
 import com.personalization.R
@@ -26,6 +29,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -289,9 +293,122 @@ class PersonalizationRegistrationScreenTest {
         activity.onBackPressedDispatcher.onBackPressed()
         val form = PersonalizationRegistrationForm("Oleg", "+79123456789", "oleg@shop.test", newsletter = true)
         assertEquals(listOf(form), registered)
+        // Back after Continue is the screen's still, and does nothing: the form went once.
+        assertTrue(activity.onBackPressedDispatcher.hasEnabledCallbacks())
         assertTrue(screen.back())
-        assertEquals(listOf(form, form), registered)
+        activity.onBackPressedDispatcher.onBackPressed()
+        assertEquals(listOf(form), registered)
         assertEquals(Step.SUCCESS, screen.step)
+    }
+
+    @Test
+    fun `Continue hands the form over once — a double tap, then back, give one onRegistered`() {
+        val screen = onCode()
+        screen.typeCode("123456")
+        source.answer(Ok)
+        val continueButton = screen.successState.descendants<PersonalizationButton>().single()
+        continueButton.performClick()
+        continueButton.performClick()
+        activity.onBackPressedDispatcher.onBackPressed()
+        assertEquals(1, registered.size)
+    }
+
+    @Test
+    fun `ok on the code step is given once — a second Confirm checks nothing`() {
+        val screen = onCode()
+        screen.typeCode("123456")
+        source.answer(Ok)
+        screen.codeStep.check()
+        screen.codeField.code = "654321"
+        assertEquals(1, source.calls.count { it.startsWith("check") })
+        assertEquals(Step.SUCCESS, screen.step)
+    }
+
+    @Test
+    fun `a resend on its way lets no code be confirmed, so its late ok never meets a success`() {
+        val screen = onCode()
+        passSeconds(30)
+        screen.codeStep.resendLink.performClick()
+        screen.typeCode("123456")
+        screen.codeStep.check()
+        screen.codeStep.confirmButton.performClick()
+        assertTrue(source.calls.none { it.startsWith("check") })
+        source.answer(Ok)
+        assertEquals(Step.CODE, screen.step)
+        assertEquals("", screen.codeField.code)
+        assertEquals("Resend code in 30 s", screen.codeStep.resendInfo.text.toString())
+
+        // After the success the code step sends nothing more.
+        screen.typeCode("123456")
+        source.answer(Ok)
+        assertEquals(Step.SUCCESS, screen.step)
+        passSeconds(30)
+        screen.codeStep.resend()
+        assertEquals(2, source.calls.count { it.startsWith("send") })
+        assertFalse(screen.codeField.editText.hasFocus())
+    }
+
+    @Test
+    fun `the consent ticked or unticked by the host's code turns Sign up on and off`() {
+        val screen = shown()
+        screen.fill()
+        assertFalse(screen.signUpButton.isEnabled)
+        screen.consentCheckbox.checkState = CheckState.CHECKED
+        assertTrue(screen.signUpButton.isEnabled)
+        screen.consentCheckbox.checkState = CheckState.UNCHECKED
+        assertFalse(screen.signUpButton.isEnabled)
+
+        // An enabled Sign up never does nothing: the form goes.
+        screen.consentCheckbox.checkState = CheckState.CHECKED
+        screen.signUpButton.performClick()
+        assertEquals(listOf("send +79123456789 REGISTRATION"), source.calls)
+    }
+
+    @Test
+    fun `the consent's onCheckedChange is the host's — taking it over breaks nothing`() {
+        val heard = mutableListOf<CheckState>()
+        val screen = shown { consentCheckbox.onCheckedChange = { heard += it } }
+        screen.fill()
+        screen.consent()
+        assertEquals(listOf(CheckState.CHECKED), heard)
+        assertTrue(screen.signUpButton.isEnabled)
+        screen.consent()
+        assertFalse(screen.signUpButton.isEnabled)
+    }
+
+    @Test
+    fun `fillCode is the customer's input on the code step, with the form`() {
+        val screen = onCode()
+        screen.fillCode("123456")
+        assertEquals("check +79123456789 123456 REGISTRATION", source.calls.last())
+        assertEquals(PersonalizationRegistrationForm("Oleg", "+79123456789", "oleg@shop.test", newsletter = false), source.checkedForms.last())
+    }
+
+    @Test
+    fun `Next of the keyboard goes Name, Phone, E-mail`() {
+        val screen = shown()
+        screen.nameField.editText.requestFocus()
+        screen.nameField.editText.onEditorAction(EditorInfo.IME_ACTION_NEXT)
+        assertTrue(screen.phoneField.editText.hasFocus())
+        screen.phoneField.editText.onEditorAction(EditorInfo.IME_ACTION_NEXT)
+        assertTrue(screen.emailField.editText.hasFocus())
+        assertEquals(EditorInfo.IME_ACTION_DONE, screen.emailField.editText.imeOptions and EditorInfo.IME_MASK_ACTION)
+    }
+
+    @Test
+    fun `Done on the e-mail only closes the keyboard — it sends nothing`() {
+        val screen = shown()
+        screen.fill()
+        screen.consent()
+        val keyboard = shadowOf(screen.context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+        showKeyboard(screen.emailField.editText)
+        idle()
+        assertTrue(keyboard.isSoftInputVisible)
+
+        screen.emailField.editText.onEditorAction(EditorInfo.IME_ACTION_DONE)
+        assertFalse(keyboard.isSoftInputVisible)
+        assertTrue(source.calls.isEmpty())
+        assertEquals(Step.FORM, screen.step)
     }
 
     @Test

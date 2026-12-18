@@ -40,12 +40,13 @@ import kotlinx.coroutines.CoroutineDispatcher
  *    кнопка [getCodeText] «Get code», под ней ссылка [registerText] «Create an account» — только с [onRegister].
  *    Проверка — [validatePhone] хоста (текст ошибки или `null`); без неё пустой телефон — Danger [emptyPhoneText]
  *    «Enter your phone number». Ошибка снимается при правке поля. Затем `sendCode(phone, LOGIN)`: пока он идёт,
- *    кнопка с загрузчиком, поле неактивно.
+ *    кнопка с загрузчиком, поле и ссылка на регистрацию неактивны.
  * 2. **Код** ([Step.CODE]): иконка `check-rosette`, текст [codeSentText] с телефоном в виде [formatPhone], поле кода,
  *    кнопка [confirmText] «Confirm» и таймер повтора [resendInText] / ссылка [resendText]; `checkCode(phone, code,
- *    LOGIN, null)`. Ответ `ok` — [onSignedIn] с телефоном, как его ввёл покупатель; экрана успеха
- *    нет. `wrongCode` — ошибка поля [wrongCodeText]; `error` — тост с сообщением (без него — [errorText]), поле
- *    очищается, [onError].
+ *    LOGIN, null)`. Ответ `ok` — [onSignedIn] с телефоном, как его ввёл покупатель, один раз: шаг кода дальше
+ *    заперт, экрана успеха нет. `wrongCode` — ошибка поля [wrongCodeText]; `error` — тост с сообщением (без
+ *    него — [errorText]), поле очищается, [onError]. Код из SMS, прочитанный хостом (SMS Retriever, User
+ *    Consent), — [fillCode]: как ввод.
  *
  * «Назад» заголовка и системное «назад» на шаге кода возвращают к телефону (номер остаётся, ответы в пути
  * отбрасываются). Системное «назад» экран забирает сам, когда он в окне `ComponentActivity`; хост с другой
@@ -55,7 +56,8 @@ import kotlinx.coroutines.CoroutineDispatcher
  * Без источника поля есть, кнопки неактивны, в лог — предупреждение при каждом показе.
  *
  * Клавиатура: низ экрана над ней держит хост (adjustResize или отступ по insets, как у других экранов кабинета);
- * экран сам прокручивает так, чтобы поле в фокусе и кнопка шага были видны.
+ * экран сам прокручивает так, чтобы поле в фокусе и кнопка шага были видны. Фокус в поле кода (и клавиатура) —
+ * только у показанного экрана: код, ушедший, пока экран был скрыт, ставит фокус при следующем показе.
  *
  * [screenName] — код экрана для попапов v3: при каждом показе `sdk.popups.screenOpened(screenName)`; `null` — не
  * сообщать. Инстанс SDK — [shopId] (атрибут `app:shop_id`) или единственный зарегистрированный, только при непустом
@@ -76,7 +78,10 @@ class PersonalizationLoginScreen @JvmOverloads constructor(
     /** Поле телефона — для тонкой настройки хостом (подсказка, автозаполнение). */
     val phoneField = PersonalizationInputField(context)
 
-    /** Поле кода шага «код» — например, [PersonalizationCodeField.length] другой длины. */
+    /**
+     * Поле кода шага «код» — например, [PersonalizationCodeField.length] другой длины. Код, поставленный в него хостом
+     * (`code`), — то же, что ввод; лучше [fillCode]. Его `onChange` / `onComplete` экран не занимает.
+     */
     val codeField: PersonalizationCodeField
         get() = codeStep.codeField
 
@@ -228,7 +233,7 @@ class PersonalizationLoginScreen @JvmOverloads constructor(
     internal val registerLink = PersonalizationLink(context)
     internal val noteView = noteView(context)
 
-    private val core = AuthScreenCore(this, LOG_NAME, goBack = ::back, canGoBack = { step == Step.CODE }, onShowing = ::warnWithoutSource)
+    private val core = AuthScreenCore(this, LOG_NAME, goBack = ::back, canGoBack = { step == Step.CODE }, onShowing = ::onShowing)
     internal val codeStep = AuthCodeStep(context, core)
 
     internal var dispatcher: CoroutineDispatcher?
@@ -284,7 +289,7 @@ class PersonalizationLoginScreen @JvmOverloads constructor(
 
         registerLink.text = registerText
         registerLink.kitRole(android.widget.Button::class.java)
-        registerLink.setOnClickListener { onRegister?.invoke() }
+        registerLink.setOnClickListener { if (!sending) onRegister?.invoke() }
         phoneStep.addCentered(registerLink, padding)
         content.addView(phoneStep, matchWrap())
 
@@ -321,6 +326,14 @@ class PersonalizationLoginScreen @JvmOverloads constructor(
 
     /** Явный инстанс вместо резолва по [shopId] — только для кода экрана. */
     fun attach(sdk: SDK) = core.attach(sdk)
+
+    /**
+     * Код из SMS, который прочитал хост (SMS Retriever, SMS User Consent), — как ввод покупателя: цифры по ячейкам,
+     * полный код уходит на проверку. Только на шаге кода и пока поле активно; текст SMS годится — берутся цифры.
+     */
+    fun fillCode(code: CharSequence) {
+        if (step == Step.CODE) codeStep.fill(code)
+    }
 
     /**
      * Шаг назад: с кода — к телефону (номер остаётся, ответы в пути отбрасываются). `false` — экран на шаге
@@ -380,8 +393,9 @@ class PersonalizationLoginScreen @JvmOverloads constructor(
         }
     }
 
-    private fun warnWithoutSource() {
+    private fun onShowing() {
         if (source == null) SDK.warn("$LOG_NAME: no source — the screen sends no codes, its buttons are disabled")
+        codeStep.shown()
     }
 
     private fun phoneError(raw: String): CharSequence? {
@@ -410,6 +424,9 @@ class PersonalizationLoginScreen @JvmOverloads constructor(
         getCodeButton.isEnabled = source != null && !sending
         getCodeLoader.isVisible = sending
         registerLink.isVisible = onRegister != null
+        // Пока код уходит, на регистрацию не уйти: ответ перевёл бы на шаг кода скрытый вход.
+        registerLink.isEnabled = !sending
+        registerLink.alpha = if (sending) AuthCodeStep.DISABLED_ALPHA else 1f
         noteView.text = noteText
         noteView.isVisible = !noteText.isNullOrEmpty()
         codeStep.render()
