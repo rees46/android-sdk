@@ -33,10 +33,10 @@ import com.personalization.ui.PersonalizationTheme
  * Источник: Figma, страница PersonalAccount — «Registration» (678:20330), «Submit code» (678:20467), «Code fill»
  * (679:23558) и «Code error» (678:20547). Своего символа в секции Components у поля нет: ячейки берут токены Input
  * Field LG (Input 205:10194) — фон Background/Input (у неактивного Background/Input Disabled), рамка 1 Line/Input,
- * у ячейки, куда пойдёт следующая цифра, — Line/Input Focus, при ошибке — Semantic/Danger; радиус Button LG,
- * цифра 18/32 Text/Primary. Ячейка 48 × 56; [length], кратная 3, — группы по 3 с зазором 8 внутри и 16 между
- * ними, иначе одна группа. Узкому полю ячейки уступают ширину. Под ячейками — сообщение ошибки ([PersonalizationFieldMessage]
- * в Danger, по центру).
+ * у ячейки, куда пойдёт следующая цифра, — Line/Input Focus, при ошибке — Semantic/Danger; радиус Button LG (12,
+ * как у Input Field LG), цифра 2XL 24/36 Text/Primary. Ячейка 36 × 56; [length], кратная 3, — группы по 3 с
+ * зазором 4 внутри и 16 между ними, иначе одна группа. Узкому полю ячейки уступают ширину. В 16 под ячейками —
+ * сообщение ошибки ([PersonalizationFieldMessage] LG в Danger, по центру).
  *
  * Ввод — одно поле [editText] поверх ячеек: клавиатура цифровая, принимаются только цифры, лишнее отрезается.
  * Вставка из буфера (долгое нажатие) и автозаполнение кода из SMS раскладывают код по ячейкам: вставленный
@@ -137,13 +137,15 @@ class PersonalizationCodeField @JvmOverloads constructor(
         cellsFrame.addView(editText, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         addView(cellsFrame, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-        messageView.size = PersonalizationFieldLabel.Size.MD
+        messageView.size = PersonalizationFieldLabel.Size.LG
         messageView.state = PersonalizationFieldLabel.State.DANGER
         messageView.gravity = Gravity.CENTER_HORIZONTAL
         messageView.isVisible = false
         // Появившуюся ошибку чтец произносит сам, как у Input Field.
         messageView.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        addView(messageView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(messageView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+            topMargin = kitDimen(R.dimen.personalization_spacing_xl)
+        })
 
         editText.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -288,7 +290,7 @@ class PersonalizationCodeField @JvmOverloads constructor(
 
         init {
             gravity = Gravity.CENTER
-            kitText(18, 32)
+            kitText(24, 36)
             isFocusable = false
             isClickable = false
         }
@@ -313,7 +315,7 @@ class PersonalizationCodeField @JvmOverloads constructor(
     }
 
     /**
-     * Ряд ячеек: группы по [groupSize] с зазором 8 внутри и 16 между группами. Ячейка 48 × 56; когда ряд шире
+     * Ряд ячеек: группы по [groupSize] с зазором 4 внутри и 16 между группами. Ячейка 36 × 56; когда ряд шире
      * места, ячейки уступают ширину поровну, зазоры остаются.
      */
     @SuppressLint("ViewConstructor")
@@ -326,7 +328,7 @@ class PersonalizationCodeField @JvmOverloads constructor(
 
         private val cellWidth = kitDp(CELL_WIDTH_DP)
         private val cellHeight = kitDp(CELL_HEIGHT_DP)
-        private val gap = kitDimen(R.dimen.personalization_spacing_md)
+        private val gap = kitDimen(R.dimen.personalization_spacing_sm)
         private val groupGap = kitDimen(R.dimen.personalization_spacing_xl)
 
         private fun gapsWidth(): Int {
@@ -375,7 +377,7 @@ class PersonalizationCodeField @JvmOverloads constructor(
 
         /** Ячеек в группе: код из 6 цифр — две группы по 3. */
         private const val GROUP = 3
-        private const val CELL_WIDTH_DP = 48
+        private const val CELL_WIDTH_DP = 36
         private const val CELL_HEIGHT_DP = 56
 
         /** `HintConstants.AUTOFILL_HINT_SMS_OTP` из androidx.autofill: код из SMS. */

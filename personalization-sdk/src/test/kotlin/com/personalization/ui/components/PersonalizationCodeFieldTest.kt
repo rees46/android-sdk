@@ -9,6 +9,7 @@ import android.os.Looper
 import android.text.InputType
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.TextView
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.test.core.app.ApplicationProvider
@@ -186,7 +187,8 @@ class PersonalizationCodeFieldTest {
         field.danger = true
         assertTrue(field.messageView.isShown)
         assertEquals("Wrong code", field.messageView.text.toString())
-        field.messageView.assertText(16, 20, R.color.personalization_semantic_danger)
+        field.messageView.assertText(18, 24, R.color.personalization_semantic_danger)
+        assertEquals(context.px(16), (field.messageView.layoutParams as ViewGroup.MarginLayoutParams).topMargin)
         cells(field).forEach { assertEquals(token(R.color.personalization_semantic_danger), border(it)) }
 
         field.backspace()
@@ -232,15 +234,15 @@ class PersonalizationCodeFieldTest {
     // --- Lengths and groups ----------------------------------------------------------------------------
 
     @Test
-    fun `6 cells in two groups of 3 — 48 by 56, 8 between cells, 16 between groups`() {
+    fun `6 cells in two groups of 3 — 36 by 56, 4 between cells, 16 between groups`() {
         val field = field()
         field.measured(360)
         val cells = cells(field)
         assertEquals(6, cells.size)
-        cells.forEach { it.assertSize(48, 56) }
+        cells.forEach { it.assertSize(36, 56) }
         val gaps = cells.zipWithNext { a, b -> b.left - a.right }
-        assertEquals(listOf(8, 8, 16, 8, 8).map(context::px), gaps)
-        assertEquals(context.px(48 * 6 + 8 * 4 + 16), field.cellsRow.width)
+        assertEquals(listOf(4, 4, 16, 4, 4).map(context::px), gaps)
+        assertEquals(context.px(36 * 6 + 4 * 4 + 16), field.cellsRow.width)
         // The row stands in the middle of the field.
         assertEquals(field.width - field.cellsRow.right, field.cellsRow.left)
     }
@@ -251,7 +253,7 @@ class PersonalizationCodeFieldTest {
         field.measured(360)
         val cells = cells(field)
         assertEquals(4, cells.size)
-        assertEquals(listOf(8, 8, 8).map(context::px), cells.zipWithNext { a, b -> b.left - a.right })
+        assertEquals(listOf(4, 4, 4).map(context::px), cells.zipWithNext { a, b -> b.left - a.right })
         field.type("12345")
         assertEquals("1234", field.code)
         assertEquals(listOf("1234"), completes)
@@ -271,11 +273,11 @@ class PersonalizationCodeFieldTest {
     @Test
     fun `a narrow field gives the cells less width, the gaps stay`() {
         val field = field()
-        field.measured(300)
+        field.measured(200)
         val cells = cells(field)
-        val gaps = context.px(8) * 4 + context.px(16)
-        assertEquals((context.px(300) - gaps) / 6, cells.first().width)
-        assertTrue(field.cellsRow.width <= context.px(300))
+        val gaps = context.px(4) * 4 + context.px(16)
+        assertEquals((context.px(200) - gaps) / 6, cells.first().width)
+        assertTrue(field.cellsRow.width <= context.px(200))
     }
 
     // --- Look -----------------------------------------------------------------------------------------
@@ -287,7 +289,7 @@ class PersonalizationCodeFieldTest {
         cells.forEach {
             assertEquals(token(R.color.personalization_background_input), fill(it))
             assertEquals(token(R.color.personalization_line_input), border(it))
-            (it as TextView).assertText(18, 32, R.color.personalization_text_primary)
+            (it as TextView).assertText(24, 36, R.color.personalization_text_primary)
         }
         field.editText.requestFocus()
         shadowOf(Looper.getMainLooper()).idle()
