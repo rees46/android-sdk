@@ -6,11 +6,14 @@ import android.widget.FrameLayout
 import com.personalization.SDK
 import com.personalization.api.OnApiCallbackListener
 import com.personalization.api.params.ProfileParams
+import com.personalization.core.SdkError
+import com.personalization.core.SdkException
 import com.personalization.ui.widgets.PersonalizationAccountProfile
 import com.personalization.ui.widgets.PersonalizationAuthPurpose
 import com.personalization.ui.widgets.PersonalizationAuthResult
 import com.personalization.ui.widgets.PersonalizationAuthSource
 import com.personalization.ui.widgets.PersonalizationLoginScreen
+import com.personalization.ui.widgets.PersonalizationLoyaltyAuthSource
 import com.personalization.ui.widgets.PersonalizationRegistrationForm
 import com.personalization.ui.widgets.PersonalizationRegistrationScreen
 import kotlinx.coroutines.delay
@@ -22,13 +25,13 @@ internal const val WRONG_DEMO_CODE = "000000"
 /** How long the stub "sends" and "checks" a code, so the screens show their loaders. */
 internal const val DEMO_AUTH_DELAY_MS = 500L
 
-/** The hint under the demo's login and registration forms: no SMS goes anywhere. */
+/** The hint under the demo's login and registration forms on the stub: no SMS goes anywhere. */
 internal const val DEMO_CODE_NOTE = "Demo: no SMS is sent. Any 6 digits sign you in; 000000 is a wrong code."
 
 /**
  * The demo's source of codes, without any network: a code "goes" in [delayMs], and [WRONG_DEMO_CODE] is wrong while
- * any other is right. A real host asks its backend here, or the loyalty program's OTP (`otp/send`, `otp/check`), which
- * needs the shop's secret and so stays on the trusted side.
+ * any other is right. The shop's screens take it when local.properties has no `shop.secret`; with it they are on the
+ * loyalty program's OTP, the kit's [PersonalizationLoyaltyAuthSource] ([shopCodesOf]).
  */
 internal class DemoAuthSource(private val delayMs: Long = DEMO_AUTH_DELAY_MS) : PersonalizationAuthSource {
 
@@ -47,6 +50,46 @@ internal class DemoAuthSource(private val delayMs: Long = DEMO_AUTH_DELAY_MS) : 
         return if (code == WRONG_DEMO_CODE) PersonalizationAuthResult.WrongCode else PersonalizationAuthResult.Ok
     }
 }
+
+/**
+ * How many digits a code of the loyalty program's OTP has: the loyalty app waits for 4 (the documentation's example
+ * shows 5). The one place to change it.
+ */
+internal const val LOYALTY_CODE_LENGTH = 4
+
+/** How many digits a code of the demo's stub has: the kit's default. */
+internal const val DEMO_CODE_LENGTH = 6
+
+/**
+ * The codes of the shop's login and registration: who sends and checks them, how many digits they have, and the
+ * hint under the forms (`null` — none).
+ */
+internal class ShopCodes(val source: PersonalizationAuthSource, val length: Int, val note: String?)
+
+/**
+ * With the shop's [secret] (`shop.secret` of local.properties, see [shopSecretOrNull]) — the loyalty program's OTP
+ * through the SDK, [loyalty] of the secret (the kit's [PersonalizationLoyaltyAuthSource]): a real SMS, a code of
+ * [LOYALTY_CODE_LENGTH] digits, no hint. Without it — the demo's stub, as before: no SMS, [DEMO_CODE_LENGTH] digits,
+ * the hint [DEMO_CODE_NOTE]. A clean clone has no secret: the stub. The secret is the server's: a real app keeps it
+ * on its backend, the demo takes it from local.properties to show the server path. It is never logged.
+ */
+internal fun shopCodesOf(secret: String?, loyalty: (secret: String) -> PersonalizationAuthSource): ShopCodes =
+    if (secret.isNullOrBlank()) {
+        ShopCodes(DemoAuthSource(), DEMO_CODE_LENGTH, DEMO_CODE_NOTE)
+    } else {
+        ShopCodes(loyalty(secret), LOYALTY_CODE_LENGTH, note = null)
+    }
+
+/**
+ * An error of the codes for the log: the kind of the SDK's failure ([SdkException]: `HTTP <code>` or the error's kind)
+ * or the class of the exception — never a message: the error's may be the server's text, an exception's of the
+ * network may carry the request's URL with the secret, the phone and the code.
+ */
+internal fun authErrorLog(error: PersonalizationAuthResult.Error): String =
+    (error.cause as? SdkException)?.error?.let(::sdkErrorKind) ?: error.cause?.javaClass?.simpleName ?: "error"
+
+private fun sdkErrorKind(error: SdkError): String =
+    if (error is SdkError.Http) "HTTP ${error.code}" else error.javaClass.simpleName
 
 /**
  * The demo's check of a phone, the same on the four platforms: empty — "Enter your phone number", 10 to 15 digits —
@@ -224,22 +267,24 @@ internal fun accountStateOf(user: ShopUser?): AccountState {
 }
 
 /**
- * Log in (Figma, page PersonalAccount: Login / Form and the code): the kit's login screen on the demo's stub. A
- * signed-in customer goes back to Account; "Create an account" opens the registration. It reports its own code
- * `login`. The system back on the code step is the phone step again (the kit's screen does that itself).
+ * Log in (Figma, page PersonalAccount: Login / Form and the code): the kit's login screen on the shop's codes
+ * ([DemoShop.codes]: the loyalty program's OTP with the shop's secret, else the demo's stub), the code as long as
+ * theirs. A signed-in customer goes back to Account; "Create an account" opens the registration. It reports its own
+ * code `login`. The system back on the code step is the phone step again (the kit's screen does that itself).
  */
 internal class ShopLogin(private val shop: DemoShop) : ShopScreen {
 
     private val screen = PersonalizationLoginScreen(shop.context).apply {
         shopId = shop.shopId
-        source = shop.authSource
+        source = shop.codes.source
+        codeField.length = shop.codes.length
         validatePhone = ::demoPhoneError
         formatPhone = ::demoPhoneText
-        noteText = DEMO_CODE_NOTE
+        noteText = shop.codes.note
         onBack = { shop.close() }
         onRegister = { shop.open(ShopRoute.Registration) }
         onSignedIn = { phone -> shop.signedIn(phone) }
-        onError = { error -> Log.w(TAG, "login: ${error.message ?: error.cause?.message}") }
+        onError = { error -> Log.w(TAG, "login: ${authErrorLog(error)}") }
     }
 
     override val view: View = FrameLayout(shop.context).apply {
@@ -258,20 +303,21 @@ internal class ShopLogin(private val shop: DemoShop) : ShopScreen {
 
 /**
  * Sign up (Figma, page PersonalAccount: Registration / Form, the code and Success): the kit's registration screen on
- * the demo's stub. Continue of the success keeps the customer's phone, name and e-mail and goes back to Account. It
- * reports its own code `registration`.
+ * the shop's codes, as Log in. Continue of the success keeps the customer's phone, name and e-mail and goes back to
+ * Account. It reports its own code `registration`.
  */
 internal class ShopRegistration(private val shop: DemoShop) : ShopScreen {
 
     private val screen = PersonalizationRegistrationScreen(shop.context).apply {
         shopId = shop.shopId
-        source = shop.authSource
+        source = shop.codes.source
+        codeField.length = shop.codes.length
         validatePhone = ::demoPhoneError
         formatPhone = ::demoPhoneText
-        noteText = DEMO_CODE_NOTE
+        noteText = shop.codes.note
         onBack = { shop.close() }
         onRegistered = { form -> shop.registered(form) }
-        onError = { error -> Log.w(TAG, "registration: ${error.message ?: error.cause?.message}") }
+        onError = { error -> Log.w(TAG, "registration: ${authErrorLog(error)}") }
     }
 
     override val view: View = FrameLayout(shop.context).apply {

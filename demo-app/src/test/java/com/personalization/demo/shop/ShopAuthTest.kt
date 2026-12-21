@@ -1,7 +1,10 @@
 package com.personalization.demo.shop
 
+import com.personalization.core.SdkError
+import com.personalization.core.SdkException
 import com.personalization.ui.widgets.PersonalizationAuthPurpose
 import com.personalization.ui.widgets.PersonalizationAuthResult
+import com.personalization.ui.widgets.PersonalizationAuthSource
 import com.personalization.ui.widgets.PersonalizationRegistrationForm
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -65,6 +68,61 @@ class ShopAuthTest {
     fun `the note under the forms says no SMS goes and 000000 is wrong`() {
         assertTrue(DEMO_CODE_NOTE.contains("no SMS"))
         assertTrue(DEMO_CODE_NOTE.contains(WRONG_DEMO_CODE))
+    }
+
+    // --- The codes: the loyalty program's OTP with the shop's secret, the stub without it ---------------------
+
+    /** A source that is not the stub: what the kit's loyalty source stands for here. */
+    private object ServerSource : PersonalizationAuthSource {
+        override suspend fun sendCode(phone: String, purpose: PersonalizationAuthPurpose) = PersonalizationAuthResult.Ok
+        override suspend fun checkCode(
+            phone: String,
+            code: String,
+            purpose: PersonalizationAuthPurpose,
+            form: PersonalizationRegistrationForm?
+        ) = PersonalizationAuthResult.Ok
+    }
+
+    @Test
+    fun `with the shop's secret the codes are the loyalty program's — of that secret, 4 digits, no hint`() {
+        val given = mutableListOf<String>()
+        val codes = shopCodesOf("the-secret") { secret -> given += secret; ServerSource }
+        assertEquals(listOf("the-secret"), given)
+        assertTrue(codes.source === ServerSource)
+        assertEquals(4, codes.length)
+        assertEquals(LOYALTY_CODE_LENGTH, codes.length)
+        assertNull(codes.note)
+    }
+
+    @Test
+    fun `without a secret — none, empty or the placeholder of build gradle — the codes are the stub, as before`() {
+        listOf(null, "", "   ", shopSecretOrNull(SHOP_SECRET_PLACEHOLDER), shopSecretOrNull("  ")).forEach { secret ->
+            val codes = shopCodesOf(secret) { error("no loyalty source without a secret") }
+            assertTrue("$secret", codes.source is DemoAuthSource)
+            assertEquals(6, codes.length)
+            assertEquals(DEMO_CODE_LENGTH, codes.length)
+            assertEquals(DEMO_CODE_NOTE, codes.note)
+        }
+    }
+
+    @Test
+    fun `an error of the codes goes to the log as its kind only — no server text, network text, phone, code or secret`() {
+        val phone = "79123456789"
+        val message = "Parameter `identifier` is missing or empty: $phone 1234 the-secret"
+        val url = "https://api.example/loyalty/otp/check?shop_secret=the-secret&identifier=$phone&event=login&code=1234"
+        val lines = listOf(
+            authErrorLog(PersonalizationAuthResult.Error(message, SdkException(SdkError.Http(400)))),
+            authErrorLog(PersonalizationAuthResult.Error("The shop's secret was not accepted", SdkException(SdkError.Http(403)))),
+            authErrorLog(PersonalizationAuthResult.Error(null, SdkException(SdkError.Timeout))),
+            authErrorLog(PersonalizationAuthResult.Error(null, SdkException(SdkError.Network))),
+            authErrorLog(PersonalizationAuthResult.Error(null, java.io.IOException("failed to connect to $url"))),
+            authErrorLog(PersonalizationAuthResult.Error(message, IllegalStateException(message))),
+            authErrorLog(PersonalizationAuthResult.Error(message)),
+        )
+        assertEquals(listOf("HTTP 400", "HTTP 403", "Timeout", "Network", "IOException", "IllegalStateException", "error"), lines)
+        lines.forEach { line ->
+            listOf(phone, "1234", "the-secret", "identifier", "http", "connect").forEach { assertFalse(line, line.contains(it)) }
+        }
     }
 
     @Test

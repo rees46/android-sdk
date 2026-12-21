@@ -13,8 +13,8 @@ import com.personalization.demo.openGameLink
 import com.personalization.ui.PersonalizationTheme
 import com.personalization.ui.components.PersonalizationProduct
 import com.personalization.ui.components.PersonalizationToast
-import com.personalization.ui.widgets.PersonalizationAuthSource
 import com.personalization.ui.widgets.PersonalizationFavorites
+import com.personalization.ui.widgets.PersonalizationLoyaltyAuthSource
 import com.personalization.ui.widgets.PersonalizationRegistrationForm
 import com.personalization.ui.widgets.PersonalizationSearchResultsScreen
 
@@ -32,8 +32,9 @@ import com.personalization.ui.widgets.PersonalizationSearchResultsScreen
  * - Orders ([ShopOrdersList]) and an order ([ShopOrderDetails]) — the kit's orders screens, from Account;
  * - Favorites ([ShopFavorites]) — the kit's favorites screen, from Account;
  * - Subscriptions ([ShopSubscriptions]) — the kit's subscriptions screen, from Account;
- * - Log in ([ShopLogin]) and Sign up ([ShopRegistration]) — the kit's screens of a code from an SMS, on the
- *   demo's stub of codes ([DemoAuthSource]), from Account's "Log in".
+ * - Log in ([ShopLogin]) and Sign up ([ShopRegistration]) — the kit's screens of a code from an SMS, from
+ *   Account's "Log in": with [shopSecret] on the loyalty program's OTP (the kit's
+ *   [PersonalizationLoyaltyAuthSource]), without it on the demo's stub of codes ([DemoAuthSource]) — see [codes].
  *
  * Every screen has the kit's Header on top ([header]): the shop's title, the cart with the number of
  * units in it and the account button, which opens Account. Home has the instant search field under
@@ -55,7 +56,10 @@ internal class DemoShop(
     val shopId: String,
     val storiesCode: String,
     container: FrameLayout,
-    /** `shop.secret` of local.properties, for `orders/by_user`; empty or the placeholder — none. Never logged. */
+    /**
+     * `shop.secret` of local.properties, for `orders/by_user` and the loyalty program's OTP; empty or the
+     * placeholder — none. Never logged.
+     */
     shopSecret: String? = null
 ) {
     private val navigator = ShopNavigator(container, ::screen) { route -> onScreen?.invoke(route.screen) }
@@ -81,8 +85,11 @@ internal class DemoShop(
     /** Who is signed in, and the profile written on a sign-in: one per shop for the whole process, like the cart. */
     val auth: ShopAuth get() = stores.auth
 
-    /** The codes of the login and the registration: the demo's stub, no SMS and no network. */
-    val authSource: PersonalizationAuthSource = DemoAuthSource()
+    /**
+     * The codes of the login and the registration: with the shop's secret the loyalty program's OTP (a real SMS,
+     * 4 digits), without it the demo's stub (no SMS and no network, 6 digits).
+     */
+    val codes: ShopCodes = shopCodesOf(shopSecretOrNull(shopSecret)) { secret -> PersonalizationLoyaltyAuthSource(sdk, secret) }
 
     /**
      * Code of the shop screen on top, for popups v3; `null` — the screen reports its own code (the kit's

@@ -13,9 +13,10 @@ import com.personalization.ui.widgets.PersonalizationRegistrationScreen
 
 /*
  * The kit's code field and its login and registration screens (PersonalAccount / Login and Registration) on the
- * demo's stub of codes: a code "goes" in half a second, 000000 is wrong and any other whole code is right. No
- * screen code (`screenName` null), so the exhibits look for no instance and send nothing anywhere; what a host
- * would do next is a toast.
+ * demo's stub of codes: a code "goes" in half a second, 000000 is wrong and any other whole code is right. Always the
+ * stub, with the shop's secret too: the loyalty program's codes (a real SMS) are the shop's only. No screen code
+ * (`screenName` null), so the exhibits look for no instance and send nothing anywhere; what a host would do next is
+ * a toast.
  */
 
 /** The code field: empty, a whole code, and four digits in one group. */
