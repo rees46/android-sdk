@@ -86,6 +86,23 @@ class PersonalizationTextHeightTest {
     }
 
     @Test
+    fun `a toast of one line is 16 + the font + 16 as before, and each of two lines holds the font`() {
+        val one = PersonalizationToast(context).apply { text = "Copied" }
+        val font = one.paint.getFontMetricsInt(null)
+        assertEquals(context.px(16) * 2 + font, height(one))
+
+        // The server's message the demo showed, in a screen of 390 less 16 a side.
+        val two = PersonalizationToast(context).apply {
+            text = "Transactional campaign for SMS notifications is not configured"
+        }.measured(358)
+        assertEquals(2, two.lineCount)
+        for (line in 0 until 2) {
+            assertTrue("line $line holds the font", two.layout.getLineBottom(line) - two.layout.getLineTop(line) >= font)
+        }
+        assertEquals(context.px(16) * 2 + font * 2, two.measuredHeight)
+    }
+
+    @Test
     fun `components with one line of text`() {
         assertEquals(24, height(PersonalizationTag(context).apply { text = "Tag" }))
         assertEquals(24, height(PersonalizationTag(context).apply { text = "Tag"; onRemove = {} }))

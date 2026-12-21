@@ -30,6 +30,11 @@ import com.personalization.ui.PersonalizationTheme
  * сырым чёрным без переменной — здесь Text/Primary, иначе в тёмной теме он пропал бы
  * на фоне Float.
  *
+ * Строка не ниже самого шрифта: у Roboto от верха до низа букв больше 21, и строка 18 ужимала
+ * все строки, кроме последней. Тогда заглавные с надстрочными знаками второй строки («Ё», «Й»,
+ * «É», «Å») налезали на первую и срезали её хвосты «д», «р», «у». Последняя строка и так
+ * была высотой шрифта, поэтому однострочный тост остался прежним.
+ *
  * Сама по себе это обычная view, её можно положить в разметку. Показ поверх экрана — [show]:
  * по центру, на 16 от края безопасной зоны, с затуханием, и через [durationMs] прячется
  * сам. Новый тост сменяет тот, что ещё на экране, — очереди нет. Касания проходят сквозь.
@@ -54,7 +59,8 @@ class PersonalizationToast @JvmOverloads constructor(
         // Medium 500 — в ките это начертание Emphasized.
         typeface = PersonalizationTheme.typeface(context, emphasized = true)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-        TextViewCompat.setLineHeight(this, spToPx(18f))
+        // 18 макета или высота шрифта, если он выше, — как у Roboto (см. описание класса).
+        TextViewCompat.setLineHeight(this, maxOf(spToPx(18f), paint.getFontMetricsInt(null)))
         setTextColor(PersonalizationTheme.color(context, R.color.personalization_text_primary))
 
         val padH = resources.getDimensionPixelSize(R.dimen.personalization_spacing_xl2)
