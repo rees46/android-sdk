@@ -241,6 +241,34 @@ class PersonalizationRegistrationScreenTest {
     }
 
     @Test
+    fun `a code of 4 digits, as the loyalty program's — Confirm at 4, the 4th digit and fillCode of 4 go to the check`() {
+        val screen = onCode { codeField.length = 4 }
+        screen.typeCode("123")
+        assertFalse(screen.codeStep.confirmButton.isEnabled)
+        assertEquals(listOf("send +79123456789 REGISTRATION"), source.calls)
+
+        screen.typeCode("1234")
+        assertEquals("check +79123456789 1234 REGISTRATION", source.calls.last())
+        source.answer(WrongCode)
+        assertTrue(screen.codeField.danger)
+
+        screen.codeField.danger = false
+        assertTrue(screen.codeStep.confirmButton.isEnabled)
+        screen.codeStep.confirmButton.performClick()
+        assertEquals(2, source.calls.count { it == "check +79123456789 1234 REGISTRATION" })
+        source.answer(WrongCode)
+
+        screen.fillCode("5678")
+        assertEquals("check +79123456789 5678 REGISTRATION", source.calls.last())
+        val form = PersonalizationRegistrationForm("Oleg", "+79123456789", "oleg@shop.test", newsletter = false)
+        assertEquals(form, source.checkedForms.last())
+        source.answer(Ok)
+        assertEquals(Step.SUCCESS, screen.step)
+        screen.successState.descendants<PersonalizationButton>().single().performClick()
+        assertEquals(listOf(form), registered)
+    }
+
+    @Test
     fun `Continue hands the form over, with the newsletter choice`() {
         val screen = onCode(newsletter = true)
         screen.typeCode("123456")

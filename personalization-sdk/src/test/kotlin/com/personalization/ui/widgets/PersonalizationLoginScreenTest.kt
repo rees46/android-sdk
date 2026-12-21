@@ -549,6 +549,34 @@ class PersonalizationLoginScreenTest {
         assertEquals(View.VISIBLE, screen.codeStep.visibility)
     }
 
+    @Test
+    fun `a code of 4 digits, as the loyalty program's — Confirm at 4, the 4th digit and fillCode of 4 go to the check`() {
+        val screen = onCode { codeField.length = 4 }
+        screen.typeCode("123")
+        assertFalse(screen.codeStep.confirmButton.isEnabled)
+        assertEquals(listOf("send +7 912 345-67-89 LOGIN"), source.calls)
+
+        // The 4th digit is the whole code: it goes at once.
+        screen.typeCode("4")
+        assertEquals("check +7 912 345-67-89 1234 LOGIN", source.calls.last())
+        source.answer(WrongCode)
+        assertTrue(screen.codeField.danger)
+
+        // Confirm takes the whole code of 4 again.
+        screen.codeField.danger = false
+        assertTrue(screen.codeStep.confirmButton.isEnabled)
+        screen.codeStep.confirmButton.performClick()
+        assertEquals(listOf("check +7 912 345-67-89 1234 LOGIN", "check +7 912 345-67-89 1234 LOGIN"), source.calls.filter { it.startsWith("check") })
+        source.answer(WrongCode)
+
+        // fillCode of an SMS with 4 digits is the whole code too.
+        screen.fillCode("Your code: 56-78")
+        assertEquals("5678", screen.codeField.code)
+        assertEquals("check +7 912 345-67-89 5678 LOGIN", source.calls.last())
+        source.answer(Ok)
+        assertEquals(listOf("+7 912 345-67-89"), signedIn)
+    }
+
     // --- Review fixes ---------------------------------------------------------------------------------
 
     @Test
