@@ -31,7 +31,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.util.concurrent.TimeUnit
 
-/** `loyalty.join`, `getStatus` and `getPromotions` against the contract's fixtures (`contract/0/loyalty.json`). */
+/**
+ * `loyalty.join`, `getStatus`, `getPromotions`, `sendCode` and `checkCode` against the contract's fixtures
+ * (`contract/0/loyalty.json`).
+ */
 @OptIn(BridgeApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -56,6 +59,10 @@ class LoyaltyApiFixturesTest {
                 chargeBonuses = args.argBoolean("chargeBonuses"),
                 currentTime = args.argString("currentTime"),
             )
+            "sendCode" -> loyalty.sendCode(args.getString("shopSecret"), args.getString("phone"), args.getString("event"))
+            "checkCode" -> loyalty.checkCode(
+                args.getString("shopSecret"), args.getString("phone"), args.getString("event"), args.getString("code"),
+            )
             else -> error("unknown method $method")
         }
     }
@@ -68,6 +75,9 @@ class LoyaltyApiFixturesTest {
                 "level" to value.level?.let { mapOf("code" to it.code, "name" to it.name, "expirationDate" to it.expirationDate) },
             )
             is List<*> -> value.map { promotion(it as LoyaltyPromotion) }
+            // checkCode: whether the code is right; sendCode: nothing.
+            is Boolean -> value
+            is Unit -> null
             else -> error("unexpected result $value")
         }
     }
@@ -83,12 +93,12 @@ class LoyaltyApiFixturesTest {
 
     @Test
     fun `each method makes the contract's request, promo codes as a Rails array`() {
-        assertEquals(5, fixtures.checkRequests(FILE, invoke, NAMESPACE))
+        assertEquals(7, fixtures.checkRequests(FILE, invoke, NAMESPACE))
     }
 
     @Test
     fun `wrong arguments are invalidArgument without a request`() {
-        assertEquals(7, fixtures.checkErrors(FILE, invoke, NAMESPACE))
+        assertEquals(15, fixtures.checkErrors(FILE, invoke, NAMESPACE))
     }
 
     @Test

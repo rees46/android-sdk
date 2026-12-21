@@ -70,7 +70,10 @@ internal class NamespaceCalls(
      * returns the method's value, or null when the answer does not fit it (`decoding`). A method with a read
      * timeout of its own passes [readTimeoutMs]. A method with arguments builds [params] in [checked] first.
      * A server method whose [params] carry the shop's secret passes [secret]: the request then carries no
-     * field of the device, and the secret reaches neither the log nor the app's network logger.
+     * field of the device, and the secret reaches neither the log nor the app's network logger. A method for
+     * which an answer outside `2xx` is one of its values (`loyalty.checkCode`: `400` of a wrong code is `false`)
+     * passes [recover]: it gets the status and the body of such an answer and returns the value, or null when
+     * the answer is the method's failure, [SdkError.Http]. The body goes no further than [recover].
      *
      * @throws SdkException with the reason the call failed.
      */
@@ -80,10 +83,12 @@ internal class NamespaceCalls(
         params: JSONObject = JSONObject(),
         readTimeoutMs: Long? = null,
         secret: Boolean = false,
+        recover: (status: Int, body: String?) -> T? = { _, _ -> null },
         read: (Any?) -> T?,
     ): T {
         return when (val result = newCore(call).request(method, params, readTimeoutMs, secret)) {
-            is HttpResult.Failure -> throw SdkException(result.error)
+            is HttpResult.Failure -> (result.error as? SdkError.Http)?.let { recover(it.code, result.errorBody) }
+                ?: throw SdkException(result.error)
             is HttpResult.Success -> readAnswer(call, method, result, read) ?: throw SdkException(SdkError.Decoding)
         }
     }
