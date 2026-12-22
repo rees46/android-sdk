@@ -2,6 +2,7 @@ package com.personalization.ui.widgets
 
 import android.content.Context
 import android.os.Build
+import android.text.InputFilter
 import android.text.InputType
 import android.util.AttributeSet
 import android.view.Gravity
@@ -81,12 +82,18 @@ sealed class PersonalizationProfileSaveResult {
  * подтверждать e-mail — действие хоста, API для этого у REES46 нет.
  *
  * «Save» активна, только когда что-то изменено и есть [save]. По ней — проверка полей; с ошибками ничего не уходит.
- * Пока идёт сохранение, кнопка с загрузчиком, поля и «Confirm e-mail» неактивны, второго вызова нет. Ответ
+ * Пока идёт сохранение, кнопка с загрузчиком, поля и «Confirm e-mail» неактивны и поля правок не принимают (и
+ * дописанного клавиатурой после нажатия), второго вызова нет. Ответ
  * [PersonalizationProfileSaveResult.Ok] — тост [savedText], сохранённое становится исходным (кнопка снова неактивна;
  * изменённые телефон и e-mail уже не подтверждены — подтверждённые хост ставит в [onSaved]), затем [onSaved] с
  * формой. [PersonalizationProfileSaveResult.Error] — тост с сообщением или [errorText], поля как ввёл покупатель.
  * Ответ, пришедший после ухода с экрана (экран снят с окна), не читается. Новый [profile], заданный хостом, пока шло
- * сохранение, остаётся: ответ `ok` тогда не меняет поля, а только показывает тост и зовёт [onSaved].
+ * сохранение, остаётся: ответ `ok` тогда не меняет поля, а только показывает тост и зовёт [onSaved]. Зовётся тот
+ * [onSaved], что задан на момент ответа. В лог SDK уходит только вид ошибки, без сообщения: оно может нести телефон
+ * или e-mail.
+ *
+ * Телефон, который покупатель ввёл заново в другом виде (тот же номер после нормализации хоста), экран считает
+ * изменённым и отдаёт в [save] как введён: нормализует и сравнивает его хост.
  *
  * «Назад» заголовка — [onBack] (кнопка только с ним); системное «назад» — хоста. Диалога о несохранённых правках нет.
  *
@@ -132,6 +139,9 @@ class PersonalizationProfileEditScreen @JvmOverloads constructor(
     // Поколение данных хоста: ответ сохранения, пока хост задал новые, полей не меняет.
     private var dataGeneration = 0
 
+    // Текст телефона, который экран сам поставил в поле: пока в поле он, телефон не изменён.
+    private var phoneShown = ""
+
     /**
      * Исходные данные: новое значение заменяет поля и сбрасывает правки и ошибки; `null` — пустые поля. После
      * сохранения — то, что сохранено.
@@ -158,18 +168,23 @@ class PersonalizationProfileEditScreen @JvmOverloads constructor(
             render()
         }
 
-    /** Проверка непустого телефона хостом: текст ошибки или `null`, если номер годится. Без неё годится любой. */
+    /**
+     * Проверка непустого телефона хостом: текст ошибки или `null`, если номер годится. Без неё годится любой. Получает
+     * тот телефон, что уйдёт в [save]: не изменённый покупателем — как его дал хост, не текст [formatPhone].
+     */
     var validatePhone: ((String) -> CharSequence?)? = null
 
     /**
-     * Телефон из [profile] в поле — как его покажет хост («+7 (123) 123-45-67»); `null` — как дан. Заданная позже
-     * данных, переписывает поле, если покупатель телефон не менял.
+     * Телефон из [profile] в поле — как его покажет хост («+7 (123) 123-45-67»); `null` — как дан. Только для показа:
+     * изменён ли телефон, экран решает по тексту, который сам поставил в поле, и по телефону хоста как он дан, а в
+     * [save] и [validatePhone] не изменённый телефон уходит как его дал хост. Заданная позже данных, переписывает
+     * поле, если покупатель телефон не менял; другие правки остаются.
      */
     var formatPhone: ((String) -> CharSequence)? = null
         set(value) {
             val unchanged = !phoneChanged()
             field = value
-            if (unchanged) setField(phoneField, shownPhone(base.phone))
+            if (unchanged) showPhone(base.phone)
             render()
         }
 
@@ -293,6 +308,9 @@ class PersonalizationProfileEditScreen @JvmOverloads constructor(
     internal var saving = false
         private set
 
+    // Текст в поля ставит сам экран: правка проходит и во время сохранения.
+    private var writing = false
+
     init {
         val background = PersonalizationTheme.color(context, R.color.personalization_background_generic)
         setBackgroundColor(background)
@@ -311,7 +329,9 @@ class PersonalizationProfileEditScreen @JvmOverloads constructor(
         avatar.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         content.addCentered(avatar, padding)
 
-        val name = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PERSON_NAME or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+        // Имя и фамилия — без автозамены: клавиатура не правит их сама, и при уходе фокуса тоже.
+        val name = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PERSON_NAME or InputType.TYPE_TEXT_FLAG_CAP_WORDS or
+            InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         setUpField(firstNameField, firstNameLabelText, name, EditorInfo.IME_ACTION_NEXT)
         setUpField(lastNameField, lastNameLabelText, name, EditorInfo.IME_ACTION_NEXT)
         setUpField(phoneField, phoneLabelText, InputType.TYPE_CLASS_PHONE, EditorInfo.IME_ACTION_NEXT)
@@ -415,7 +435,8 @@ class PersonalizationProfileEditScreen @JvmOverloads constructor(
         val form = currentForm()
         val errors = listOf(
             firstNameField to (if (form.firstName.isEmpty()) emptyFirstNameText else null),
-            phoneField to (if (form.phone.isEmpty()) null else validatePhone?.invoke(textOf(phoneField))),
+            // Проверяется тот телефон, что уйдёт в save: не изменённый — как его дал хост.
+            phoneField to (if (form.phone.isEmpty()) null else validatePhone?.invoke(form.phone)),
             emailField to (if (form.email.isNotEmpty() && !PersonalizationRegistrationScreen.isEmail(form.email)) invalidEmailText else null)
         )
         errors.forEach { (field, error) -> if (error != null) showError(field, error) }
@@ -469,7 +490,7 @@ class PersonalizationProfileEditScreen @JvmOverloads constructor(
             data = form
             setField(firstNameField, form.firstName)
             setField(lastNameField, form.lastName)
-            setField(phoneField, shownPhone(form.phone))
+            showPhone(form.phone)
             setField(emailField, form.email)
         }
         render()
@@ -478,7 +499,8 @@ class PersonalizationProfileEditScreen @JvmOverloads constructor(
     }
 
     private fun fail(error: PersonalizationProfileSaveResult.Error) {
-        core.warn("the host's save failed: ${error.message ?: error.cause?.message}")
+        // Только вид ошибки: сообщение хоста или исключения может нести телефон или e-mail покупателя.
+        core.warn("the host's save failed: ${error.cause?.javaClass?.simpleName ?: "an error answer"}")
         core.toast(error.message?.takeIf { it.isNotEmpty() } ?: errorText.orDefault(DEFAULT_ERROR_TEXT))
     }
 
@@ -491,7 +513,7 @@ class PersonalizationProfileEditScreen @JvmOverloads constructor(
         val form = base
         setField(firstNameField, form.firstName)
         setField(lastNameField, form.lastName)
-        setField(phoneField, shownPhone(form.phone))
+        showPhone(form.phone)
         setField(emailField, form.email)
         fields.forEach(::clearError)
         render()
@@ -501,8 +523,19 @@ class PersonalizationProfileEditScreen @JvmOverloads constructor(
     private fun setField(field: PersonalizationInputField, value: String) {
         val text = value.trim()
         if (field.text?.toString() == text) return
-        field.text = text
+        writing = true
+        try {
+            field.text = text
+        } finally {
+            writing = false
+        }
         if (field.editText.hasFocus()) field.editText.setSelection(field.editText.length())
+    }
+
+    /** Телефон хоста в поле — в виде [formatPhone]. */
+    private fun showPhone(phone: String) {
+        setField(phoneField, shownPhone(phone))
+        phoneShown = textOf(phoneField)
     }
 
     private fun shownPhone(phone: String): String {
@@ -511,11 +544,13 @@ class PersonalizationProfileEditScreen @JvmOverloads constructor(
         return formatPhone?.invoke(raw)?.toString()?.trim() ?: raw
     }
 
-    /** Телефон изменён: в поле не тот, что дал хост, ни как дан, ни в виде [formatPhone]. */
+    /**
+     * Телефон изменён: в поле не то, что поставил экран, и не телефон хоста как дан. [formatPhone] здесь не зовётся:
+     * её другой ответ при следующем вызове правкой не считается.
+     */
     private fun phoneChanged(): Boolean {
         val typed = textOf(phoneField)
-        val initial = base.phone.trim()
-        return typed != initial && typed != shownPhone(initial)
+        return typed != phoneShown && typed != base.phone.trim()
     }
 
     private fun changed(field: PersonalizationInputField, initial: String) = textOf(field) != initial.trim()
@@ -528,10 +563,20 @@ class PersonalizationProfileEditScreen @JvmOverloads constructor(
         field.label = label
         field.editText.inputType = inputType
         field.editText.imeOptions = action
+        field.editText.filters = field.editText.filters + noEditsWhileSaving(field)
         field.editText.doAfterTextChanged {
             clearError(field)
             render()
         }
+    }
+
+    /**
+     * Пока идёт сохранение, поле правок не принимает — ни набранного, ни того, что клавиатура допишет сама после
+     * нажатия (автозамена при уходе фокуса): отключённое поле текст клавиатуры ещё берёт. Правка — замена в тексте
+     * самого поля; `setText` кода хоста сюда не относится.
+     */
+    private fun noEditsWhileSaving(field: PersonalizationInputField) = InputFilter { _, _, _, dest, dstart, dend ->
+        if (saving && !writing && dest === field.editText.text) dest.subSequence(dstart, dend) else null
     }
 
     private fun showError(field: PersonalizationInputField, error: CharSequence) {

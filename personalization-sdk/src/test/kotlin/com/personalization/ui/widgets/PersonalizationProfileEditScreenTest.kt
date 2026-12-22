@@ -31,6 +31,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
 
 /**
  * The profile edit on a save answered by hand: Save on only with a change, the checks of a confirmed phone and e-mail
@@ -128,9 +129,10 @@ class PersonalizationProfileEditScreenTest {
     }
 
     @Test
-    fun `the keyboards and the autofill are the registration's — a name, a phone, an e-mail`() {
+    fun `the keyboards and the autofill are the registration's — a name without autocorrection, a phone, an e-mail`() {
         val screen = shown()
-        val name = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PERSON_NAME or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+        val name = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PERSON_NAME or InputType.TYPE_TEXT_FLAG_CAP_WORDS or
+            InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         assertEquals(name, screen.firstNameField.editText.inputType)
         assertEquals(name, screen.lastNameField.editText.inputType)
         assertEquals(InputType.TYPE_CLASS_PHONE, screen.phoneField.editText.inputType)
@@ -358,6 +360,95 @@ class PersonalizationProfileEditScreenTest {
         assertFalse(screen.saveLoader.isVisibleOnScreen())
         listOf(screen.firstNameField, screen.lastNameField, screen.phoneField, screen.emailField).forEach { assertTrue(it.isEnabled) }
         assertTrue(screen.confirmEmailButton.isEnabled)
+    }
+
+    @Test
+    fun `while saving the fields take no edits — neither typed nor committed by the keyboard after the tap`() {
+        val screen = shown()
+        screen.lastNameField.editText.requestFocus()
+        val keyboard = checkNotNull(screen.lastNameField.editText.onCreateInputConnection(EditorInfo()))
+        screen.firstNameField.text = "Anna"
+        screen.saveButton.performClick()
+        assertTrue(screen.saving)
+
+        // The keyboard commits its autocorrection as the focus leaves, the host's code types.
+        keyboard.commitText("s", 1)
+        screen.firstNameField.editText.append("x")
+        assertEquals("Name", screen.lastNameField.text.toString())
+        assertEquals("Anna", screen.firstNameField.text.toString())
+
+        saves.answer(Error())
+        assertEquals("Name", screen.lastNameField.text.toString())
+        assertEquals("Anna", screen.firstNameField.text.toString())
+        // After the answer the fields take edits again, the host's new data come in while saving too.
+        screen.lastNameField.editText.append("s")
+        assertEquals("Names", screen.lastNameField.text.toString())
+        screen.saveButton.performClick()
+        screen.profile = PersonalizationProfileForm("Oleg", "Petrov", "", "")
+        assertEquals("Oleg", screen.firstNameField.text.toString())
+        assertEquals("Petrov", screen.lastNameField.text.toString())
+    }
+
+    @Test
+    fun `validatePhone gets the phone that goes to save — the host's own while it is not changed, not formatPhone's text`() {
+        val checked = mutableListOf<String>()
+        val screen = shown(MOCK_UP.copy(phone = "79123456789")) {
+            formatPhone = { "+7 912 ***-**-89" }
+            validatePhone = { raw -> checked += raw; "Enter a valid phone number".takeUnless { raw.count(Char::isDigit) == 11 } }
+        }
+        assertEquals("+7 912 ***-**-89", screen.phoneField.text.toString())
+        screen.firstNameField.text = "Anna"
+        screen.saveButton.performClick()
+        assertFalse(screen.phoneField.danger)
+        assertEquals(listOf("79123456789"), checked)
+        assertEquals(PersonalizationProfileForm("Anna", "Name", "79123456789", "username@mail.ru"), saves.forms.single())
+    }
+
+    @Test
+    fun `a formatPhone whose answer changes — the untouched phone is not changed, goes as the host gave it, edits stay`() {
+        var calls = 0
+        val screen = shown(MOCK_UP.copy(phone = "71231234568")) { formatPhone = { raw -> "$raw (${++calls})" } }
+        val phone = screen.phoneField.text.toString()
+        screen.firstNameField.text = "Anna"
+        assertEquals(phone, screen.phoneField.text.toString())
+        // Given again, it shows the untouched phone its new way and keeps the first name.
+        screen.formatPhone = { raw -> "$raw [${++calls}]" }
+        assertEquals("Anna", screen.firstNameField.text.toString())
+        screen.lastNameField.text = "Lee"
+        screen.lastNameField.text = "Name"
+        screen.saveButton.performClick()
+        assertEquals(PersonalizationProfileForm("Anna", "Name", "71231234568", "username@mail.ru"), saves.forms.single())
+        saves.answer(Ok)
+        assertFalse("nothing changed after the save", screen.saveButton.isEnabled)
+    }
+
+    @Test
+    fun `the answer calls the host's onSaved of the moment, not the one of the tap`() {
+        val late = mutableListOf<PersonalizationProfileForm>()
+        val screen = shown()
+        screen.firstNameField.text = "Anna"
+        screen.saveButton.performClick()
+        screen.onSaved = { late += it }
+        saves.answer(Ok)
+        assertTrue(saved.isEmpty())
+        assertEquals(listOf("Anna"), late.map { it.firstName })
+    }
+
+    @Test
+    fun `an error's message and an exception's go to the toast but not to the log — only the kind does`() {
+        ShadowLog.clear()
+        val screen = shown()
+        screen.firstNameField.text = "Anna"
+        screen.saveButton.performClick()
+        saves.answer(Error("No such phone +79123456789"))
+        assertEquals(listOf("No such phone +79123456789"), toasts(screen))
+        screen.saveButton.performClick()
+        saves.fail(IllegalStateException("POST /profile?email=anna@mail.ru"))
+        assertEquals(listOf("Could not save the changes. Try again."), toasts(screen))
+        val logs = ShadowLog.getLogs().map { it.msg }.filter { it.contains("PersonalizationProfileEditScreen") }
+        assertTrue(logs.toString(), logs.any { it.contains("save failed: an error answer") })
+        assertTrue(logs.toString(), logs.any { it.contains("save failed: IllegalStateException") })
+        assertTrue(logs.toString(), logs.none { it.contains("79123456789") || it.contains("anna@mail.ru") })
     }
 
     @Test
