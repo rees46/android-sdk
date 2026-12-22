@@ -106,6 +106,12 @@ class PersonalizationInputField @JvmOverloads constructor(
     private val startIcon = AppCompatImageView(context)
     private val endIcon = AppCompatImageView(context)
 
+    /**
+     * Значок состояния справа в рамке, после иконки типа, — для экранов кита (например, «подтверждён» у телефона в
+     * правке профиля). Размер — как у иконок поля, отступ 8; по умолчанию скрыт, картинку и цвет ставит экран.
+     */
+    internal val statusIcon = AppCompatImageView(context)
+
     /** Само поле ввода: наружу отдано, чтобы можно было задать inputType и слушателей. */
     val editText: AppCompatEditText = LineEditText(context)
 
@@ -251,6 +257,8 @@ class PersonalizationInputField @JvmOverloads constructor(
         box.addView(startIcon)
         box.addView(editText, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         box.addView(endIcon)
+        statusIcon.isVisible = false
+        box.addView(statusIcon)
 
         editText.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -414,6 +422,7 @@ class PersonalizationInputField @JvmOverloads constructor(
         startIcon.layoutParams = LayoutParams(iconSize, iconSize).apply { marginEnd = gap }
 
         endIcon.layoutParams = LayoutParams(iconSize, iconSize).apply { marginStart = gap }
+        statusIcon.layoutParams = LayoutParams(iconSize, iconSize).apply { marginStart = gap }
         when (type) {
             Type.SELECT -> endIcon.setImageResource(R.drawable.personalization_ic_angle_down)
             Type.SEARCH -> endIcon.setImageResource(R.drawable.personalization_ic_cross)

@@ -102,9 +102,9 @@ data class PersonalizationRegistrationForm(
 )
 
 /**
- * Общее у экранов входа и регистрации: инстанс для кода экрана и показы, системное «назад» на шаге кода, запросы к
- * источнику хоста (ответ старого поколения — после ухода с экрана или с шага — не доходит), тост ошибки и прокрутка
- * к полю и кнопке над клавиатурой.
+ * Общее у экранов входа и регистрации (и правки профиля [PersonalizationProfileEditScreen]): инстанс для кода экрана
+ * и показы, системное «назад» на шаге кода, запросы к источнику хоста (ответ старого поколения — после ухода с экрана
+ * или с шага — не доходит), тост ошибки и прокрутка к полю и кнопке над клавиатурой.
  */
 internal class AuthScreenCore(
     private val screen: FrameLayout,
@@ -230,7 +230,14 @@ internal class AuthScreenCore(
      * Запрос к источнику: исключение — `Error` с ним, и чужая отмена тоже (`withTimeout` источника); дальше уходит
      * только отмена своей корутины. Ответ после [cancelRequests] не доходит до [done].
      */
-    fun request(call: suspend () -> PersonalizationAuthResult, done: (PersonalizationAuthResult) -> Unit) {
+    fun request(call: suspend () -> PersonalizationAuthResult, done: (PersonalizationAuthResult) -> Unit) =
+        launch(call, failed = { error -> PersonalizationAuthResult.Error(cause = error) }, done = done)
+
+    /**
+     * Запрос хоста с ответом любого типа: исключение — [failed] с ним, и чужая отмена тоже; дальше уходит только
+     * отмена своей корутины. Ответ после [cancelRequests] не доходит до [done].
+     */
+    fun <T> launch(call: suspend () -> T, failed: (Exception) -> T, done: (T) -> Unit) {
         val requestGeneration = generation
         // Главный диспетчер ищется при первом запросе, а не при создании экрана.
         val scope = scope ?: CoroutineScope(SupervisorJob() + (dispatcher ?: Dispatchers.Main.immediate)).also { scope = it }
@@ -240,7 +247,7 @@ internal class AuthScreenCore(
             } catch (error: Exception) {
                 // Отменена своя корутина (ушли с экрана или с шага) — ответа нет; иначе это сбой источника.
                 ensureActive()
-                PersonalizationAuthResult.Error(cause = error)
+                failed(error)
             }
             if (requestGeneration != generation) return@launch
             done(result)

@@ -173,6 +173,11 @@
         <attr name="shop_id" />
     </declare-styleable>
 
+    <!-- Правка профиля: shop_id нужен только для кода экрана попапов v3. -->
+    <declare-styleable name="PersonalizationProfileEditScreen">
+        <attr name="shop_id" />
+    </declare-styleable>
+
     <declare-styleable name="PersonalizationBannerGroupView">
         <attr name="code" />
         <attr name="shop_id" />
