@@ -362,7 +362,9 @@ class PersonalizationProfileEditScreen @JvmOverloads constructor(
             addView(scroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
             addView(panel, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        core.keepInView(scroll, content) {
+        // Панель закреплена, запаса под полем нет: прокрутка идёт и за ростом содержимого — ошибка под полем в фокусе
+        // и появившаяся при вводе «Confirm e-mail» видны над панелью и клавиатурой.
+        core.keepInView(scroll, content, followContent = true) {
             fields.firstOrNull { it.findFocus() != null }?.let { field ->
                 // Под e-mail — «Confirm e-mail»: над клавиатурой видны оба.
                 field to (if (field === emailField && confirmEmailButton.isVisible) confirmEmailButton else field)

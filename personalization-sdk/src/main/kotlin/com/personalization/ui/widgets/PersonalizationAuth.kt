@@ -271,13 +271,24 @@ internal class AuthScreenCore(
      * Над клавиатурой видны и поле в фокусе, и кнопка шага: когда фокус переходит и когда меняется высота
      * прокрутки (клавиатура поднялась), прокрутка сдвигается так, чтобы от верха поля до низа кнопки всё было
      * на экране; не помещается — только поле, как прокрутка делает сама.
+     *
+     * [followContent] — ещё и когда меняется высота содержимого: под полем в фокусе появилась ошибка или кнопка, а
+     * фокус не сдвинулся. Нужно экрану с закреплённой внизу панелью (правка профиля): там под полем нет запаса до
+     * кнопки шага. Вход и регистрация — без него, как были.
      */
-    fun keepInView(scroll: ScrollView, content: ViewGroup, target: () -> Pair<View, View>?) {
+    fun keepInView(
+        scroll: ScrollView,
+        content: ViewGroup,
+        followContent: Boolean = false,
+        target: () -> Pair<View, View>?
+    ) {
         val keep = Runnable { scrollTo(scroll, content, target()) }
         focusWatcher = ViewTreeObserver.OnGlobalFocusChangeListener { _, _ -> scroll.post(keep) }
-        scroll.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+        val resized = View.OnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
             if (bottom - top != oldBottom - oldTop) scroll.post(keep)
         }
+        scroll.addOnLayoutChangeListener(resized)
+        if (followContent) content.addOnLayoutChangeListener(resized)
     }
 
     // Слушатель фокуса окна: ставится при показе в окне и снимается при уходе из него.
