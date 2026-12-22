@@ -340,11 +340,13 @@ internal class ShopAuth(val session: ShopSession, private val profile: ShopProfi
     }
 
     /**
-     * Personal info's save: the SDK's profile gets the first name, the last name, the e-mail and the phone — the ones
-     * that are not empty: an emptied field is not sent, the server keeps what it had. The save waits for the server;
-     * after its answer the customer on the device becomes what the form says, but only if the same customer is still
-     * signed in: signed out meanwhile — [NOT_SIGNED_IN_TEXT], another customer signed in — [CUSTOMER_CHANGED_TEXT],
-     * and the device keeps what it has. The server's error — the kit's own text, nothing kept. No one signed in at
+     * Personal info's save: the SDK's profile gets the first name, the last name, the e-mail and the phone. The last
+     * name always goes, an emptied one as "": the server writes the empty string. An emptied e-mail or phone is not
+     * sent: without the shop's secret the server does not erase them, and the SDK's new core answers an empty one with
+     * `invalidArgument`, which would fail the whole save; the record on the device drops them. The save waits for the
+     * server; after its answer the customer on the device becomes what the form says, but only if the same customer
+     * is still signed in: signed out meanwhile — [NOT_SIGNED_IN_TEXT], another customer signed in —
+     * [CUSTOMER_CHANGED_TEXT], and the device keeps what it has. The server's error — the kit's own text, nothing kept. No one signed in at
      * the start — an error (the demo opens Personal info only for a signed-in customer).
      */
     suspend fun saveProfile(form: PersonalizationProfileForm): PersonalizationProfileSaveResult {
@@ -354,7 +356,8 @@ internal class ShopAuth(val session: ShopSession, private val profile: ShopProfi
             phone = value(form.phone),
             email = value(form.email),
             firstName = value(form.firstName),
-            lastName = value(form.lastName)
+            // Always sent: "" erases it on the server. The e-mail and the phone above are not (see the KDoc).
+            lastName = form.lastName.trim()
         )
         val now = session.user ?: return PersonalizationProfileSaveResult.Error(NOT_SIGNED_IN_TEXT)
         if (now.customer != customer) return PersonalizationProfileSaveResult.Error(CUSTOMER_CHANGED_TEXT)

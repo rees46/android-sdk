@@ -317,13 +317,22 @@ class ShopAuthTest {
     }
 
     @Test
-    fun `an emptied field is kept as none and not sent to the profile`() = runBlocking {
+    fun `an emptied field is kept as none — the last name goes to the profile as empty, the e-mail and the phone do not go`() = runBlocking {
         auth.registered(PersonalizationRegistrationForm("Anna", "79123456789", "anna@example.org", newsletter = false))
+        session.update(PersonalizationProfileForm("Anna", "Lee", "79123456789", "anna@example.org"))
         profile.sets.clear()
-        auth.saveProfile(PersonalizationProfileForm("Anna", "", "", ""))
+        val result = auth.saveProfile(PersonalizationProfileForm("Anna", " ", "", ""))
+        assertEquals(PersonalizationProfileSaveResult.Ok, result)
         assertEquals(ShopUser("", firstName = "Anna", confirmedPhone = "79123456789"), session.user)
         assertEquals(ShopUser("", firstName = "Anna", confirmedPhone = "79123456789"), ShopSession(storage).user)
-        assertEquals(listOf(ProfileSet(null, null, "Anna", null)), profile.sets)
+        assertEquals(listOf(ProfileSet(phone = null, email = null, firstName = "Anna", lastName = "")), profile.sets)
+    }
+
+    @Test
+    fun `the sign-in and the registration send no last name`() {
+        auth.signedIn("79123456789")
+        auth.registered(PersonalizationRegistrationForm("Anna", "79123456789", null, newsletter = false))
+        assertEquals(listOf<String?>(null, null), profile.sets.map { it.lastName })
     }
 
     @Test
