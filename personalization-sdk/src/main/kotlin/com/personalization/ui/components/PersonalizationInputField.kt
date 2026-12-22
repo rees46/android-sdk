@@ -106,11 +106,22 @@ class PersonalizationInputField @JvmOverloads constructor(
     private val startIcon = AppCompatImageView(context)
     private val endIcon = AppCompatImageView(context)
 
+    private var statusIconView: AppCompatImageView? = null
+
     /**
      * Значок состояния справа в рамке, после иконки типа, — для экранов кита (например, «подтверждён» у телефона в
-     * правке профиля). Размер — как у иконок поля, отступ 8; по умолчанию скрыт, картинку и цвет ставит экран.
+     * правке профиля). Размер — как у иконок поля, отступ 8; картинку, цвет и видимость ставит экран. В рамку он
+     * кладётся при первом обращении: у остальных полей его нет вовсе.
      */
-    internal val statusIcon = AppCompatImageView(context)
+    internal val statusIcon: AppCompatImageView
+        get() = statusIconView ?: AppCompatImageView(context).also { icon ->
+            statusIconView = icon
+            box.addView(icon, statusIconParams())
+        }
+
+    private fun statusIconParams() = dpToPx(size.iconSizeDp).let { side ->
+        LayoutParams(side, side).apply { marginStart = resources.getDimensionPixelSize(R.dimen.personalization_spacing_md) }
+    }
 
     /** Само поле ввода: наружу отдано, чтобы можно было задать inputType и слушателей. */
     val editText: AppCompatEditText = LineEditText(context)
@@ -257,8 +268,6 @@ class PersonalizationInputField @JvmOverloads constructor(
         box.addView(startIcon)
         box.addView(editText, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         box.addView(endIcon)
-        statusIcon.isVisible = false
-        box.addView(statusIcon)
 
         editText.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -422,7 +431,7 @@ class PersonalizationInputField @JvmOverloads constructor(
         startIcon.layoutParams = LayoutParams(iconSize, iconSize).apply { marginEnd = gap }
 
         endIcon.layoutParams = LayoutParams(iconSize, iconSize).apply { marginStart = gap }
-        statusIcon.layoutParams = LayoutParams(iconSize, iconSize).apply { marginStart = gap }
+        statusIconView?.layoutParams = statusIconParams()
         when (type) {
             Type.SELECT -> endIcon.setImageResource(R.drawable.personalization_ic_angle_down)
             Type.SEARCH -> endIcon.setImageResource(R.drawable.personalization_ic_cross)
