@@ -461,6 +461,54 @@ class PersonalizationProfileEditScreenTest {
     }
 
     @Test
+    fun `a mark the host sets during the save wins over ok — the new phone and e-mail stay confirmed, the same value counts`() {
+        val screen = shown { phoneVerified = true; emailVerified = false }
+        screen.phoneField.text = "+7 (912) 345-67-89"
+        screen.emailField.text = "anna@mail.ru"
+        screen.saveButton.performClick()
+        // The host confirmed the new number, and set the e-mail's mark again with the value it had.
+        screen.phoneVerified = true
+        screen.emailVerified = false
+        saves.answer(Ok)
+        assertTrue(screen.phoneVerified)
+        assertTrue(screen.phoneCheck.isVisibleOnScreen())
+        assertFalse(screen.emailVerified)
+        assertEquals(PersonalizationProfileForm("User", "Name", "+7 (912) 345-67-89", "anna@mail.ru"), screen.profile)
+        assertFalse(screen.saveButton.isEnabled)
+
+        screen.emailField.text = "lee@mail.ru"
+        screen.saveButton.performClick()
+        screen.emailVerified = true
+        saves.answer(Ok)
+        assertTrue(screen.emailVerified)
+        assertTrue(screen.emailCheck.isVisibleOnScreen())
+
+        // Without a mark of the host during the save the changed value is not confirmed, as before.
+        screen.phoneField.text = "+7 (912) 000-00-00"
+        screen.saveButton.performClick()
+        saves.answer(Ok)
+        assertFalse(screen.phoneVerified)
+    }
+
+    @Test
+    fun `a mark changed while the last name is edited keeps the edit, Save on and a shown error`() {
+        val screen = shown { phoneVerified = true }
+        screen.lastNameField.text = "Lee"
+        screen.emailField.text = "anna@mail"
+        screen.saveButton.performClick()
+        assertTrue(screen.emailField.danger)
+        screen.emailVerified = true
+        screen.phoneVerified = false
+        assertEquals("Lee", screen.lastNameField.text.toString())
+        assertEquals("anna@mail", screen.emailField.text.toString())
+        assertTrue(screen.emailField.danger)
+        assertEquals("Enter a valid e-mail", screen.emailField.message.toString())
+        assertTrue(screen.saveButton.isEnabled)
+        assertEquals(MOCK_UP, screen.profile)
+        assertFalse(screen.phoneCheck.isVisibleOnScreen())
+    }
+
+    @Test
     fun `the answer calls the host's onSaved of the moment, not the one of the tap`() {
         val late = mutableListOf<PersonalizationProfileForm>()
         val screen = shown()

@@ -139,6 +139,11 @@ class PersonalizationProfileEditScreen @JvmOverloads constructor(
     // Поколение данных хоста: ответ сохранения, пока хост задал новые, полей не меняет.
     private var dataGeneration = 0
 
+    // Сколько раз хост ставил отметки подтверждения: отметка, заданная во время сохранения, сильнее того, что экран
+    // поставил бы после ok (хост подтвердил новый номер или e-mail). То же значение ещё раз — тоже задана.
+    private var phoneMarks = 0
+    private var emailMarks = 0
+
     // Текст телефона, который экран сам поставил в поле: пока в поле он, телефон не изменён.
     private var phoneShown = ""
 
@@ -154,10 +159,14 @@ class PersonalizationProfileEditScreen @JvmOverloads constructor(
             showData()
         }
 
-    /** Телефон подтверждён: галочка в поле, пока телефон не изменён. Сохранённый новый телефон — уже нет. */
+    /**
+     * Телефон подтверждён: галочка в поле, пока телефон не изменён. Сохранённый новый телефон — уже нет, если хост во
+     * время сохранения не задал отметку сам. Только отметка: поля, правки, ошибки и исходные данные остаются.
+     */
     var phoneVerified: Boolean = false
         set(value) {
             field = value
+            phoneMarks++
             render()
         }
 
@@ -165,6 +174,7 @@ class PersonalizationProfileEditScreen @JvmOverloads constructor(
     var emailVerified: Boolean = false
         set(value) {
             field = value
+            emailMarks++
             render()
         }
 
@@ -449,6 +459,7 @@ class PersonalizationProfileEditScreen @JvmOverloads constructor(
             return
         }
         val generation = dataGeneration
+        val marks = phoneMarks to emailMarks
         saving = true
         render()
         core.launch<PersonalizationProfileSaveResult>(
@@ -457,7 +468,7 @@ class PersonalizationProfileEditScreen @JvmOverloads constructor(
         ) { result ->
             saving = false
             when (result) {
-                PersonalizationProfileSaveResult.Ok -> saved(form, generation)
+                PersonalizationProfileSaveResult.Ok -> saved(form, generation, marks)
                 is PersonalizationProfileSaveResult.Error -> {
                     render()
                     fail(result)
@@ -485,12 +496,12 @@ class PersonalizationProfileEditScreen @JvmOverloads constructor(
     )
 
     /** Сохранено: форма — исходная (если хост тем временем не дал новых данных), тост и [onSaved]. */
-    private fun saved(form: PersonalizationProfileForm, generation: Int) {
+    private fun saved(form: PersonalizationProfileForm, generation: Int, marks: Pair<Int, Int>) {
         if (generation == dataGeneration) {
             val previous = base
-            // Подтверждён был прежний телефон или e-mail, а не новый.
-            if (form.phone != previous.phone.trim()) phoneVerified = false
-            if (form.email != previous.email.trim()) emailVerified = false
+            // Подтверждён был прежний телефон или e-mail, а не новый — если хост за время сохранения не задал отметку сам.
+            if (form.phone != previous.phone.trim() && phoneMarks == marks.first) phoneVerified = false
+            if (form.email != previous.email.trim() && emailMarks == marks.second) emailVerified = false
             data = form
             setField(firstNameField, form.firstName)
             setField(lastNameField, form.lastName)
