@@ -125,7 +125,7 @@ internal class ShopProfileEdit(private val shop: DemoShop) : ShopScreen {
         formatPhone = ::demoPhoneText
         emailVerified = false
         onBack = { shop.close() }
-        save = { form -> shop.auth.saveProfile(form) }
+        save = { form -> shop.auth.saveProfile(form, openedFor) }
     }
 
     private val sessionListener: () -> Unit = { follow() }

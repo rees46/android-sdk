@@ -18,6 +18,10 @@ import com.personalization.ui.widgets.PersonalizationProfileForm
 import com.personalization.ui.widgets.PersonalizationProfileSaveResult
 import com.personalization.ui.widgets.PersonalizationRegistrationForm
 import com.personalization.ui.widgets.PersonalizationRegistrationScreen
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -136,7 +140,10 @@ internal data class ShopUser(
     val name: String?
         get() = listOfNotNull(firstName, lastName).joinToString(" ").trim().takeIf { it.isNotEmpty() }
 
-    /** Who this is: the digits of the phone confirmed by a code. Personal info does not make another customer. */
+    /**
+     * Who this is: the digits of the phone confirmed by a code, a Russian 8 of 11 digits as 7 (the code step shows
+     * 8 912… as +7 912…). Personal info does not make another customer.
+     */
     val customer: String
         get() = digitsOf(confirmedPhone ?: phone)
 
@@ -144,7 +151,14 @@ internal data class ShopUser(
     val phoneConfirmed: Boolean
         get() = digitsOf(phone).isNotEmpty() && digitsOf(phone) == customer
 
-    private fun digitsOf(phone: String) = phone.filter(Char::isDigit)
+    private fun digitsOf(phone: String): String {
+        val digits = phone.filter(Char::isDigit)
+        return if (digits.length == RUSSIAN_LENGTH && digits[0] == '8') "7" + digits.substring(1) else digits
+    }
+
+    private companion object {
+        const val RUSSIAN_LENGTH = 11
+    }
 }
 
 /**
@@ -326,7 +340,15 @@ internal class SdkShopProfile(private val sdk: SDK) : ShopProfile {
  * The demo's sign-in: the session on the device and the profile through the SDK. A signed-in customer writes the
  * phone; a registered one the phone, the e-mail (when given) and the name. "Log out" forgets the session only.
  */
-internal class ShopAuth(val session: ShopSession, private val profile: ShopProfile) {
+internal class ShopAuth(
+    val session: ShopSession,
+    private val profile: ShopProfile,
+    /**
+     * Where Personal info's save runs: the shop's, not the screen's, so leaving the screen or a rotation before the
+     * server's answer does not lose the device's record.
+     */
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+) {
 
     fun signedIn(phone: String) {
         session.signIn(phone)
@@ -346,11 +368,18 @@ internal class ShopAuth(val session: ShopSession, private val profile: ShopProfi
      * `invalidArgument`, which would fail the whole save; the record on the device drops them. The save waits for the
      * server; after its answer the customer on the device becomes what the form says, but only if the same customer
      * is still signed in: signed out meanwhile — [NOT_SIGNED_IN_TEXT], another customer signed in —
-     * [CUSTOMER_CHANGED_TEXT], and the device keeps what it has. The server's error — the kit's own text, nothing kept. No one signed in at
-     * the start — an error (the demo opens Personal info only for a signed-in customer).
+     * [CUSTOMER_CHANGED_TEXT], and the device keeps what it has. The server's error — the kit's own text, nothing kept.
+     *
+     * [customer] — the one Personal info was opened for ([ShopUser.customer]): a screen of another customer than the
+     * signed-in one sends and keeps nothing, whatever the stack shows. The save runs in the shop's [scope]: the
+     * screen gone before the answer, the record is still written (with the same check), only the answer is not read.
      */
-    suspend fun saveProfile(form: PersonalizationProfileForm): PersonalizationProfileSaveResult {
-        val customer = session.user?.customer ?: return PersonalizationProfileSaveResult.Error(NOT_SIGNED_IN_TEXT)
+    suspend fun saveProfile(form: PersonalizationProfileForm, customer: String?): PersonalizationProfileSaveResult =
+        scope.async { save(form, customer) }.await()
+
+    private suspend fun save(form: PersonalizationProfileForm, customer: String?): PersonalizationProfileSaveResult {
+        val signedIn = session.user?.customer ?: return PersonalizationProfileSaveResult.Error(NOT_SIGNED_IN_TEXT)
+        if (customer == null || signedIn != customer) return PersonalizationProfileSaveResult.Error(CUSTOMER_CHANGED_TEXT)
         fun value(text: String) = text.trim().takeIf { it.isNotEmpty() }
         val saved = profile.save(
             phone = value(form.phone),

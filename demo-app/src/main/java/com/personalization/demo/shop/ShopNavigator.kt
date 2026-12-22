@@ -113,7 +113,13 @@ internal interface ShopScreen {
 
     /** Another screen opens over this one: a passing mode (Home's search) ends, so coming back finds the page. */
     fun onCovered() = Unit
+
+    /** The screen this one wraps (the Header over it); `null` — none. */
+    val inner: ShopScreen? get() = null
 }
+
+/** This screen is [screen] or wraps it, at any depth. */
+internal fun ShopScreen.holds(screen: ShopScreen): Boolean = this === screen || inner?.holds(screen) == true
 
 /**
  * The shop's own stack of screens with back. Screens under the top one stay in the container, only
@@ -166,11 +172,11 @@ internal class ShopNavigator(
     }
 
     /**
-     * [screen] leaves the stack wherever it is in it: on top — as back; under others — at once, the screens above stay
-     * and back from them skips it. Not in the stack — nothing.
+     * [screen] leaves the stack wherever it is in it — itself or the screen that wraps it ([holds]): on top — as back;
+     * under others — at once, the screens above stay and back from them skips it. Not in the stack — nothing.
      */
     fun remove(screen: ShopScreen) {
-        val index = stack.indexOfFirst { it.screen === screen }
+        val index = stack.indexOfFirst { it.screen.holds(screen) }
         if (index < 0) return
         if (index == stack.lastIndex) {
             pop()

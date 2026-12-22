@@ -67,4 +67,6 @@ internal class HeaderedScreen(
     override fun onBack(): Boolean = screen.onBack()
 
     override fun onCovered() = screen.onCovered()
+
+    override val inner: ShopScreen get() = screen
 }
