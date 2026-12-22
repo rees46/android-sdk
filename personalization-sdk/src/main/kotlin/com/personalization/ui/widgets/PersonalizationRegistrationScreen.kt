@@ -47,7 +47,7 @@ import kotlinx.coroutines.CoroutineDispatcher
  * 2. **Код** ([Step.CODE]) — как у [PersonalizationLoginScreen]; `checkCode(phone, code, REGISTRATION, form)` получает
  *    анкету ([PersonalizationRegistrationForm]: имя, телефон, e-mail или `null`, согласие на рассылки). Код из SMS,
  *    прочитанный хостом, — [fillCode]: как ввод.
- * 3. **Успех** ([Step.SUCCESS]): иконка `check-rosette` 80 в цвете бренда, [successText] «You are registered» и кнопка
+ * 3. **Успех** ([Step.SUCCESS]): иконка `check-rosette` 80 в Semantic/Success, [successText] «You are registered» и кнопка
  *    [continueText] «Continue» → [onRegistered] с той же анкетой, один раз: повторное «Continue» и системное
  *    «назад» после него ничего не делают. В макете на успехе только иконка; текст и кнопка — наши: без кнопки с
  *    экрана не уйти.

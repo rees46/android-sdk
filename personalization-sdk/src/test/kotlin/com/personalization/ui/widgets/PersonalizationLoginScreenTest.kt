@@ -263,13 +263,13 @@ class PersonalizationLoginScreenTest {
     }
 
     @Test
-    fun `check-rosette over the code is 80 in Brand Primary`() {
+    fun `check-rosette over the code is 80 in Semantic Success`() {
         val screen = onCode()
         val icon = screen.codeStep.iconView
         assertTrue(icon.isVisibleOnScreen())
         assertEquals(icon.context.px(80), icon.layoutParams.width)
         assertEquals(icon.context.px(80), icon.layoutParams.height)
-        assertEquals(icon.context.token(R.color.personalization_brand_primary), icon.tint)
+        assertEquals(icon.context.token(R.color.personalization_semantic_success), icon.tint)
     }
 
     @Test
@@ -867,7 +867,7 @@ class PersonalizationLoginScreenTest {
     }
 
     @Test
-    fun `the resend link and check-rosette take the host's Brand Primary, not Text Link`() {
+    fun `the resend link takes the host's Brand Primary, not Text Link, and check-rosette stays Semantic Success`() {
         val brand = 0xFFE5007E.toInt()
         val (_, screen) = inWindow { activity ->
             PersonalizationLoginScreen(BrandContext(activity, brand)).apply {
@@ -879,7 +879,8 @@ class PersonalizationLoginScreenTest {
         screen.phoneField.text = "+79123456789"
         screen.getCodeButton.performClick()
         source.answer(Ok)
-        assertEquals(brand, screen.codeStep.iconView.tint)
+        assertEquals(PersonalizationTheme.color(screen.context, R.color.personalization_semantic_success), screen.codeStep.iconView.tint)
+        assertNotEquals(brand, screen.codeStep.iconView.tint)
         passSeconds(30)
         assertTrue(screen.codeStep.resendLink.isVisibleOnScreen())
         assertEquals(brand, screen.codeStep.resendLink.currentTextColor)

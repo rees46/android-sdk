@@ -329,10 +329,11 @@ internal fun TextView.onImeAction(action: Int, run: () -> Unit) {
 }
 
 /**
- * Цвет иконки `check-rosette` на шаге кода и на успехе регистрации: Brand/Primary, общий у четырёх платформ
- * (в макете цвет иконки не задан токеном).
+ * Цвет иконки `check-rosette` на шаге кода и на успехе регистрации: Semantic/Success, общий у четырёх платформ и
+ * тот же, что у галочки подтверждённого телефона в правке профиля (в макете цвет иконки не задан токеном). От цвета
+ * бренда хоста не зависит; ссылка повтора остаётся в Brand/Primary.
  */
-internal val AUTH_ICON_COLOR = R.color.personalization_brand_primary
+internal val AUTH_ICON_COLOR = R.color.personalization_semantic_success
 
 /**
  * Шаг «код» экранов входа и регистрации. Источник: Figma, PersonalAccount — «Registration» (678:20330), «Submit

@@ -218,9 +218,9 @@ class PersonalizationRegistrationScreenTest {
         assertFalse(screen.codeStep.isVisibleOnScreen())
         assertEquals("You are registered", screen.successState.title.toString())
         assertEquals(R.drawable.personalization_ic_check_rosette, screen.successState.icon)
-        // check-rosette in Brand Primary, as over the code.
+        // check-rosette in Semantic Success, as over the code.
         val icon = screen.successState.descendants<ImageView>().first()
-        assertEquals(icon.context.token(R.color.personalization_brand_primary), icon.tint)
+        assertEquals(icon.context.token(R.color.personalization_semantic_success), icon.tint)
         assertEquals(icon.context.px(80), icon.layoutParams.height)
         assertEquals("Continue", screen.successState.actionText.toString())
         assertFalse(screen.title.showBack)

@@ -583,8 +583,8 @@ class PersonalizationProfileEditScreen @JvmOverloads constructor(
 
         private val EMPTY = PersonalizationProfileForm()
 
-        /** Цвет галочки подтверждённого телефона и e-mail. */
-        private val VERIFIED_ICON_COLOR = R.color.personalization_semantic_success
+        /** Цвет галочки подтверждённого телефона и e-mail: Semantic/Success, как у `check-rosette` шага кода. */
+        private val VERIFIED_ICON_COLOR = AUTH_ICON_COLOR
 
         // Подсказки автозаполнения имени и фамилии (androidx.autofill HintConstants), без зависимости от неё.
         private const val AUTOFILL_GIVEN_NAME = "personGivenName"
