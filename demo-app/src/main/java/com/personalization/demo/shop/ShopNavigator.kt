@@ -22,11 +22,13 @@ internal sealed class ShopRoute {
     data class Order(val id: String) : ShopRoute()
     object Login : ShopRoute()
     object Registration : ShopRoute()
+    object Profile : ShopRoute()
 
     /**
      * Code of the screen for popups v3 (`sdk.popups.screenOpened`). `null` — the screen reports its own:
-     * the kit's account, favorites, subscriptions, orders, login and registration screens send `account`,
-     * `favorites`, `subscriptions`, `orders`, `order`, `login` and `registration` themselves on every showing.
+     * the kit's account, favorites, subscriptions, orders, login, registration and profile edit screens send
+     * `account`, `favorites`, `subscriptions`, `orders`, `order`, `login`, `registration` and `profile` themselves
+     * on every showing.
      */
     val screen: String?
         get() = when (this) {
@@ -43,6 +45,7 @@ internal sealed class ShopRoute {
             is Order -> null
             Login -> null
             Registration -> null
+            Profile -> null
         }
 
     /** Three strings per route, so the stack fits a plain string list in the saved state. */
@@ -60,6 +63,7 @@ internal sealed class ShopRoute {
         is Order -> listOf(ORDER, id, "")
         Login -> listOf(LOGIN, "", "")
         Registration -> listOf(REGISTRATION, "", "")
+        Profile -> listOf(PROFILE, "", "")
     }
 
     companion object {
@@ -76,6 +80,7 @@ internal sealed class ShopRoute {
         private const val ORDER = "order"
         private const val LOGIN = "login"
         private const val REGISTRATION = "registration"
+        private const val PROFILE = "profile"
 
         fun of(fields: List<String>): ShopRoute? = when (fields.getOrNull(0)) {
             HOME -> Home
@@ -91,6 +96,7 @@ internal sealed class ShopRoute {
             ORDER -> Order(fields[1])
             LOGIN -> Login
             REGISTRATION -> Registration
+            PROFILE -> Profile
             else -> null
         }
     }

@@ -14,6 +14,8 @@ import com.personalization.ui.widgets.PersonalizationAuthResult
 import com.personalization.ui.widgets.PersonalizationAuthSource
 import com.personalization.ui.widgets.PersonalizationLoginScreen
 import com.personalization.ui.widgets.PersonalizationLoyaltyAuthSource
+import com.personalization.ui.widgets.PersonalizationProfileForm
+import com.personalization.ui.widgets.PersonalizationProfileSaveResult
 import com.personalization.ui.widgets.PersonalizationRegistrationForm
 import com.personalization.ui.widgets.PersonalizationRegistrationScreen
 import kotlinx.coroutines.delay
@@ -114,8 +116,20 @@ internal fun demoPhoneText(raw: String): String {
     return "+7 (${digits.substring(1, 4)}) ${digits.substring(4, 7)}-${digits.substring(7, 9)}-${digits.substring(9, 11)}"
 }
 
-/** The customer signed in on this device: the phone, and after a registration the name and e-mail. */
-internal data class ShopUser(val phone: String, val name: String? = null, val email: String? = null)
+/**
+ * The customer signed in on this device: the phone, and after a registration or Personal info the first name, the last
+ * name and the e-mail. The phone may be empty only after Personal info, which never lets the first name go.
+ */
+internal data class ShopUser(
+    val phone: String,
+    val firstName: String? = null,
+    val lastName: String? = null,
+    val email: String? = null
+) {
+    /** The first and the last name together; `null` — neither. */
+    val name: String?
+        get() = listOfNotNull(firstName, lastName).joinToString(" ").trim().takeIf { it.isNotEmpty() }
+}
 
 /**
  * Who is signed in to the demo shop, kept on the device as JSON under [KEY] next to the cart. "Log out" forgets it
@@ -132,9 +146,19 @@ internal class ShopSession(private val storage: ShopStorage, private val log: (S
     /** Signed in by a code: the phone only. */
     fun signIn(phone: String) = save(ShopUser(phone))
 
-    /** Registered: the phone, the name and the e-mail of the form. */
+    /** Registered: the phone, the name (as the first name: the form has one) and the e-mail of the form. */
     fun register(form: PersonalizationRegistrationForm) =
-        save(ShopUser(form.phone, form.name.takeIf { it.isNotBlank() }, form.email?.takeIf { it.isNotBlank() }))
+        save(ShopUser(form.phone, firstName = form.name.takeIf { it.isNotBlank() }, email = form.email?.takeIf { it.isNotBlank() }))
+
+    /** Personal info saved: the customer is what the form says now; an empty field keeps nothing. */
+    fun update(form: PersonalizationProfileForm) = save(
+        ShopUser(
+            phone = form.phone.trim(),
+            firstName = form.firstName.trim().takeIf { it.isNotEmpty() },
+            lastName = form.lastName.trim().takeIf { it.isNotEmpty() },
+            email = form.email.trim().takeIf { it.isNotEmpty() }
+        )
+    )
 
     fun logout() {
         user = null
@@ -177,43 +201,57 @@ internal class ShopSession(private val storage: ShopStorage, private val log: (S
 
         fun toJson(user: ShopUser): String = JSONObject().apply {
             put("phone", user.phone)
-            user.name?.let { put("name", it) }
+            user.firstName?.let { put(FIRST_NAME, it) }
+            user.lastName?.let { put(LAST_NAME, it) }
             user.email?.let { put("email", it) }
         }.toString()
 
+        /**
+         * The stored customer. A record of before Personal info has one `name`, the registration's: it is the first
+         * name. No phone and no first name — no one.
+         */
         fun fromJson(text: String): ShopUser? {
             val json = JSONObject(text)
-            val phone = json.optString("phone").takeIf { it.isNotBlank() } ?: return null
-            return ShopUser(
-                phone = phone,
-                name = json.optString("name").takeIf { it.isNotBlank() },
-                email = json.optString("email").takeIf { it.isNotBlank() }
-            )
+            fun text(key: String) = json.optString(key).trim().takeIf { it.isNotEmpty() }
+            val phone = text("phone")
+            val firstName = text(FIRST_NAME) ?: text(OLD_NAME)
+            if (phone == null && firstName == null) return null
+            return ShopUser(phone = phone.orEmpty(), firstName = firstName, lastName = text(LAST_NAME), email = text("email"))
         }
+
+        private const val FIRST_NAME = "first_name"
+        private const val LAST_NAME = "last_name"
+
+        /** The one name of a record of before Personal info. */
+        private const val OLD_NAME = "name"
     }
 }
 
-/** Where the demo writes the customer's profile on a sign-in: an interface, so the flow is tested with a fake. */
+/**
+ * Where the demo writes the customer's profile on a sign-in and on Personal info: an interface, so the flow is tested
+ * with a fake.
+ */
 internal interface ShopProfile {
     /** Writes what there is; `null` — not sent. */
-    fun set(phone: String?, email: String?, name: String?)
+    fun set(phone: String?, email: String?, firstName: String?, lastName: String? = null)
 }
 
 /**
- * The profile through the SDK: `profile/set` with the phone, the e-mail and the first name, as the loyalty app's
- * profile has them. The demo runs on the SDK's legacy core, where the `sdk.profile.set` namespace is not served
+ * The profile through the SDK: `profile/set` with the phone, the e-mail, the first and the last name, as the loyalty
+ * app's profile has them. The demo runs on the SDK's legacy core, where the `sdk.profile.set` namespace is not served
  * (`NotInitialized`), so it is the legacy core's call of the same request, `sdk.profile(ProfileParams)`. A failure
  * is only logged, without the customer's data.
  */
 internal class SdkShopProfile(private val sdk: SDK) : ShopProfile {
 
-    override fun set(phone: String?, email: String?, name: String?) {
+    override fun set(phone: String?, email: String?, firstName: String?, lastName: String?) {
         val params = ProfileParams.Builder().apply {
             phone?.let { put(PHONE, it) }
             email?.let { put(EMAIL, it) }
-            name?.let { put(FIRST_NAME, it) }
+            firstName?.let { put(FIRST_NAME, it) }
+            lastName?.let { put(LAST_NAME, it) }
         }.build()
-        val fields = listOfNotNull(phone?.let { PHONE }, email?.let { EMAIL }, name?.let { FIRST_NAME })
+        val fields = listOfNotNull(phone?.let { PHONE }, email?.let { EMAIL }, firstName?.let { FIRST_NAME }, lastName?.let { LAST_NAME })
         sdk.profile(params, object : OnApiCallbackListener() {
             override fun onSuccess(response: JSONObject?) {
                 Log.d(TAG, "profile set: $fields")
@@ -230,6 +268,7 @@ internal class SdkShopProfile(private val sdk: SDK) : ShopProfile {
         const val PHONE = "phone"
         const val EMAIL = "email"
         const val FIRST_NAME = "first_name"
+        const val LAST_NAME = "last_name"
     }
 }
 
@@ -241,27 +280,70 @@ internal class ShopAuth(val session: ShopSession, private val profile: ShopProfi
 
     fun signedIn(phone: String) {
         session.signIn(phone)
-        profile.set(phone = phone, email = null, name = null)
+        profile.set(phone = phone, email = null, firstName = null)
     }
 
     fun registered(form: PersonalizationRegistrationForm) {
         session.register(form)
         val user = session.user ?: return
-        profile.set(phone = user.phone, email = user.email, name = user.name)
+        profile.set(phone = user.phone, email = user.email, firstName = user.firstName)
+    }
+
+    /**
+     * Personal info's save: the customer on the device is what the form says now, and the SDK's profile gets the
+     * first name, the last name, the e-mail and the phone — the ones that are not empty: an emptied field is not sent,
+     * the server keeps what it had. As after a sign-in, the profile is sent and not waited for. No one signed in — an
+     * error (the demo opens Personal info only for a signed-in customer).
+     */
+    fun saveProfile(form: PersonalizationProfileForm): PersonalizationProfileSaveResult {
+        session.user ?: return PersonalizationProfileSaveResult.Error(NOT_SIGNED_IN_TEXT)
+        session.update(form)
+        val user = session.user ?: return PersonalizationProfileSaveResult.Error(NOT_SIGNED_IN_TEXT)
+        profile.set(
+            phone = user.phone.takeIf { it.isNotEmpty() },
+            email = user.email,
+            firstName = user.firstName,
+            lastName = user.lastName
+        )
+        return PersonalizationProfileSaveResult.Ok
     }
 
     fun logout() = session.logout()
+
+    companion object {
+        const val NOT_SIGNED_IN_TEXT = "Log in to save the profile"
+    }
+}
+
+/**
+ * Personal info's data of the signed-in customer: the first and the last name, the phone and the e-mail as kept on the
+ * device. The phone was confirmed by the code of the sign-in; the demo has no confirmation of an e-mail.
+ */
+internal fun profileFormOf(user: ShopUser?): PersonalizationProfileForm? = user?.let {
+    PersonalizationProfileForm(
+        firstName = it.firstName.orEmpty(),
+        lastName = it.lastName.orEmpty(),
+        phone = it.phone,
+        email = it.email.orEmpty()
+    )
 }
 
 /** What Account shows: the profile card of the signed-in customer, or "Log in" in its place. */
 internal data class AccountState(val profile: PersonalizationAccountProfile?, val signedIn: Boolean)
 
-/** A customer with a name: the name and the phone under it; with the phone only: the phone. No one: "Log in". */
-internal fun accountStateOf(user: ShopUser?): AccountState {
+/**
+ * A customer with a name: the first and the last name and the phone under it; with the phone only: the phone. No one:
+ * "Log in". The card's pencil is [onEdit] — Personal info.
+ */
+internal fun accountStateOf(user: ShopUser?, onEdit: (() -> Unit)? = null): AccountState {
     user ?: return AccountState(profile = null, signedIn = false)
-    val name = user.name?.takeIf { it.isNotBlank() }
+    val name = user.name
     return AccountState(
-        profile = PersonalizationAccountProfile(name = name ?: user.phone, details = if (name != null) user.phone else null),
+        profile = PersonalizationAccountProfile(
+            name = name ?: user.phone,
+            details = user.phone.takeIf { name != null && it.isNotBlank() },
+            onEdit = onEdit
+        ),
         signedIn = true
     )
 }

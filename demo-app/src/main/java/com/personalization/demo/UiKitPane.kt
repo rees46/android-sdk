@@ -426,6 +426,9 @@ private fun BlocksShowcase(shopId: String) {
         Exhibit("Registration screen — the form, the code, You are registered", edgeToEdge = true) { ctx ->
             ctx.registrationScreen()
         }
+        Exhibit("Personal info — the phone confirmed, Confirm e-mail, Save on a stub", edgeToEdge = true) { ctx ->
+            ctx.profileEditScreen()
+        }
     }
 }
 

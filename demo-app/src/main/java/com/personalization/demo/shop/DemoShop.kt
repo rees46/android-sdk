@@ -34,7 +34,8 @@ import com.personalization.ui.widgets.PersonalizationSearchResultsScreen
  * - Subscriptions ([ShopSubscriptions]) — the kit's subscriptions screen, from Account;
  * - Log in ([ShopLogin]) and Sign up ([ShopRegistration]) — the kit's screens of a code from an SMS, from
  *   Account's "Log in": with [shopSecret] on the loyalty program's OTP (the kit's
- *   [PersonalizationLoyaltyAuthSource]), without it on the demo's stub of codes ([DemoAuthSource]) — see [codes].
+ *   [PersonalizationLoyaltyAuthSource]), without it on the demo's stub of codes ([DemoAuthSource]) — see [codes];
+ * - Personal info ([ShopProfileEdit]) — the kit's profile edit, from the pencil of Account's profile card.
  *
  * Every screen has the kit's Header on top ([header]): the shop's title, the cart with the number of
  * units in it and the account button, which opens Account. Home has the instant search field under
@@ -208,6 +209,7 @@ internal class DemoShop(
         is ShopRoute.Order -> HeaderedScreen(this, ShopOrderDetails(this, route))
         ShopRoute.Login -> HeaderedScreen(this, ShopLogin(this))
         ShopRoute.Registration -> HeaderedScreen(this, ShopRegistration(this))
+        ShopRoute.Profile -> HeaderedScreen(this, ShopProfileEdit(this))
     }
 
     private companion object {

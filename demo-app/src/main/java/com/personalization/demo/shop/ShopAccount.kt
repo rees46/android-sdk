@@ -10,6 +10,7 @@ import android.widget.LinearLayout
 import com.personalization.ui.components.PersonalizationButton
 import com.personalization.ui.components.PersonalizationPageTitle
 import com.personalization.ui.widgets.PersonalizationAccountScreen
+import com.personalization.ui.widgets.PersonalizationProfileEditScreen
 import com.personalization.ui.widgets.PersonalizationSubscriptionLink
 import com.personalization.ui.widgets.PersonalizationSubscriptionsScreen
 
@@ -21,10 +22,11 @@ import com.personalization.ui.widgets.PersonalizationSubscriptionsScreen
  * to popups v3.
  *
  * Signed out, the kit's "Log in" button stands where the profile card goes and opens the login ([ShopLogin]).
- * Signed in ([ShopSession]), the kit's profile card shows the name — the phone when there is none — with the phone
- * under it, and "Log out" signs the demo out: only its own state goes, the favorites and the orders stay and
- * `deleteUserCredentials` is not called. The screen follows the session while it is in the window, so coming back
- * from the login finds it signed in.
+ * Signed in ([ShopSession]), the kit's profile card shows the first and the last name — the phone when there is no
+ * name — with the phone under it, its pencil opens Personal info ([ShopProfileEdit]), and "Log out" signs the demo
+ * out: only its own state goes, the favorites and the orders stay and `deleteUserCredentials` is not called. The
+ * screen follows the session while it is in the window, so coming back from the login or Personal info finds it as
+ * it is now.
  *
  * The kit's screen has no title of its own, as the mock-up; the demo puts the kit's page title with "back" over
  * it, as on the other account screens, so the screen can be left without the system back.
@@ -88,7 +90,7 @@ internal class ShopAccount(private val shop: DemoShop) : ShopScreen {
     }
 
     private fun render() {
-        val state = accountStateOf(session.user?.let { it.copy(phone = demoPhoneText(it.phone)) })
+        val state = accountStateOf(session.user?.let { it.copy(phone = demoPhoneText(it.phone)) }) { shop.open(ShopRoute.Profile) }
         screen.profile = state.profile
         screen.onLogout = if (state.signedIn) shop.auth::logout else null
         logIn.visibility = if (state.signedIn) View.GONE else View.VISIBLE
@@ -97,6 +99,37 @@ internal class ShopAccount(private val shop: DemoShop) : ShopScreen {
     private companion object {
         const val ACCOUNT_TITLE_TEXT = "Account"
         const val LOG_IN_TEXT = "Log in"
+    }
+}
+
+/**
+ * Personal info (Figma, page PersonalAccount: Profile edit): the kit's profile edit with the signed-in customer of the
+ * device ([profileFormOf]) — the first and the last name, the phone as on the code step ([demoPhoneText]) and the
+ * e-mail. The phone is confirmed (the customer signed in by its code); an e-mail the demo cannot confirm, so there is
+ * no "Confirm e-mail" (no `onConfirmEmail`: REES46 has no such call). The phone is checked as on the login
+ * ([demoPhoneError]) when it is not empty. Save keeps the customer on the device and writes the SDK's profile
+ * ([ShopAuth.saveProfile]); Account, under it, follows the session. It reports its own code `profile`.
+ */
+internal class ShopProfileEdit(private val shop: DemoShop) : ShopScreen {
+
+    private val screen = PersonalizationProfileEditScreen(shop.context).apply {
+        shopId = shop.shopId
+        validatePhone = ::demoPhoneError
+        formatPhone = ::demoPhoneText
+        val user = shop.auth.session.user
+        profile = profileFormOf(user)
+        phoneVerified = !user?.phone.isNullOrBlank()
+        emailVerified = false
+        onBack = { shop.close() }
+        save = { form -> shop.auth.saveProfile(form) }
+    }
+
+    override val view: View = FrameLayout(shop.context).apply {
+        setBackgroundColor(context.pageBackground())
+        addView(screen, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        // The Header above takes the status bar; the screen and its Save keep clear of the navigation bar and the
+        // keyboard.
+        onSystemBars { _, bottom -> setPadding(0, 0, 0, bottom) }
     }
 }
 

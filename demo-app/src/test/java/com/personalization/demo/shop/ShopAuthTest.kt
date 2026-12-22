@@ -5,6 +5,8 @@ import com.personalization.core.SdkException
 import com.personalization.ui.widgets.PersonalizationAuthPurpose
 import com.personalization.ui.widgets.PersonalizationAuthResult
 import com.personalization.ui.widgets.PersonalizationAuthSource
+import com.personalization.ui.widgets.PersonalizationProfileForm
+import com.personalization.ui.widgets.PersonalizationProfileSaveResult
 import com.personalization.ui.widgets.PersonalizationRegistrationForm
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -16,14 +18,17 @@ import org.junit.Test
 
 /**
  * The demo's sign-in: the stub of codes, the customer kept on the device, the profile written with what there is,
- * and Account following who is signed in.
+ * Personal info's data and save, and Account following who is signed in.
  */
 class ShopAuthTest {
 
+    /** One write of the profile: what went, `null` — not sent. */
+    private data class ProfileSet(val phone: String?, val email: String?, val firstName: String?, val lastName: String? = null)
+
     private class FakeProfile : ShopProfile {
-        val sets = mutableListOf<Triple<String?, String?, String?>>()
-        override fun set(phone: String?, email: String?, name: String?) {
-            sets += Triple(phone, email, name)
+        val sets = mutableListOf<ProfileSet>()
+        override fun set(phone: String?, email: String?, firstName: String?, lastName: String?) {
+            sets += ProfileSet(phone, email, firstName, lastName)
         }
     }
 
@@ -164,7 +169,7 @@ class ShopAuthTest {
     @Test
     fun `a registration keeps the phone, the name and the e-mail`() {
         auth.registered(PersonalizationRegistrationForm("Anna Lee", "79123456789", "anna@example.org", newsletter = true))
-        val user = ShopUser("79123456789", "Anna Lee", "anna@example.org")
+        val user = ShopUser("79123456789", firstName = "Anna Lee", email = "anna@example.org")
         assertEquals(user, session.user)
         assertEquals(user, ShopSession(storage).user)
     }
@@ -172,9 +177,9 @@ class ShopAuthTest {
     @Test
     fun `a registration without an e-mail keeps none`() {
         auth.registered(PersonalizationRegistrationForm("Anna", "79123456789", null, newsletter = false))
-        assertEquals(ShopUser("79123456789", "Anna", null), ShopSession(storage).user)
+        assertEquals(ShopUser("79123456789", firstName = "Anna"), ShopSession(storage).user)
         auth.registered(PersonalizationRegistrationForm("Anna", "79123456789", "  ", newsletter = false))
-        assertEquals(ShopUser("79123456789", "Anna", null), ShopSession(storage).user)
+        assertEquals(ShopUser("79123456789", firstName = "Anna"), ShopSession(storage).user)
     }
 
     @Test
@@ -192,7 +197,9 @@ class ShopAuthTest {
         storage.write(ShopSession.KEY, "{not json")
         assertNull(ShopSession(storage, log = { logs += it }).user)
         assertEquals(1, logs.size)
-        storage.write(ShopSession.KEY, "{\"name\":\"Anna\"}")
+        storage.write(ShopSession.KEY, "{\"email\":\"anna@example.org\",\"last_name\":\"Lee\"}")
+        assertNull(ShopSession(storage).user)
+        storage.write(ShopSession.KEY, "{\"phone\":\"  \",\"name\":\" \"}")
         assertNull(ShopSession(storage).user)
     }
 
@@ -232,19 +239,19 @@ class ShopAuthTest {
     @Test
     fun `a sign-in writes the phone to the profile`() {
         auth.signedIn("79123456789")
-        assertEquals(listOf(Triple<String?, String?, String?>("79123456789", null, null)), profile.sets)
+        assertEquals(listOf(ProfileSet("79123456789", null, null)), profile.sets)
     }
 
     @Test
     fun `a registration writes the phone, the e-mail and the name`() {
         auth.registered(PersonalizationRegistrationForm("Anna Lee", "79123456789", "anna@example.org", newsletter = true))
-        assertEquals(listOf(Triple<String?, String?, String?>("79123456789", "anna@example.org", "Anna Lee")), profile.sets)
+        assertEquals(listOf(ProfileSet("79123456789", "anna@example.org", "Anna Lee")), profile.sets)
     }
 
     @Test
     fun `a registration without an e-mail writes no e-mail`() {
         auth.registered(PersonalizationRegistrationForm("Anna", "79123456789", null, newsletter = false))
-        assertEquals(listOf(Triple<String?, String?, String?>("79123456789", null, "Anna")), profile.sets)
+        assertEquals(listOf(ProfileSet("79123456789", null, "Anna")), profile.sets)
     }
 
     @Test
@@ -253,6 +260,68 @@ class ShopAuthTest {
         profile.sets.clear()
         auth.logout()
         assertTrue(profile.sets.isEmpty())
+    }
+
+    // --- Personal info ---------------------------------------------------------------------------------------
+
+    @Test
+    fun `a record of before Personal info, with one name, reads with that name as the first name`() {
+        storage.write(ShopSession.KEY, "{\"phone\":\"79123456789\",\"name\":\"Anna Lee\",\"email\":\"anna@example.org\"}")
+        val user = ShopSession(storage).user
+        assertEquals(ShopUser("79123456789", firstName = "Anna Lee", email = "anna@example.org"), user)
+        assertEquals(PersonalizationProfileForm("Anna Lee", "", "79123456789", "anna@example.org"), profileFormOf(user))
+    }
+
+    @Test
+    fun `Personal info starts with the signed-in customer's first and last name, phone and e-mail, empty where none`() {
+        assertNull(profileFormOf(null))
+        auth.signedIn("79123456789")
+        assertEquals(PersonalizationProfileForm("", "", "79123456789", ""), profileFormOf(session.user))
+        session.update(PersonalizationProfileForm("Anna", "Lee", "79123456789", "anna@example.org"))
+        assertEquals(PersonalizationProfileForm("Anna", "Lee", "79123456789", "anna@example.org"), profileFormOf(session.user))
+    }
+
+    @Test
+    fun `a save keeps the first and the last name apart on the device and writes all four to the profile`() {
+        auth.signedIn("79123456789")
+        profile.sets.clear()
+        val result = auth.saveProfile(PersonalizationProfileForm("Anna", "Lee", "79123456789", "anna@example.org"))
+        assertEquals(PersonalizationProfileSaveResult.Ok, result)
+        val user = ShopUser("79123456789", firstName = "Anna", lastName = "Lee", email = "anna@example.org")
+        assertEquals(user, session.user)
+        assertEquals(user, ShopSession(storage).user)
+        assertTrue(storage.values.getValue(ShopSession.KEY).contains("\"first_name\":\"Anna\""))
+        assertTrue(storage.values.getValue(ShopSession.KEY).contains("\"last_name\":\"Lee\""))
+        assertEquals(listOf(ProfileSet("79123456789", "anna@example.org", "Anna", "Lee")), profile.sets)
+    }
+
+    @Test
+    fun `an emptied field is kept as none and not sent to the profile`() {
+        auth.registered(PersonalizationRegistrationForm("Anna", "79123456789", "anna@example.org", newsletter = false))
+        profile.sets.clear()
+        auth.saveProfile(PersonalizationProfileForm("Anna", "", "", ""))
+        assertEquals(ShopUser("", firstName = "Anna"), session.user)
+        assertEquals(ShopUser("", firstName = "Anna"), ShopSession(storage).user)
+        assertEquals(listOf(ProfileSet(null, null, "Anna", null)), profile.sets)
+    }
+
+    @Test
+    fun `a save updates Account — the first and the last name on the card, the phone under them`() {
+        val states = mutableListOf<String?>()
+        auth.signedIn("79123456789")
+        session.addListener { states += accountStateOf(session.user).profile?.name?.toString() }
+        auth.saveProfile(PersonalizationProfileForm("Anna", "Lee", "79123456789", ""))
+        assertEquals(listOf<String?>("Anna Lee"), states)
+        assertEquals("79123456789", accountStateOf(session.user).profile?.details)
+    }
+
+    @Test
+    fun `no one signed in — a save is an error and keeps and sends nothing`() {
+        val result = auth.saveProfile(PersonalizationProfileForm("Anna", "Lee", "79123456789", ""))
+        assertEquals(PersonalizationProfileSaveResult.Error(ShopAuth.NOT_SIGNED_IN_TEXT), result)
+        assertNull(session.user)
+        assertTrue(profile.sets.isEmpty())
+        assertTrue(storage.values.isEmpty())
     }
 
     // --- Account ---------------------------------------------------------------------------------------------
@@ -280,6 +349,16 @@ class ShopAuthTest {
         assertTrue(state.signedIn)
         assertEquals("Anna Lee", state.profile?.name)
         assertEquals("+7 (912) 345-67-89", state.profile?.details)
+    }
+
+    @Test
+    fun `the card's pencil is the edit given, Personal info`() {
+        auth.signedIn("79123456789")
+        var opened = 0
+        val state = accountStateOf(session.user) { opened++ }
+        state.profile?.onEdit?.invoke()
+        assertEquals(1, opened)
+        assertNull(accountStateOf(session.user).profile?.onEdit)
     }
 
     @Test
