@@ -59,10 +59,6 @@ class PersonalizationProfileEditKeyboardTest {
         idle()
     }
 
-    private companion object {
-        const val FRAMES = 60
-    }
-
     /** The e-mail in focus, the scroll where it brings the field: its bottom at the panel's top. */
     private fun PersonalizationProfileEditScreen.focusEmail() {
         emailField.editText.requestFocus()
@@ -112,5 +108,47 @@ class PersonalizationProfileEditKeyboardTest {
         assertTrue(screen.firstNameField.editText.hasFocus())
         assertTrue("the first name's frame is on screen", screen.firstNameField.box.top() >= screen.top())
         assertTrue("its error is above the panel", screen.firstNameField.bottom() <= screen.panel.top())
+    }
+
+    @Test
+    fun `Save again after scrolling away from the focused wrong field — the scroll goes back to it`() {
+        val screen = shown()
+        screen.firstNameField.text = ""
+        screen.saveButton.performClick()
+        screen.settle()
+        assertTrue(screen.firstNameField.editText.hasFocus())
+        val scroll = screen.descendants<ScrollView>().single()
+        scroll.scrollTo(0, scroll.getChildAt(0).height)
+        screen.settle()
+        assertTrue("scrolled away", screen.firstNameField.box.top() < screen.top())
+
+        screen.saveButton.performClick()
+        screen.settle()
+        assertTrue("the first name's frame is on screen", screen.firstNameField.box.top() >= screen.top())
+        assertTrue("its error is above the panel", screen.firstNameField.bottom() <= screen.panel.top())
+    }
+
+    @Test
+    fun `an error already shown is revealed in full when Next brings the focus to its field`() {
+        val screen = shown()
+        screen.emailField.text = "username"
+        screen.firstNameField.editText.requestFocus()
+        screen.saveButton.performClick()
+        screen.settle()
+        assertTrue(screen.emailField.danger)
+        screen.phoneField.editText.requestFocus()
+        screen.settle()
+        screen.phoneField.editText.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_NEXT)
+        screen.settle()
+        assertTrue(screen.emailField.editText.hasFocus())
+        assertTrue("the e-mail's frame is on screen", screen.emailField.box.top() >= screen.top())
+        assertTrue(
+            "its error's bottom ${screen.emailField.bottom()} is above the panel's top ${screen.panel.top()}",
+            screen.emailField.bottom() <= screen.panel.top()
+        )
+    }
+
+    private companion object {
+        const val FRAMES = 60
     }
 }

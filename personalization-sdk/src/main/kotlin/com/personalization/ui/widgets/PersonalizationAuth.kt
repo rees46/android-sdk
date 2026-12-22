@@ -283,12 +283,24 @@ internal class AuthScreenCore(
         target: () -> Pair<View, View>?
     ) {
         val keep = Runnable { scrollTo(scroll, content, target()) }
+        keeper = { scroll.post(keep) }
         focusWatcher = ViewTreeObserver.OnGlobalFocusChangeListener { _, _ -> scroll.post(keep) }
         val resized = View.OnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
             if (bottom - top != oldBottom - oldTop) scroll.post(keep)
         }
         scroll.addOnLayoutChangeListener(resized)
         if (followContent) content.addOnLayoutChangeListener(resized)
+    }
+
+    // Прокрутка к полю в фокусе из keepInView; null — экран её не ставил.
+    private var keeper: (() -> Unit)? = null
+
+    /**
+     * Прокрутить к полю в фокусе сейчас, хотя ни фокус, ни высоты не менялись: «Save» с ошибкой у поля, которое
+     * уже в фокусе, а покупатель его прокрутил. Без [keepInView] — ничего.
+     */
+    fun revealFocused() {
+        keeper?.invoke()
     }
 
     // Слушатель фокуса окна: ставится при показе в окне и снимается при уходе из него.

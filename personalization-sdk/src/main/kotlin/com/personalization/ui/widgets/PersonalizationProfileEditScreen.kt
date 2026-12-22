@@ -350,6 +350,8 @@ class PersonalizationProfileEditScreen @JvmOverloads constructor(
         listOf(phoneField, emailField).forEach { field ->
             field.statusIcon.kitIcon(R.drawable.personalization_ic_check_rosette_fill, VERIFIED_ICON_COLOR)
             field.statusIcon.contentDescription = resources.getString(R.string.personalization_ui_verified)
+            // Галочка — часть поля: нажатие на неё, как на поле, ставит в него фокус и поднимает клавиатуру.
+            field.statusIcon.setOnClickListener { if (field.isEnabled) showKeyboard(field.editText) }
         }
         fields.forEach { field -> content.addView(field, matchWrap().apply { topMargin = padding }) }
 
@@ -442,6 +444,8 @@ class PersonalizationProfileEditScreen @JvmOverloads constructor(
         errors.forEach { (field, error) -> if (error != null) showError(field, error) }
         errors.firstOrNull { it.second != null }?.let { (field, _) ->
             field.editText.requestFocus()
+            // Поле могло быть в фокусе и с ошибкой, а покупатель его прокрутил: показать его всегда.
+            core.revealFocused()
             return
         }
         val generation = dataGeneration

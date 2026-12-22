@@ -423,6 +423,44 @@ class PersonalizationProfileEditScreenTest {
     }
 
     @Test
+    fun `a tap on the check focuses its field and opens the keyboard, not while saving`() {
+        val screen = shown { phoneVerified = true; emailVerified = true }
+        val keyboard = shadowOf(screen.context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+        screen.phoneCheck.performClick()
+        idle()
+        assertTrue(screen.phoneField.editText.hasFocus())
+        assertTrue(keyboard.isSoftInputVisible)
+        screen.emailCheck.performClick()
+        idle()
+        assertTrue(screen.emailField.editText.hasFocus())
+
+        screen.firstNameField.text = "Anna"
+        screen.firstNameField.editText.requestFocus()
+        screen.saveButton.performClick()
+        screen.phoneCheck.performClick()
+        idle()
+        assertFalse(screen.phoneField.editText.hasFocus())
+    }
+
+    @Test
+    fun `a formatPhone that changes during a save leaves the untouched phone untouched after ok`() {
+        val screen = shown(MOCK_UP.copy(phone = "71231234568")) {
+            phoneVerified = true
+            formatPhone = { raw -> "+$raw" }
+        }
+        screen.firstNameField.text = "Anna"
+        screen.saveButton.performClick()
+        screen.formatPhone = { raw -> "+7 $raw" }
+        saves.answer(Ok)
+        assertEquals("+7 71231234568", screen.phoneField.text.toString())
+        assertFalse("nothing changed", screen.saveButton.isEnabled)
+        assertTrue("the check in place", screen.phoneCheck.isVisibleOnScreen())
+        screen.lastNameField.text = "Lee"
+        screen.saveButton.performClick()
+        assertEquals("71231234568", saves.forms.last().phone)
+    }
+
+    @Test
     fun `the answer calls the host's onSaved of the moment, not the one of the tap`() {
         val late = mutableListOf<PersonalizationProfileForm>()
         val screen = shown()
