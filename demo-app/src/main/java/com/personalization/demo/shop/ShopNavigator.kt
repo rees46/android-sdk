@@ -165,6 +165,20 @@ internal class ShopNavigator(
         return true
     }
 
+    /**
+     * [screen] leaves the stack wherever it is in it: on top — as back; under others — at once, the screens above stay
+     * and back from them skips it. Not in the stack — nothing.
+     */
+    fun remove(screen: ShopScreen) {
+        val index = stack.indexOfFirst { it.screen === screen }
+        if (index < 0) return
+        if (index == stack.lastIndex) {
+            pop()
+            return
+        }
+        container.removeView(stack.removeAt(index).screen.view)
+    }
+
     /** [route] takes the place of the screen on top: Order placed replaces the cart. */
     fun replace(route: ShopRoute) {
         if (stack.size > 1) {

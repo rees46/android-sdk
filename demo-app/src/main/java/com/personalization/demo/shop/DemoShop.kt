@@ -116,6 +116,9 @@ internal class DemoShop(
         navigator.pop()
     }
 
+    /** [screen] leaves the stack wherever it is in it ([ShopNavigator.remove]). */
+    fun remove(screen: ShopScreen) = navigator.remove(screen)
+
     /** "Continue shopping": back to Home. */
     fun home() = navigator.home()
 

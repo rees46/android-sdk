@@ -105,24 +105,30 @@ internal class ShopAccount(private val shop: DemoShop) : ShopScreen {
 /**
  * Personal info (Figma, page PersonalAccount: Profile edit): the kit's profile edit with the signed-in customer of the
  * device ([profileFormOf]) — the first and the last name, the phone as on the code step ([demoPhoneText]) and the
- * e-mail. The phone is confirmed (the customer signed in by its code); an e-mail the demo cannot confirm, so there is
- * no "Confirm e-mail" (no `onConfirmEmail`: REES46 has no such call). The phone is checked as on the login
- * ([demoPhoneError]) when it is not empty. Save keeps the customer on the device and writes the SDK's profile
- * ([ShopAuth.saveProfile]); Account, under it, follows the session. It reports its own code `profile`.
+ * e-mail. The phone has the check while it is the one confirmed by the code ([ShopUser.phoneConfirmed]); an e-mail the
+ * demo cannot confirm, so there is no "Confirm e-mail" (no `onConfirmEmail`: REES46 has no such call). The phone is
+ * checked as on the login ([demoPhoneError]) when it is not empty. Save writes the SDK's profile and then keeps the
+ * customer on the device ([ShopAuth.saveProfile]); Account, under it, follows the session. The screen belongs to the
+ * customer it was opened for: signed out or another customer signed in, it leaves the stack. It reports its own code
+ * `profile`.
  */
 internal class ShopProfileEdit(private val shop: DemoShop) : ShopScreen {
+
+    private val session = shop.auth.session
+
+    /** The customer it was opened for: another one never sees or saves these fields. */
+    private val openedFor = session.user?.customer
 
     private val screen = PersonalizationProfileEditScreen(shop.context).apply {
         shopId = shop.shopId
         validatePhone = ::demoPhoneError
         formatPhone = ::demoPhoneText
-        val user = shop.auth.session.user
-        profile = profileFormOf(user)
-        phoneVerified = !user?.phone.isNullOrBlank()
         emailVerified = false
         onBack = { shop.close() }
         save = { form -> shop.auth.saveProfile(form) }
     }
+
+    private val sessionListener: () -> Unit = { follow() }
 
     override val view: View = FrameLayout(shop.context).apply {
         setBackgroundColor(context.pageBackground())
@@ -130,6 +136,38 @@ internal class ShopProfileEdit(private val shop: DemoShop) : ShopScreen {
         // The Header above takes the status bar; the screen and its Save keep clear of the navigation bar and the
         // keyboard.
         onSystemBars { _, bottom -> setPadding(0, 0, 0, bottom) }
+        // Hidden under another screen (the Header's account button opens Account over it) it stays in the window and
+        // goes on following the session.
+        addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                session.addListener(sessionListener)
+                follow()
+            }
+
+            override fun onViewDetachedFromWindow(v: View) {
+                session.removeListener(sessionListener)
+            }
+        })
+    }
+
+    init {
+        follow()
+    }
+
+    /**
+     * The session as it is now ([profileEditUpdate]): the same customer's newer data replace the fields (only when they
+     * differ: the screen's own save leaves them as they are), signed out or another customer — the screen leaves the
+     * stack, wherever in it it is.
+     */
+    private fun follow() {
+        when (val update = profileEditUpdate(openedFor, session.user)) {
+            // After the dispatch it came from: not while the stack is being built or the view attached.
+            ProfileEditUpdate.Close -> view.post { shop.remove(this) }
+            is ProfileEditUpdate.Show -> {
+                if (screen.profile != update.form) screen.profile = update.form
+                screen.phoneVerified = update.phoneVerified
+            }
+        }
     }
 }
 

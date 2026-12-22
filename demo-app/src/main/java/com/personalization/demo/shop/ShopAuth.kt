@@ -19,7 +19,10 @@ import com.personalization.ui.widgets.PersonalizationProfileSaveResult
 import com.personalization.ui.widgets.PersonalizationRegistrationForm
 import com.personalization.ui.widgets.PersonalizationRegistrationScreen
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
+import kotlin.coroutines.resume
 
 /** The code the demo's stub takes for a wrong one; any other whole code is right. */
 internal const val WRONG_DEMO_CODE = "000000"
@@ -119,16 +122,29 @@ internal fun demoPhoneText(raw: String): String {
 /**
  * The customer signed in on this device: the phone, and after a registration or Personal info the first name, the last
  * name and the e-mail. The phone may be empty only after Personal info, which never lets the first name go.
+ * [confirmedPhone] is the phone confirmed by the code of the sign-in or the registration; Personal info changes
+ * [phone] and never it. `null` — the phone is the confirmed one (a record of before Personal info kept no other).
  */
 internal data class ShopUser(
     val phone: String,
     val firstName: String? = null,
     val lastName: String? = null,
-    val email: String? = null
+    val email: String? = null,
+    val confirmedPhone: String? = null
 ) {
     /** The first and the last name together; `null` — neither. */
     val name: String?
         get() = listOfNotNull(firstName, lastName).joinToString(" ").trim().takeIf { it.isNotEmpty() }
+
+    /** Who this is: the digits of the phone confirmed by a code. Personal info does not make another customer. */
+    val customer: String
+        get() = digitsOf(confirmedPhone ?: phone)
+
+    /** The phone is the confirmed one, in any of its forms (the same digits); an empty phone is not confirmed. */
+    val phoneConfirmed: Boolean
+        get() = digitsOf(phone).isNotEmpty() && digitsOf(phone) == customer
+
+    private fun digitsOf(phone: String) = phone.filter(Char::isDigit)
 }
 
 /**
@@ -143,20 +159,30 @@ internal class ShopSession(private val storage: ShopStorage, private val log: (S
     var user: ShopUser? = read()
         private set
 
-    /** Signed in by a code: the phone only. */
-    fun signIn(phone: String) = save(ShopUser(phone))
+    /** Signed in by a code: the phone only, confirmed by it. */
+    fun signIn(phone: String) = save(ShopUser(phone, confirmedPhone = phone))
 
-    /** Registered: the phone, the name (as the first name: the form has one) and the e-mail of the form. */
-    fun register(form: PersonalizationRegistrationForm) =
-        save(ShopUser(form.phone, firstName = form.name.takeIf { it.isNotBlank() }, email = form.email?.takeIf { it.isNotBlank() }))
+    /** Registered: the phone (confirmed by the code), the name (as the first name: the form has one) and the e-mail. */
+    fun register(form: PersonalizationRegistrationForm) = save(
+        ShopUser(
+            form.phone,
+            firstName = form.name.takeIf { it.isNotBlank() },
+            email = form.email?.takeIf { it.isNotBlank() },
+            confirmedPhone = form.phone
+        )
+    )
 
-    /** Personal info saved: the customer is what the form says now; an empty field keeps nothing. */
+    /**
+     * Personal info saved: the customer is what the form says now; an empty field keeps nothing. The confirmed phone
+     * stays the one of the code: a new phone is not confirmed, the confirmed one typed again is.
+     */
     fun update(form: PersonalizationProfileForm) = save(
         ShopUser(
             phone = form.phone.trim(),
             firstName = form.firstName.trim().takeIf { it.isNotEmpty() },
             lastName = form.lastName.trim().takeIf { it.isNotEmpty() },
-            email = form.email.trim().takeIf { it.isNotEmpty() }
+            email = form.email.trim().takeIf { it.isNotEmpty() },
+            confirmedPhone = user?.let { it.confirmedPhone ?: it.phone }
         )
     )
 
@@ -204,11 +230,12 @@ internal class ShopSession(private val storage: ShopStorage, private val log: (S
             user.firstName?.let { put(FIRST_NAME, it) }
             user.lastName?.let { put(LAST_NAME, it) }
             user.email?.let { put("email", it) }
+            user.confirmedPhone?.let { put(CONFIRMED_PHONE, it) }
         }.toString()
 
         /**
          * The stored customer. A record of before Personal info has one `name`, the registration's: it is the first
-         * name. No phone and no first name — no one.
+         * name, and no confirmed phone: its phone is the confirmed one. No phone and no first name — no one.
          */
         fun fromJson(text: String): ShopUser? {
             val json = JSONObject(text)
@@ -216,11 +243,18 @@ internal class ShopSession(private val storage: ShopStorage, private val log: (S
             val phone = text("phone")
             val firstName = text(FIRST_NAME) ?: text(OLD_NAME)
             if (phone == null && firstName == null) return null
-            return ShopUser(phone = phone.orEmpty(), firstName = firstName, lastName = text(LAST_NAME), email = text("email"))
+            return ShopUser(
+                phone = phone.orEmpty(),
+                firstName = firstName,
+                lastName = text(LAST_NAME),
+                email = text("email"),
+                confirmedPhone = text(CONFIRMED_PHONE) ?: phone
+            )
         }
 
         private const val FIRST_NAME = "first_name"
         private const val LAST_NAME = "last_name"
+        private const val CONFIRMED_PHONE = "confirmed_phone"
 
         /** The one name of a record of before Personal info. */
         private const val OLD_NAME = "name"
@@ -232,8 +266,11 @@ internal class ShopSession(private val storage: ShopStorage, private val log: (S
  * with a fake.
  */
 internal interface ShopProfile {
-    /** Writes what there is; `null` — not sent. */
+    /** Writes what there is; `null` — not sent. Not waited for: the sign-in goes on whatever the server says. */
     fun set(phone: String?, email: String?, firstName: String?, lastName: String? = null)
+
+    /** Writes what there is, as [set], and waits for the server: `true` — saved, `false` — an error or no answer. */
+    suspend fun save(phone: String?, email: String?, firstName: String?, lastName: String?): Boolean
 }
 
 /**
@@ -244,7 +281,17 @@ internal interface ShopProfile {
  */
 internal class SdkShopProfile(private val sdk: SDK) : ShopProfile {
 
-    override fun set(phone: String?, email: String?, firstName: String?, lastName: String?) {
+    override fun set(phone: String?, email: String?, firstName: String?, lastName: String?) =
+        send(phone, email, firstName, lastName) {}
+
+    override suspend fun save(phone: String?, email: String?, firstName: String?, lastName: String?): Boolean =
+        withTimeoutOrNull(SAVE_TIMEOUT_MS) {
+            suspendCancellableCoroutine { answer ->
+                send(phone, email, firstName, lastName) { saved -> if (answer.isActive) answer.resume(saved) }
+            }
+        } ?: false.also { Log.w(TAG, "profile set: no answer in ${SAVE_TIMEOUT_MS / 1000} s") }
+
+    private fun send(phone: String?, email: String?, firstName: String?, lastName: String?, done: (saved: Boolean) -> Unit) {
         val params = ProfileParams.Builder().apply {
             phone?.let { put(PHONE, it) }
             email?.let { put(EMAIL, it) }
@@ -255,16 +302,19 @@ internal class SdkShopProfile(private val sdk: SDK) : ShopProfile {
         sdk.profile(params, object : OnApiCallbackListener() {
             override fun onSuccess(response: JSONObject?) {
                 Log.d(TAG, "profile set: $fields")
+                done(true)
             }
 
             override fun onError(code: Int, msg: String?) {
                 Log.w(TAG, "profile set failed: $code, fields $fields")
+                done(false)
             }
         })
     }
 
     private companion object {
         const val TAG = "ShopProfile"
+        const val SAVE_TIMEOUT_MS = 30_000L
         const val PHONE = "phone"
         const val EMAIL = "email"
         const val FIRST_NAME = "first_name"
@@ -290,21 +340,26 @@ internal class ShopAuth(val session: ShopSession, private val profile: ShopProfi
     }
 
     /**
-     * Personal info's save: the customer on the device is what the form says now, and the SDK's profile gets the
-     * first name, the last name, the e-mail and the phone — the ones that are not empty: an emptied field is not sent,
-     * the server keeps what it had. As after a sign-in, the profile is sent and not waited for. No one signed in — an
-     * error (the demo opens Personal info only for a signed-in customer).
+     * Personal info's save: the SDK's profile gets the first name, the last name, the e-mail and the phone — the ones
+     * that are not empty: an emptied field is not sent, the server keeps what it had. The save waits for the server;
+     * after its answer the customer on the device becomes what the form says, but only if the same customer is still
+     * signed in: signed out meanwhile — [NOT_SIGNED_IN_TEXT], another customer signed in — [CUSTOMER_CHANGED_TEXT],
+     * and the device keeps what it has. The server's error — the kit's own text, nothing kept. No one signed in at
+     * the start — an error (the demo opens Personal info only for a signed-in customer).
      */
-    fun saveProfile(form: PersonalizationProfileForm): PersonalizationProfileSaveResult {
-        session.user ?: return PersonalizationProfileSaveResult.Error(NOT_SIGNED_IN_TEXT)
-        session.update(form)
-        val user = session.user ?: return PersonalizationProfileSaveResult.Error(NOT_SIGNED_IN_TEXT)
-        profile.set(
-            phone = user.phone.takeIf { it.isNotEmpty() },
-            email = user.email,
-            firstName = user.firstName,
-            lastName = user.lastName
+    suspend fun saveProfile(form: PersonalizationProfileForm): PersonalizationProfileSaveResult {
+        val customer = session.user?.customer ?: return PersonalizationProfileSaveResult.Error(NOT_SIGNED_IN_TEXT)
+        fun value(text: String) = text.trim().takeIf { it.isNotEmpty() }
+        val saved = profile.save(
+            phone = value(form.phone),
+            email = value(form.email),
+            firstName = value(form.firstName),
+            lastName = value(form.lastName)
         )
+        val now = session.user ?: return PersonalizationProfileSaveResult.Error(NOT_SIGNED_IN_TEXT)
+        if (now.customer != customer) return PersonalizationProfileSaveResult.Error(CUSTOMER_CHANGED_TEXT)
+        if (!saved) return PersonalizationProfileSaveResult.Error()
+        session.update(form)
         return PersonalizationProfileSaveResult.Ok
     }
 
@@ -312,12 +367,13 @@ internal class ShopAuth(val session: ShopSession, private val profile: ShopProfi
 
     companion object {
         const val NOT_SIGNED_IN_TEXT = "Log in to save the profile"
+        const val CUSTOMER_CHANGED_TEXT = "Another customer has signed in, the profile was not saved"
     }
 }
 
 /**
  * Personal info's data of the signed-in customer: the first and the last name, the phone and the e-mail as kept on the
- * device. The phone was confirmed by the code of the sign-in; the demo has no confirmation of an e-mail.
+ * device. Whether the phone is confirmed — [ShopUser.phoneConfirmed]; the demo has no confirmation of an e-mail.
  */
 internal fun profileFormOf(user: ShopUser?): PersonalizationProfileForm? = user?.let {
     PersonalizationProfileForm(
@@ -327,6 +383,26 @@ internal fun profileFormOf(user: ShopUser?): PersonalizationProfileForm? = user?
         email = it.email.orEmpty()
     )
 }
+
+/** What an open Personal info does as the session changes. */
+internal sealed class ProfileEditUpdate {
+    /** Signed out, or another customer signed in: the screen goes, it never shows or saves one customer for another. */
+    object Close : ProfileEditUpdate()
+
+    /** The same customer: these data in the fields, the phone confirmed while it is the one of the code. */
+    data class Show(val form: PersonalizationProfileForm, val phoneVerified: Boolean) : ProfileEditUpdate()
+}
+
+/** Personal info opened for [openedFor] ([ShopUser.customer]) and the session's [user] now. */
+internal fun profileEditUpdate(openedFor: String?, user: ShopUser?): ProfileEditUpdate =
+    if (user == null || user.customer != openedFor) {
+        ProfileEditUpdate.Close
+    } else {
+        ProfileEditUpdate.Show(
+            PersonalizationProfileForm(user.firstName.orEmpty(), user.lastName.orEmpty(), user.phone, user.email.orEmpty()),
+            phoneVerified = user.phoneConfirmed
+        )
+    }
 
 /** What Account shows: the profile card of the signed-in customer, or "Log in" in its place. */
 internal data class AccountState(val profile: PersonalizationAccountProfile?, val signedIn: Boolean)

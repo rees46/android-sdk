@@ -8,6 +8,9 @@ import com.personalization.ui.widgets.PersonalizationAuthSource
 import com.personalization.ui.widgets.PersonalizationProfileForm
 import com.personalization.ui.widgets.PersonalizationProfileSaveResult
 import com.personalization.ui.widgets.PersonalizationRegistrationForm
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
@@ -25,10 +28,28 @@ class ShopAuthTest {
     /** One write of the profile: what went, `null` — not sent. */
     private data class ProfileSet(val phone: String?, val email: String?, val firstName: String?, val lastName: String? = null)
 
+    /**
+     * The profile on the server: every write in [sets], a set's and a save's alike. A save answers at once with
+     * [saves], or, with [deferred], waits for [answer].
+     */
     private class FakeProfile : ShopProfile {
         val sets = mutableListOf<ProfileSet>()
+        var saves = true
+        var deferred = false
+        private var pending: CompletableDeferred<Boolean>? = null
+
         override fun set(phone: String?, email: String?, firstName: String?, lastName: String?) {
             sets += ProfileSet(phone, email, firstName, lastName)
+        }
+
+        override suspend fun save(phone: String?, email: String?, firstName: String?, lastName: String?): Boolean {
+            sets += ProfileSet(phone, email, firstName, lastName)
+            if (!deferred) return saves
+            return CompletableDeferred<Boolean>().also { pending = it }.await()
+        }
+
+        fun answer(saved: Boolean) {
+            checkNotNull(pending).complete(saved)
         }
     }
 
@@ -162,14 +183,14 @@ class ShopAuthTest {
     @Test
     fun `a sign-in keeps the phone on the device, and the next launch finds it`() {
         auth.signedIn("79123456789")
-        assertEquals(ShopUser("79123456789"), session.user)
-        assertEquals(ShopUser("79123456789"), ShopSession(storage).user)
+        assertEquals(ShopUser("79123456789", confirmedPhone = "79123456789"), session.user)
+        assertEquals(ShopUser("79123456789", confirmedPhone = "79123456789"), ShopSession(storage).user)
     }
 
     @Test
     fun `a registration keeps the phone, the name and the e-mail`() {
         auth.registered(PersonalizationRegistrationForm("Anna Lee", "79123456789", "anna@example.org", newsletter = true))
-        val user = ShopUser("79123456789", firstName = "Anna Lee", email = "anna@example.org")
+        val user = ShopUser("79123456789", firstName = "Anna Lee", email = "anna@example.org", confirmedPhone = "79123456789")
         assertEquals(user, session.user)
         assertEquals(user, ShopSession(storage).user)
     }
@@ -177,9 +198,9 @@ class ShopAuthTest {
     @Test
     fun `a registration without an e-mail keeps none`() {
         auth.registered(PersonalizationRegistrationForm("Anna", "79123456789", null, newsletter = false))
-        assertEquals(ShopUser("79123456789", firstName = "Anna"), ShopSession(storage).user)
+        assertEquals(ShopUser("79123456789", firstName = "Anna", confirmedPhone = "79123456789"), ShopSession(storage).user)
         auth.registered(PersonalizationRegistrationForm("Anna", "79123456789", "  ", newsletter = false))
-        assertEquals(ShopUser("79123456789", firstName = "Anna"), ShopSession(storage).user)
+        assertEquals(ShopUser("79123456789", firstName = "Anna", confirmedPhone = "79123456789"), ShopSession(storage).user)
     }
 
     @Test
@@ -268,7 +289,7 @@ class ShopAuthTest {
     fun `a record of before Personal info, with one name, reads with that name as the first name`() {
         storage.write(ShopSession.KEY, "{\"phone\":\"79123456789\",\"name\":\"Anna Lee\",\"email\":\"anna@example.org\"}")
         val user = ShopSession(storage).user
-        assertEquals(ShopUser("79123456789", firstName = "Anna Lee", email = "anna@example.org"), user)
+        assertEquals(ShopUser("79123456789", firstName = "Anna Lee", email = "anna@example.org", confirmedPhone = "79123456789"), user)
         assertEquals(PersonalizationProfileForm("Anna Lee", "", "79123456789", "anna@example.org"), profileFormOf(user))
     }
 
@@ -282,12 +303,12 @@ class ShopAuthTest {
     }
 
     @Test
-    fun `a save keeps the first and the last name apart on the device and writes all four to the profile`() {
+    fun `a save keeps the first and the last name apart on the device and writes all four to the profile`() = runBlocking {
         auth.signedIn("79123456789")
         profile.sets.clear()
         val result = auth.saveProfile(PersonalizationProfileForm("Anna", "Lee", "79123456789", "anna@example.org"))
         assertEquals(PersonalizationProfileSaveResult.Ok, result)
-        val user = ShopUser("79123456789", firstName = "Anna", lastName = "Lee", email = "anna@example.org")
+        val user = ShopUser("79123456789", firstName = "Anna", lastName = "Lee", email = "anna@example.org", confirmedPhone = "79123456789")
         assertEquals(user, session.user)
         assertEquals(user, ShopSession(storage).user)
         assertTrue(storage.values.getValue(ShopSession.KEY).contains("\"first_name\":\"Anna\""))
@@ -296,17 +317,17 @@ class ShopAuthTest {
     }
 
     @Test
-    fun `an emptied field is kept as none and not sent to the profile`() {
+    fun `an emptied field is kept as none and not sent to the profile`() = runBlocking {
         auth.registered(PersonalizationRegistrationForm("Anna", "79123456789", "anna@example.org", newsletter = false))
         profile.sets.clear()
         auth.saveProfile(PersonalizationProfileForm("Anna", "", "", ""))
-        assertEquals(ShopUser("", firstName = "Anna"), session.user)
-        assertEquals(ShopUser("", firstName = "Anna"), ShopSession(storage).user)
+        assertEquals(ShopUser("", firstName = "Anna", confirmedPhone = "79123456789"), session.user)
+        assertEquals(ShopUser("", firstName = "Anna", confirmedPhone = "79123456789"), ShopSession(storage).user)
         assertEquals(listOf(ProfileSet(null, null, "Anna", null)), profile.sets)
     }
 
     @Test
-    fun `a save updates Account — the first and the last name on the card, the phone under them`() {
+    fun `a save updates Account — the first and the last name on the card, the phone under them`() = runBlocking {
         val states = mutableListOf<String?>()
         auth.signedIn("79123456789")
         session.addListener { states += accountStateOf(session.user).profile?.name?.toString() }
@@ -316,12 +337,105 @@ class ShopAuthTest {
     }
 
     @Test
-    fun `no one signed in — a save is an error and keeps and sends nothing`() {
+    fun `no one signed in — a save is an error and keeps and sends nothing`() = runBlocking {
         val result = auth.saveProfile(PersonalizationProfileForm("Anna", "Lee", "79123456789", ""))
         assertEquals(PersonalizationProfileSaveResult.Error(ShopAuth.NOT_SIGNED_IN_TEXT), result)
         assertNull(session.user)
         assertTrue(profile.sets.isEmpty())
         assertTrue(storage.values.isEmpty())
+    }
+
+    @Test
+    fun `the server's error — the kit's text, the device keeps what it had`() = runBlocking {
+        auth.signedIn("79123456789")
+        val before = session.user
+        profile.saves = false
+        val result = auth.saveProfile(PersonalizationProfileForm("Anna", "Lee", "79123456789", ""))
+        assertEquals(PersonalizationProfileSaveResult.Error(), result)
+        assertEquals(before, session.user)
+        assertEquals(before, ShopSession(storage).user)
+    }
+
+    @Test
+    fun `signed out while the server answers — an error, nothing is written on the device`() = runBlocking {
+        auth.signedIn("79123456789")
+        profile.deferred = true
+        val save = async(start = CoroutineStart.UNDISPATCHED) {
+            auth.saveProfile(PersonalizationProfileForm("Anna", "Lee", "79123456789", ""))
+        }
+        auth.logout()
+        profile.answer(true)
+        assertEquals(PersonalizationProfileSaveResult.Error(ShopAuth.NOT_SIGNED_IN_TEXT), save.await())
+        assertNull(session.user)
+        assertNull(ShopSession(storage).user)
+    }
+
+    @Test
+    fun `another customer signed in while the server answers — an error, the second one's record stays`() = runBlocking {
+        auth.signedIn("79123456789")
+        profile.deferred = true
+        val save = async(start = CoroutineStart.UNDISPATCHED) {
+            auth.saveProfile(PersonalizationProfileForm("Anna", "Lee", "79123456789", "anna@example.org"))
+        }
+        auth.logout()
+        auth.signedIn("79000000000")
+        profile.answer(true)
+        assertEquals(PersonalizationProfileSaveResult.Error(ShopAuth.CUSTOMER_CHANGED_TEXT), save.await())
+        val second = ShopUser("79000000000", confirmedPhone = "79000000000")
+        assertEquals(second, session.user)
+        assertEquals(second, ShopSession(storage).user)
+    }
+
+    @Test
+    fun `the same customer still signed in when the server answers — the record is written then, not before`() = runBlocking {
+        auth.signedIn("79123456789")
+        profile.deferred = true
+        val save = async(start = CoroutineStart.UNDISPATCHED) {
+            auth.saveProfile(PersonalizationProfileForm("Anna", "Lee", "79123456789", ""))
+        }
+        assertNull("nothing on the device before the answer", session.user?.firstName)
+        profile.answer(true)
+        assertEquals(PersonalizationProfileSaveResult.Ok, save.await())
+        assertEquals("Anna", session.user?.firstName)
+    }
+
+    @Test
+    fun `the phone is confirmed only as the one of the code — a new one saved is not, the confirmed one typed back is`() = runBlocking {
+        auth.signedIn("79123456789")
+        assertTrue(session.user?.phoneConfirmed == true)
+        auth.saveProfile(PersonalizationProfileForm("Anna", "", "79000000000", ""))
+        assertFalse("a new phone, never confirmed by a code", ShopSession(storage).user?.phoneConfirmed == true)
+        val opened = profileEditUpdate("79123456789", ShopSession(storage).user)
+        assertEquals(false, (opened as ProfileEditUpdate.Show).phoneVerified)
+
+        auth.saveProfile(PersonalizationProfileForm("Anna", "", "+7 (912) 345-67-89", ""))
+        assertTrue("the confirmed phone again, in another form", ShopSession(storage).user?.phoneConfirmed == true)
+        auth.saveProfile(PersonalizationProfileForm("Anna", "", "", ""))
+        assertFalse("no phone is not a confirmed one", session.user?.phoneConfirmed == true)
+    }
+
+    @Test
+    fun `a record of before the confirmed phone counts its phone as confirmed`() {
+        storage.write(ShopSession.KEY, "{\"phone\":\"79123456789\",\"first_name\":\"Anna\"}")
+        val user = ShopSession(storage).user
+        assertTrue(user?.phoneConfirmed == true)
+        assertEquals("79123456789", user?.customer)
+    }
+
+    @Test
+    fun `an open Personal info belongs to its customer — signed out or another one closes it, the same one's newer data show`() {
+        auth.signedIn("79123456789")
+        val openedFor = session.user?.customer
+        session.update(PersonalizationProfileForm("Anna", "Lee", "79123456789", ""))
+        assertEquals(
+            ProfileEditUpdate.Show(PersonalizationProfileForm("Anna", "Lee", "79123456789", ""), phoneVerified = true),
+            profileEditUpdate(openedFor, session.user)
+        )
+        auth.logout()
+        assertEquals(ProfileEditUpdate.Close, profileEditUpdate(openedFor, session.user))
+        auth.signedIn("79000000000")
+        assertEquals(ProfileEditUpdate.Close, profileEditUpdate(openedFor, session.user))
+        assertEquals(ProfileEditUpdate.Close, profileEditUpdate(null, session.user))
     }
 
     // --- Account ---------------------------------------------------------------------------------------------
