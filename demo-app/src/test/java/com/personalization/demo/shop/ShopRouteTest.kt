@@ -21,7 +21,9 @@ class ShopRouteTest {
         ShopRoute.Order("demo-1"),
         ShopRoute.Login,
         ShopRoute.Registration,
-        ShopRoute.Profile
+        ShopRoute.Profile,
+        ShopRoute.Messages,
+        ShopRoute.MessageGroup("orders")
     )
 
     @Test
@@ -30,7 +32,7 @@ class ShopRouteTest {
     }
 
     @Test
-    fun `the kit's account, favorites, subscriptions, orders, login, registration and profile screens report their own code`() {
+    fun `the kit's account, favorites, subscriptions, orders, login, registration, profile and messages screens report their own code`() {
         assertNull(ShopRoute.Account.screen)
         assertNull(ShopRoute.Favorites.screen)
         assertNull(ShopRoute.Subscriptions.screen)
@@ -39,6 +41,8 @@ class ShopRouteTest {
         assertNull(ShopRoute.Login.screen)
         assertNull(ShopRoute.Registration.screen)
         assertNull(ShopRoute.Profile.screen)
+        assertNull(ShopRoute.Messages.screen)
+        assertNull(ShopRoute.MessageGroup("orders").screen)
     }
 
     @Test

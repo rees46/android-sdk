@@ -35,7 +35,9 @@ import com.personalization.ui.widgets.PersonalizationSearchResultsScreen
  * - Log in ([ShopLogin]) and Sign up ([ShopRegistration]) — the kit's screens of a code from an SMS, from
  *   Account's "Log in": with [shopSecret] on the loyalty program's OTP (the kit's
  *   [PersonalizationLoyaltyAuthSource]), without it on the demo's stub of codes ([DemoAuthSource]) — see [codes];
- * - Personal info ([ShopProfileEdit]) — the kit's profile edit, from the pencil of Account's profile card.
+ * - Personal info ([ShopProfileEdit]) — the kit's profile edit, from the pencil of Account's profile card;
+ * - Messages ([ShopMessages]) and a group of them ([ShopMessageGroup]) — the kit's messages screens, from Account of a
+ *   signed-in customer: with [shopSecret] the mailings of the server, without it the demo's stub ([DemoInboxSource]).
  *
  * Every screen has the kit's Header on top ([header]): the shop's title, the cart with the number of
  * units in it and the account button, which opens Account. Home has the instant search field under
@@ -58,8 +60,8 @@ internal class DemoShop(
     val storiesCode: String,
     container: FrameLayout,
     /**
-     * `shop.secret` of local.properties, for `orders/by_user` and the loyalty program's OTP; empty or the
-     * placeholder — none. Never logged.
+     * `shop.secret` of local.properties, for `orders/by_user`, the loyalty program's OTP and the messages; empty or
+     * the placeholder — none. Never logged.
      */
     shopSecret: String? = null
 ) {
@@ -86,6 +88,9 @@ internal class DemoShop(
     /** Who is signed in, and the profile written on a sign-in: one per shop for the whole process, like the cart. */
     val auth: ShopAuth get() = stores.auth
 
+    /** The messages the shop has sent to the signed-in customer: one per shop for the whole process, like the cart. */
+    val inbox: ShopInbox get() = stores.inbox
+
     /**
      * The codes of the login and the registration: with the shop's secret the loyalty program's OTP (a real SMS,
      * 4 digits), without it the demo's stub (no SMS and no network, 6 digits).
@@ -94,7 +99,7 @@ internal class DemoShop(
 
     /**
      * Code of the shop screen on top, for popups v3; `null` — the screen reports its own code (the kit's
-     * account, orders, favorites and subscriptions screens do).
+     * account, orders, messages, favorites and subscriptions screens do).
      */
     val currentScreen: String? get() = navigator.top.screen
 
@@ -213,6 +218,8 @@ internal class DemoShop(
         ShopRoute.Login -> HeaderedScreen(this, ShopLogin(this))
         ShopRoute.Registration -> HeaderedScreen(this, ShopRegistration(this))
         ShopRoute.Profile -> HeaderedScreen(this, ShopProfileEdit(this))
+        ShopRoute.Messages -> HeaderedScreen(this, ShopMessages(this))
+        is ShopRoute.MessageGroup -> HeaderedScreen(this, ShopMessageGroup(this, route))
     }
 
     private companion object {
@@ -220,13 +227,14 @@ internal class DemoShop(
         const val ADDED_TEXT = "Added to cart"
         const val NOT_ADDED_TEXT = "Could not add to cart"
 
-        /** The cart, the favorites, the cart's server and the orders of a shop: one set per process. */
+        /** The cart, the favorites, the cart's server, the orders and the messages of a shop: one set per process. */
         class Stores(
             val cart: CartStore,
             val favorites: PersonalizationFavorites,
             val server: SdkCartServer,
             val orders: ShopOrders,
-            val auth: ShopAuth
+            val auth: ShopAuth,
+            val inbox: ShopInbox
         )
 
         private val stores = mutableMapOf<String, Stores>()
@@ -234,7 +242,7 @@ internal class DemoShop(
         /**
          * The stores of [shopId], made once per process; the first time, an empty cart takes the customer's
          * cart from the server, and the demo's own favorites of earlier versions (ids only) are dropped. With
-         * [secret] the orders also come from the server.
+         * [secret] the orders and the messages also come from the server.
          */
         fun storesOf(context: Context, sdk: SDK, shopId: String, secret: String?): Stores = stores.getOrPut(shopId) {
             val storage = PrefsStorage(context.applicationContext, shopId)
@@ -250,7 +258,12 @@ internal class DemoShop(
                     server = secret?.let { SdkOrdersServer(sdk, it) },
                     log = { Log.w(TAG, it) }
                 ),
-                auth = ShopAuth(ShopSession(storage, log = { Log.w(TAG, it) }), SdkShopProfile(sdk))
+                auth = ShopAuth(ShopSession(storage, log = { Log.w(TAG, it) }), SdkShopProfile(sdk)),
+                inbox = ShopInbox(
+                    source = inboxSourceOf(secret) { ServerInboxSource(shopId, it) },
+                    reads = InboxReads(storage, shopId, log = { Log.w(TAG, it) }),
+                    log = { Log.w(TAG, it) }
+                )
             ).also { it.cart.restore(server) }
         }
     }

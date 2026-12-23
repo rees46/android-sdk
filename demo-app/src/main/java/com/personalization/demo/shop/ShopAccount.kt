@@ -17,9 +17,10 @@ import com.personalization.ui.widgets.PersonalizationSubscriptionsScreen
 /**
  * Account (Figma, page PersonalAccount: Main): the kit's account main screen under the shop's Header, opened by
  * its account button. The menu has the account screens the kit has — "Orders" opens the kit's orders screen,
- * "Favorites" the kit's favorites screen, "Subscriptions" the kit's subscriptions screen. No messages or reviews
- * yet and no loyalty card: the screen shows only the items it has handlers for. It reports its own code `account`
- * to popups v3.
+ * "Favorites" the kit's favorites screen, "Subscriptions" the kit's subscriptions screen, and for a signed-in customer
+ * "Messages" the kit's messages screen, with the number of the unread, new on every showing ([MessagesBadge]). No
+ * reviews yet and no loyalty card: the screen shows only the items it has handlers for. It reports its own code
+ * `account` to popups v3.
  *
  * Signed out, the kit's "Log in" button stands where the profile card goes and opens the login ([ShopLogin]).
  * Signed in ([ShopSession]), the kit's profile card shows the first and the last name — the phone when there is no
@@ -50,9 +51,15 @@ internal class ShopAccount(private val shop: DemoShop) : ShopScreen {
         setOnClickListener { shop.open(ShopRoute.Login) }
     }
 
-    private val sessionListener: () -> Unit = { render() }
+    private val badge = MessagesBadge(session, shop.inbox, log = { Log.w(TAG, it) }) { unread -> screen.messagesBadge = unread }
 
-    override val view: View = LinearLayout(shop.context).apply {
+    private val sessionListener: () -> Unit = {
+        render()
+        // Under another screen the number waits for the next showing.
+        if (view.isShown) badge.refresh()
+    }
+
+    override val view: View = ShownLinearLayout(shop.context) { badge.refresh() }.apply {
         orientation = LinearLayout.VERTICAL
         setBackgroundColor(context.pageBackground())
         val padding = context.dp(16)
@@ -81,6 +88,7 @@ internal class ShopAccount(private val shop: DemoShop) : ShopScreen {
 
             override fun onViewDetachedFromWindow(v: View) {
                 session.removeListener(sessionListener)
+                badge.stop()
             }
         })
     }
@@ -92,11 +100,13 @@ internal class ShopAccount(private val shop: DemoShop) : ShopScreen {
     private fun render() {
         val state = accountStateOf(session.user?.let { it.copy(phone = demoPhoneText(it.phone)) }) { shop.open(ShopRoute.Profile) }
         screen.profile = state.profile
+        screen.onMessages = if (state.signedIn) { { shop.open(ShopRoute.Messages) } } else null
         screen.onLogout = if (state.signedIn) shop.auth::logout else null
         logIn.visibility = if (state.signedIn) View.GONE else View.VISIBLE
     }
 
     private companion object {
+        const val TAG = "ShopAccount"
         const val ACCOUNT_TITLE_TEXT = "Account"
         const val LOG_IN_TEXT = "Log in"
     }

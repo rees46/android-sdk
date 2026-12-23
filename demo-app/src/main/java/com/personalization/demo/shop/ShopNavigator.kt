@@ -23,12 +23,14 @@ internal sealed class ShopRoute {
     object Login : ShopRoute()
     object Registration : ShopRoute()
     object Profile : ShopRoute()
+    object Messages : ShopRoute()
+    data class MessageGroup(val id: String) : ShopRoute()
 
     /**
      * Code of the screen for popups v3 (`sdk.popups.screenOpened`). `null` — the screen reports its own:
-     * the kit's account, favorites, subscriptions, orders, login, registration and profile edit screens send
-     * `account`, `favorites`, `subscriptions`, `orders`, `order`, `login`, `registration` and `profile` themselves
-     * on every showing.
+     * the kit's account, favorites, subscriptions, orders, login, registration, profile edit and messages screens send
+     * `account`, `favorites`, `subscriptions`, `orders`, `order`, `login`, `registration`, `profile`, `messages` and
+     * `message_group` themselves on every showing.
      */
     val screen: String?
         get() = when (this) {
@@ -46,6 +48,8 @@ internal sealed class ShopRoute {
             Login -> null
             Registration -> null
             Profile -> null
+            Messages -> null
+            is MessageGroup -> null
         }
 
     /** Three strings per route, so the stack fits a plain string list in the saved state. */
@@ -64,6 +68,8 @@ internal sealed class ShopRoute {
         Login -> listOf(LOGIN, "", "")
         Registration -> listOf(REGISTRATION, "", "")
         Profile -> listOf(PROFILE, "", "")
+        Messages -> listOf(MESSAGES, "", "")
+        is MessageGroup -> listOf(MESSAGE_GROUP, id, "")
     }
 
     companion object {
@@ -81,6 +87,8 @@ internal sealed class ShopRoute {
         private const val LOGIN = "login"
         private const val REGISTRATION = "registration"
         private const val PROFILE = "profile"
+        private const val MESSAGES = "messages"
+        private const val MESSAGE_GROUP = "message_group"
 
         fun of(fields: List<String>): ShopRoute? = when (fields.getOrNull(0)) {
             HOME -> Home
@@ -97,6 +105,8 @@ internal sealed class ShopRoute {
             LOGIN -> Login
             REGISTRATION -> Registration
             PROFILE -> Profile
+            MESSAGES -> Messages
+            MESSAGE_GROUP -> MessageGroup(fields[1])
             else -> null
         }
     }

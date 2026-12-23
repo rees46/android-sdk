@@ -118,14 +118,14 @@ internal fun openLinkIntent(
  * Opens [url] in the default browser. A plain ACTION_VIEW would come back here: the demo takes the
  * links of its own site.
  */
-private fun openInBrowser(activity: Activity, url: String) {
+internal fun openInBrowser(context: Context, url: String) {
     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
         selector = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_BROWSER)
     }
     try {
-        activity.startActivity(intent)
+        context.startActivity(intent)
     } catch (exception: ActivityNotFoundException) {
-        Toast.makeText(activity, "No browser to open $url", Toast.LENGTH_LONG).show()
+        Toast.makeText(context, "No browser to open $url", Toast.LENGTH_LONG).show()
     }
 }
 

@@ -1,5 +1,6 @@
 package com.personalization.demo.shop
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Paint
@@ -174,6 +175,35 @@ internal fun Context.spacing(res: Int): Int = resources.getDimensionPixelSize(re
 internal const val ROW_MIN_HEIGHT_DP = 52
 private const val CIRCLE_BUTTON_DP = 44
 private const val ICON_DP = 24
+
+/** A vertical layout that tells when it shows: put on screen, or uncovered in the stack; [onShown] once per showing. */
+@SuppressLint("ViewConstructor")
+internal class ShownLinearLayout(context: Context, private val onShown: () -> Unit) : LinearLayout(context) {
+
+    private var shown = false
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        update()
+    }
+
+    override fun onDetachedFromWindow() {
+        shown = false
+        super.onDetachedFromWindow()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        update()
+    }
+
+    private fun update() {
+        val now = isAttachedToWindow && isShown
+        if (now == shown) return
+        shown = now
+        if (now) onShown()
+    }
+}
 
 internal fun Context.dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 

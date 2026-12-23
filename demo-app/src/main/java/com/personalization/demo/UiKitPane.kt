@@ -420,6 +420,10 @@ private fun BlocksShowcase(shopId: String) {
         Exhibit("Orders screens — a current order: totals, Repeat and Cancel", edgeToEdge = true) { ctx ->
             ctx.orderScreen(finished = false)
         }
+        Exhibit("Messages — the groups, Mark all as read", edgeToEdge = true) { ctx -> ctx.messagesScreen() }
+        Exhibit("Message group — the feed of Orders, older messages on the way up", edgeToEdge = true) { ctx ->
+            ctx.messageGroupScreen()
+        }
         Exhibit("Login screen — the phone, then the code (000000 is wrong)", edgeToEdge = true) { ctx ->
             ctx.loginScreen()
         }
