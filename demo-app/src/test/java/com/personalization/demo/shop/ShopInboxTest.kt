@@ -1,6 +1,7 @@
 package com.personalization.demo.shop
 
 import com.personalization.ui.components.PersonalizationAvatar.AvatarView
+import com.personalization.ui.widgets.PersonalizationProfileForm
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -434,6 +435,29 @@ class ShopInboxTest {
         MessagesBadge(session, failing, CoroutineScope(Dispatchers.Unconfined), log = { logs += it }) { shown += it }.refresh()
         assertEquals(listOf<Int?>(null), shown)
         assertEquals("messages: the unread number did not come: HTTP 500", logs.last())
+    }
+
+    @Test
+    fun `a phone changed in Personal info — every request still asks by the one confirmed by the code`() = runBlocking {
+        val session = ShopSession(storage)
+        session.signIn("8 912 345-67-89")
+        val openedFor = session.user?.customer
+        val changed = "70000000000"
+        session.update(PersonalizationProfileForm("Anna", "Lee", changed, ""))
+        assertEquals(changed, session.user?.phone)
+
+        val http = FakeHttp(answer(sent("a")))
+        val inbox = inbox(source(http))
+        val shown = mutableListOf<Int?>()
+        MessagesBadge(session, inbox, CoroutineScope(Dispatchers.Unconfined)) { shown += it }.refresh()
+        assertEquals(listOf(null, 1), shown)
+        // The screens opened before the change are still this customer's.
+        session.loadFor(openedFor, inbox::groups)
+        session.loadFor(openedFor) { inbox.page(it, "sms", 1) }
+        // And after a restart of the app.
+        inbox.groups(checkNotNull(ShopSession(storage).user).customer)
+        assertEquals(List(4) { phone }, http.gets.map { query(it)["phone"] })
+        assertTrue("the new phone goes nowhere", http.gets.none { changed in it })
     }
 
     @Test
