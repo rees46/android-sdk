@@ -17,19 +17,22 @@ import com.personalization.demo.demoShareUrl
 import com.personalization.ui.PersonalizationTheme
 import com.personalization.ui.components.PersonalizationSuggestionRow
 import com.personalization.ui.components.PersonalizationTitle
+import com.personalization.ui.popups.PersonalizationBannerGroupView
 import com.personalization.ui.widgets.PersonalizationRecommenderBlock
 import com.personalization.ui.widgets.PersonalizationStories
 
 /**
  * Shop home, under the Header: the search row — the shop's search field across the width and the round
- * popup button at its end, 8 apart — then the stories bar, the recommender block and the shop's top-level
- * categories, a group of rows on the card surface under the same kit title the recommender block has.
+ * popup button at its end, 8 apart — then the shop's banners ([banners]), the stories bar, the recommender
+ * block and the shop's top-level categories, a group of rows on the card surface under the same kit title
+ * the recommender block has.
  *
  * A tap on the field puts the page in the search mode ([ShopSearchBar]): the field focuses in place, its
  * panel opens under it, the popup button and the rest of the page are out of the way until "Cancel" or
  * back. The Header stays.
  *
- * Rhythm: page edges 16; search row → stories 12, then 24 between the sections, 32 at the bottom. The
+ * Rhythm: page edges 16; search row → the first section 12, then 24 between the sections, 32 at the bottom.
+ * Without banners the first section is the stories: the group takes its gap along when it hides. The
  * stories bar runs edge to edge and keeps its own 16 at the sides, so the covers line up with the rest
  * of the page.
  */
@@ -61,7 +64,11 @@ internal class ShopHome(private val shop: DemoShop) : ShopScreen {
         sections.orientation = LinearLayout.VERTICAL
 
         page.addView(searchRow(), block(edge))
-        sections.addView(stories(), block(0, top = context.spacing(SdkR.dimen.personalization_spacing_lg)))
+        val firstGap = context.spacing(SdkR.dimen.personalization_spacing_lg)
+        // An empty group is GONE, and LinearLayout skips the margins of a GONE child: the gap to the stories,
+        // 24 with their own 12, is there only with the banners.
+        sections.addView(banners(), block(edge, top = firstGap).apply { bottomMargin = sectionGap - firstGap })
+        sections.addView(stories(), block(0, top = firstGap))
         // The block has padding 16 of its own: no side margins, and 16 less of the gaps around it.
         val blockPadding = context.spacing(SdkR.dimen.personalization_spacing_xl)
         sections.addView(recommenderBlock(), block(0, top = sectionGap - blockPadding))
@@ -110,6 +117,16 @@ internal class ShopHome(private val shop: DemoShop) : ShopScreen {
                 true
             }
         }.show()
+    }
+
+    /**
+     * The shop's banner group [SHOP_BANNER_GROUP_CODE]: popups v3 as a part of the page, a card of the page's
+     * width by their own design. The kit picks, draws and tracks them and handles the taps; with nothing to
+     * show the group is not on the page.
+     */
+    private fun banners(): View = PersonalizationBannerGroupView(context).apply {
+        shopId = shop.shopId
+        code = SHOP_BANNER_GROUP_CODE
     }
 
     /**

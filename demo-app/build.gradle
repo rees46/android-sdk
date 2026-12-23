@@ -75,6 +75,13 @@ android {
         }
     }
 
+    testOptions {
+        unitTests {
+            // The tests of the shop's Home build the real kit widgets.
+            includeAndroidResources = true
+        }
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -130,5 +137,7 @@ dependencies {
     testImplementation 'junit:junit:4.13.2'
     // The cart store keeps its lines as JSON: the real org.json in unit tests, not the stub of android.jar.
     testImplementation 'org.json:json:20231013'
+    testImplementation 'org.robolectric:robolectric:4.12.1'
+    testImplementation 'io.mockk:mockk:1.13.11'
 }
 
