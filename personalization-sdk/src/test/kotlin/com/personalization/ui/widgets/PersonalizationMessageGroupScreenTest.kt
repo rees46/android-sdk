@@ -370,6 +370,33 @@ class PersonalizationMessageGroupScreenTest {
     }
 
     @Test
+    fun `the second page on its way when a deletion is found is dropped too and asked again, with new messages as well`() {
+        listOf(100, 103).forEach { newest ->
+            asked.clear()
+            var host = messages(41..100)
+            fun page(number: Int) = host.drop((number - 1) * 20).take(20)
+            val screen = loaded(page(1), hasMore = true)
+            scrollToTop(screen)
+            val onItsWay = answers.last()
+            host = messages(41..newest).filter { it.id != "m95" }
+            showAgain(screen)
+            assertEquals(listOf(1, 2, 1), asked)
+            answer(page(1), hasMore = true)
+            scrollToTop(screen)
+            assertEquals("asked again", listOf(1, 2, 1, 2), asked)
+            onItsWay.complete(PersonalizationInboxPage(messages(1..5), hasMore = false))
+            idle()
+            assertEquals("the late answer is not shown", 0, screen.messages.count { it.id == "m5" })
+            assertEquals("the loader is of the new request", 1, screen.feed.descendants<PersonalizationLoader>().size)
+            answer(page(2), hasMore = true)
+            scrollToTop(screen)
+            answer(page(3), hasMore = false)
+            assertEquals(host.take(60).map { it.id }, screen.messages.map { it.id })
+            assertTrue(screen.feed.descendants<PersonalizationLoader>().isEmpty())
+        }
+    }
+
+    @Test
     fun `the first page took the place of the whole feed — the older ones are asked again from the second`() {
         val screen = loaded(messages(41..60), hasMore = true)
         scrollToTop(screen)

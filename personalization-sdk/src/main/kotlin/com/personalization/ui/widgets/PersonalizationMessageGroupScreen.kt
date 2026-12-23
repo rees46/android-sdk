@@ -524,17 +524,19 @@ class PersonalizationMessageGroupScreen @JvmOverloads constructor(
         } else {
             val older = known.drop(lastCommon + 1)
             loaded = fresh + older
+            // Что-то удалено, и страницы хоста сдвинулись к новым. Страница в пути могла прийти и до сдвига, и после:
+            // её ответ не нужен, она запрашивается заново.
+            val shifted = known.take(lastCommon + 1).any { it.id !in byId }
+            if (shifted) stopPage()
             if (older.isEmpty()) {
                 // Весь список — страница 1: дальше вторая, что бы ни было загружено раньше.
                 if (nextPage > FIRST_PAGE + 1) stopPage()
                 nextPage = FIRST_PAGE + 1
                 hasMore = page.hasMore
                 barrenPages = 0
-            } else if (nextPage > FIRST_PAGE + 1 && known.take(lastCommon + 1).any { it.id !in byId }) {
-                // Что-то удалено, и страницы хоста сдвинулись к новым: следующая началась бы с пропуском, поэтому
-                // последняя загруженная — ещё раз. Страница в пути могла прийти уже со сдвигом — она не нужна.
-                stopPage()
-                nextPage--
+            } else if (shifted) {
+                // Следующая началась бы с пропуском, поэтому последняя загруженная — ещё раз; первая только что пришла.
+                nextPage = maxOf(nextPage - 1, FIRST_PAGE + 1)
                 barrenPages = 0
             }
             render()
