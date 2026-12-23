@@ -66,7 +66,8 @@ internal fun feedRows(
  * Лента сообщений: старые сверху, новые снизу. Строки создаются и переиспользуются по мере прокрутки.
  *
  * Прокрутка: пока видно самое новое сообщение, лента держится низа — и когда пришли новые, и когда экран стал ниже;
- * иначе верхнее видимое сообщение остаётся на своём месте, что бы ни добавилось сверху и снизу.
+ * иначе верхнее видимое сообщение остаётся на своём месте, что бы ни добавилось сверху и снизу; его больше нет —
+ * следующее видимое, нет ни одного — лента показывает самое новое.
  */
 @SuppressLint("ViewConstructor")
 internal class MessageFeedView(context: Context) : RecyclerView(context) {
@@ -140,7 +141,7 @@ internal class MessageFeedView(context: Context) : RecyclerView(context) {
             if (toEnd) requestLayout()
             return
         }
-        val anchor = if (atEnd) null else anchor()
+        val visible = if (atEnd) emptyList() else visibleMessages()
         rows.set(next)
         if (next.isEmpty()) return
         if (atEnd) {
@@ -148,20 +149,23 @@ internal class MessageFeedView(context: Context) : RecyclerView(context) {
             return
         }
         // Своё место прокрутки: сам список держался бы верхней строки, а это загрузчик — всё новое встало бы под ним.
-        anchor ?: return
-        val position = next.indexOfFirst { it.key == anchor.first }
-        if (position >= 0) layout.scrollToPositionWithOffset(position, anchor.second - next[position].gap - paddingTop)
+        if (visible.isEmpty()) return
+        visible.forEach { (key, top) ->
+            val position = next.indexOfFirst { it.key == key }
+            if (position >= 0) {
+                layout.scrollToPositionWithOffset(position, top - next[position].gap - paddingTop)
+                return
+            }
+        }
+        atEnd = true
+        layout.scrollToPosition(next.lastIndex)
     }
 
-    /** Верхнее видимое сообщение и где на экране его верх, без отступа строки. */
-    private fun anchor(): Pair<String, Int>? {
-        for (index in 0 until childCount) {
-            val holder = getChildViewHolder(getChildAt(index)) as? RowHolder ?: continue
-            val row = holder.row as? FeedRow.Message ?: continue
-            val view = holder.itemView
-            if (view.bottom > 0) return row.key to view.top + row.gap
-        }
-        return null
+    /** Видимые сообщения сверху вниз и где на экране верх каждого, без отступа строки. */
+    private fun visibleMessages(): List<Pair<String, Int>> = (0 until childCount).mapNotNull { index ->
+        val view = getChildAt(index)
+        val row = (getChildViewHolder(view) as? RowHolder)?.row as? FeedRow.Message
+        if (row == null || view.bottom <= 0 || view.top >= height) null else row.key to view.top + row.gap
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {

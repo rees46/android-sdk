@@ -34,7 +34,8 @@ import kotlinx.coroutines.launch
  *
  * - [id] — по нему экран сливает страницы и убирает повторы.
  * - [date] — подпись дня («20 December 2026», «Today»): подряд идущие сообщения с одинаковой — одна секция; пустая —
- *   секция без подписи.
+ *   секция без подписи. Экран её не пересчитывает: если при открытой ленте прошла полночь и подгрузилась старая
+ *   страница, один день может стоять под двумя подписями — до следующего показа, который обновит все.
  * - [unread] — ещё не прочитано: такие экран отдаёт в [PersonalizationMessageGroupScreen.onRead].
  * - [clickable] — нажимается ли, когда задан [PersonalizationMessageGroupScreen.onMessageClick]; `false` — сообщение
  *   и не выглядит кнопкой для чтеца экрана.
@@ -67,14 +68,17 @@ data class PersonalizationInboxPage(
  *
  * Данные — только от хоста: [loader] отдаёт страницы, 1 — самые новые. Экран открывается у самого нового сообщения;
  * прокрутка к верху (или место на экране) загружает следующую страницу, пока [PersonalizationInboxPage.hasMore];
- * пустая страница — конец, что бы ни говорил `hasMore`, и две страницы подряд без единого нового сообщения — тоже.
+ * пустая страница — конец, что бы ни говорил `hasMore`. Страница из одних повторов — не конец: загружается следующая,
+ * и только пять таких подряд — конец.
  * Место прокрутки от добавленных сверху сообщений не меняется, повторы по [PersonalizationInboxMessage.id] убираются.
  * Сбой страницы — кнопка [retryText] сверху ленты и [onError]; сама страница не повторяется. Сбой первой загрузки —
  * [errorText] с [retryText] и [onError].
  *
- * Каждый следующий показ загружает страницу 1 и сливает её со списком: новые — вниз, известные обновляются; ни
- * одного общего сообщения — список заменяется, и страницы начинаются заново. Список при этом не прячется, сбой только
- * зовёт [onError]. Кто был у самого низа, там и остаётся и видит новое; остальных прокрутка не двигает.
+ * Каждый следующий показ загружает страницу 1 и сливает её со списком: в своём отрезке она — правда, со своим порядком
+ * и без пропавших из неё, а загруженные сообщения старше последнего общего остаются. Ни одного общего сообщения или у
+ * общего другая [PersonalizationInboxMessage.date] (прошла полночь, и подписи старых страниц тоже устарели) — список
+ * заменяется страницей 1, и страницы начинаются заново. Список при этом не прячется, сбой только зовёт [onError]. Кто
+ * был у самого низа, там и остаётся и видит новое; остальных прокрутка не двигает, а если видимого больше нет — низ.
  *
  * Другая группа ([group] с другим `id`) или другой инстанс ([attach]) — экран начинает заново, поздние ответы
  * прежней отбрасываются.
@@ -124,6 +128,8 @@ class PersonalizationMessageGroupScreen @JvmOverloads constructor(
      *
      * Заданный на показанном экране, где ничего не загружено и загрузка не идёт, загружает сразу. Иначе новый
      * загрузчик зовёт следующая загрузка, поэтому хост может задавать его заново при каждой привязке.
+     *
+     * Подписи дней в ответе — на момент загрузки: см. [PersonalizationInboxMessage.date] о полуночи.
      */
     var loader: (suspend (page: Int) -> PersonalizationInboxPage)? = null
         set(value) {
@@ -497,26 +503,37 @@ class PersonalizationMessageGroupScreen @JvmOverloads constructor(
         loadingPage = false
     }
 
-    /** Страница 1: первая загрузка, слияние со списком или, без общих сообщений, его замена. */
+    /** Страница 1: первая загрузка, слияние со списком или, без общих сообщений или с другими датами, его замена. */
     private fun onFirstPage(page: PersonalizationInboxPage) {
         failed = false
         val fresh = page.messages.distinctBy { it.id }
         val byId = fresh.associateBy { it.id }
         val known = loaded.orEmpty()
-        val ids = known.mapTo(mutableSetOf()) { it.id }
-        if (known.none { it.id in byId }) {
+        val lastCommon = known.indexOfLast { it.id in byId }
+        // Подпись дня у известного стала другой — у старых страниц она тоже устарела, а их страница 1 не обновит.
+        val datesChanged = known.any { old -> byId[old.id]?.let { it.date.toString() != old.date.toString() } == true }
+        if (lastCommon < 0 || datesChanged) {
             stopPage()
             loaded = fresh
             nextPage = FIRST_PAGE + 1
             hasMore = page.hasMore && fresh.isNotEmpty()
             pageFailed = false
             barrenPages = 0
-            render(toEnd = true)
+            render(toEnd = lastCommon < 0)
         } else {
-            loaded = fresh.filterNot { it.id in ids } + known.map { byId[it.id] ?: it }
+            val older = known.drop(lastCommon + 1)
+            loaded = fresh + older
+            if (older.isEmpty()) {
+                // Весь список — страница 1: дальше вторая, что бы ни было загружено раньше.
+                if (nextPage > FIRST_PAGE + 1) stopPage()
+                nextPage = FIRST_PAGE + 1
+                hasMore = page.hasMore
+                barrenPages = 0
+            }
             render()
         }
         scheduleRead()
+        feed.checkTop()
     }
 
     /** Страница старых: новые сообщения сдвигают страницы, поэтому известные в ней — не ошибка. */
@@ -585,6 +602,6 @@ class PersonalizationMessageGroupScreen @JvmOverloads constructor(
         private const val FIRST_PAGE = 1
 
         /** Столько страниц подряд из одних повторов — конец: источник не листает. */
-        private const val MAX_BARREN_PAGES = 2
+        private const val MAX_BARREN_PAGES = 5
     }
 }

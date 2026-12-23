@@ -197,18 +197,31 @@ class PersonalizationMessageGroupScreenTest {
     }
 
     @Test
-    fun `messages known already are not repeated, pages of only such end the feed`() {
+    fun `messages known already are not repeated, five pages in a row of only such end the feed`() {
         val screen = loaded(messages(51..60), hasMore = true) { }
         scrollToTop(screen)
         answer(messages(45..54), hasMore = true)
         assertEquals((60 downTo 45).map { "m$it" }, screen.messages.map { it.id })
         scrollToTop(screen)
         // A source that does not page: the same page again and again.
-        answer(messages(45..54), hasMore = true)
-        answer(messages(45..54), hasMore = true)
-        assertEquals(listOf(1, 2, 3, 4), asked)
+        repeat(5) { answer(messages(45..54), hasMore = true) }
+        assertEquals((1..7).toList(), asked)
         assertEquals(16, screen.messages.size)
         assertTrue(screen.feed.descendants<PersonalizationLoader>().isEmpty())
+    }
+
+    @Test
+    fun `pages of messages known already are passed over, the history goes on after them`() {
+        val screen = loaded(messages(41..60), hasMore = true)
+        scrollToTop(screen)
+        repeat(4) { answer(messages(41..60), hasMore = true) }
+        assertEquals("each brings the next by itself", (1..6).toList(), asked)
+        answer(messages(21..40), hasMore = true)
+        assertEquals((60 downTo 21).map { "m$it" }, screen.messages.map { it.id })
+        scrollToTop(screen)
+        repeat(4) { answer(messages(21..40), hasMore = true) }
+        assertEquals("counted anew", (1..11).toList(), asked)
+        assertEquals(1, screen.feed.descendants<PersonalizationLoader>().size)
     }
 
     @Test
@@ -299,6 +312,94 @@ class PersonalizationMessageGroupScreenTest {
         assertEquals(45, screen.messages.size)
         assertPlacesKept(before, screen)
         assertTrue(screen.feed.canScrollVertically(1))
+    }
+
+    @Test
+    fun `shown again after a message was deleted — the old one that took its place in the page is on top, not new at the bottom`() {
+        val screen = loaded(messages(21..40, date = "Today"), hasMore = true)
+        showAgain(screen)
+        answer(messages(20..40, date = "Today").filter { it.id != "m35" }, hasMore = true)
+        assertEquals((40 downTo 20).filter { it != 35 }.map { "m$it" }, screen.messages.map { it.id })
+        assertEquals("m20", screen.feed.feedRows.filterIsInstance<FeedRow.Message>().first().message.id)
+        assertAtEnd(screen, "m40")
+    }
+
+    @Test
+    fun `the first page took the place of the whole feed — the older ones are asked again from the second`() {
+        val screen = loaded(messages(41..60), hasMore = true)
+        scrollToTop(screen)
+        answer(messages(39..40), hasMore = false)
+        toEnd(screen)
+        showAgain(screen)
+        // m40…m60 are gone: the page reaches further back than all that was loaded.
+        answer(messages(22..39), hasMore = true)
+        assertEquals((39 downTo 22).map { "m$it" }, screen.messages.map { it.id })
+        scrollToTop(screen)
+        assertEquals(listOf(1, 2, 1, 2), asked)
+        answer(messages(10..21), hasMore = false)
+        assertEquals((39 downTo 10).map { "m$it" }, screen.messages.map { it.id })
+    }
+
+    @Test
+    fun `the first page is the truth of its stretch — its order, the deleted gone, one that was missing in its place, older pages stay`() {
+        val screen = loaded(messages(41..60).filter { it.id != "m55" }, hasMore = true)
+        scrollToTop(screen)
+        answer(messages(21..40), hasMore = false)
+        showAgain(screen)
+        answer(messages(43..62).filter { it.id != "m50" }, hasMore = true)
+        assertEquals((62 downTo 21).filter { it != 50 }.map { "m$it" }, screen.messages.map { it.id })
+    }
+
+    @Test
+    fun `the message at the top of the screen was deleted — the next ones stay where they were`() {
+        val screen = loaded(messages(1..40, date = "Today"))
+        screen.feed.scrollBy(0, -900)
+        idle()
+        val before = places(screen)
+        val top = before.minByOrNull { it.value }!!.key
+        showAgain(screen)
+        answer(messages(1..40, date = "Today").filter { it.title != top })
+        assertPlacesKept(before - top, screen)
+    }
+
+    @Test
+    fun `shown again after midnight — the days of the older pages are old too, the feed is the first page and its pages start anew`() {
+        val screen = loaded(messages(41..60, date = "Today"), hasMore = true)
+        scrollToTop(screen)
+        answer(messages(21..40, date = "Today"), hasMore = false)
+        toEnd(screen)
+        showAgain(screen)
+        answer(messages(42..61).map { if (it.id == "m61") it.copy(date = "Today") else it.copy(date = "Yesterday") }, hasMore = true)
+        assertEquals(listOf("[Yesterday]", "[Today]"), rows(screen).filter { it.startsWith("[") })
+        assertEquals((61 downTo 42).map { "m$it" }, screen.messages.map { it.id })
+        assertAtEnd(screen, "m61")
+        scrollToTop(screen)
+        assertEquals("page 2 again", listOf(1, 2, 1, 2), asked)
+        answer(messages(22..41, date = "Yesterday"), hasMore = false)
+        assertEquals(listOf("[Yesterday]", "[Today]"), rows(screen).filter { it.startsWith("[") })
+    }
+
+    @Test
+    fun `after midnight away from the bottom — a message still in the feed stays where it was, else the newest is shown`() {
+        val screen = loaded(messages(41..60, date = "Today"), hasMore = true)
+        scrollToTop(screen)
+        answer(messages(21..40, date = "Today"), hasMore = false)
+        toEnd(screen)
+        screen.feed.scrollBy(0, -300)
+        idle()
+        val before = places(screen)
+        showAgain(screen)
+        answer(messages(41..60, date = "Yesterday"), hasMore = true)
+        assertPlacesKept(before, screen)
+        assertTrue(screen.feed.canScrollVertically(1))
+
+        val old = loaded(messages(41..60, date = "Today"), hasMore = true)
+        scrollToTop(old)
+        answer(messages(21..40, date = "Today"), hasMore = false)
+        scrollToTop(old)
+        showAgain(old)
+        answer(messages(41..60, date = "Yesterday"), hasMore = true)
+        assertAtEnd(old, "m60")
     }
 
     @Test
@@ -537,6 +638,11 @@ class PersonalizationMessageGroupScreenTest {
 
     private fun scrollToTop(screen: PersonalizationMessageGroupScreen) {
         while (screen.feed.canScrollVertically(-1)) screen.feed.scrollBy(0, -300)
+        idle()
+    }
+
+    private fun toEnd(screen: PersonalizationMessageGroupScreen) {
+        while (screen.feed.canScrollVertically(1)) screen.feed.scrollBy(0, 300)
         idle()
     }
 
