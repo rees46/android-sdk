@@ -75,6 +75,13 @@ android {
         }
     }
 
+    testOptions {
+        unitTests {
+            // The tests of the shop's stack build the real kit screens.
+            includeAndroidResources = true
+        }
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17

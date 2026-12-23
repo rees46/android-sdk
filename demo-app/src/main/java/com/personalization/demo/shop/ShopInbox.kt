@@ -355,7 +355,7 @@ internal enum class InboxChannel(val id: String, val title: String, val channels
     MAX("max", "MAX", listOf("max"), AvatarView.DANGER),
     WALLET("wallet", "Wallet", listOf("wallet"), AvatarView.NEUTRAL),
 
-    /** Messages whose channel the answer does not say, or one the demo does not know. */
+    /** All the messages together: the answer does not say the channel of some, or it is one the demo does not know. */
     OTHER("messages", "Messages", emptyList(), AvatarView.NEUTRAL);
 
     companion object {
@@ -371,7 +371,8 @@ internal enum class InboxChannel(val id: String, val title: String, val channels
  * The customer's messages on the server: `GET /notifications` with the shop's secret, by the phone, of the last
  * [HISTORY_DAYS] days (the server answers nothing without `date_from`, and its documentation asks for two weeks at
  * most), and `POST /track/opened` for a read one, without the secret. A group is a channel: the list is one request of
- * all of them, laid out by `channel` of the answer. 404 is "User is not found": the shop has sent nothing.
+ * all of them, laid out by `channel` of the answer; with even one message without it all are one group, whose feed is
+ * all the channels: the feed of the rest could not be asked for. 404 is "User is not found": the shop has sent nothing.
  *
  * The secret is the server's: a real app keeps it on its backend, the demo takes it from local.properties to show the
  * server path. It is never logged, and no error of this class carries the URL it is in.
@@ -385,22 +386,42 @@ internal class ServerInboxSource(
     private val timeoutMs: Long = INBOX_TIMEOUT_MS
 ) : InboxSource {
 
+    /**
+     * How far the server's pages are ahead of the kit's, by customer and group: those with nothing to show were passed
+     * over. The first page starts it anew.
+     */
+    private val ahead = mutableMapOf<Pair<String, String>, Int>()
+
     override fun info(groupId: String): InboxGroupInfo =
         InboxChannel.byId(groupId).let { InboxGroupInfo(it.id, it.title, it.avatarView) }
 
-    override suspend fun recent(customer: String): List<InboxItem> = messages(customer, InboxChannel.all, page = 1, RECENT_LIMIT).items
+    override suspend fun recent(customer: String): List<InboxItem> {
+        val items = messages(customer, InboxChannel.all, page = 1, RECENT_LIMIT).items
+        val other = InboxChannel.OTHER.id
+        return if (items.any { it.group == other }) items.map { it.copy(group = other) } else items
+    }
 
     override suspend fun page(customer: String, groupId: String, page: Int): InboxSlice {
         val channel = InboxChannel.byId(groupId)
-        // The messages without a channel have no request of their own: all of them, and only those kept.
-        val other = channel == InboxChannel.OTHER
-        val slice = messages(customer, if (other) InboxChannel.all else channel.channels, page, PAGE_LIMIT)
-        return if (other) slice.copy(items = slice.items.filter { it.group == channel.id }) else slice
+        val channels = if (channel == InboxChannel.OTHER) InboxChannel.all else channel.channels
+        val feed = customer to groupId
+        val from = if (page == 1) 1 else page + (ahead[feed] ?: 0)
+        var slice = messages(customer, channels, from, PAGE_LIMIT)
+        // An empty page is the end of a feed for the kit, and a full one with nothing to show is not: the next one goes
+        // instead.
+        var skipped = 0
+        while (slice.items.isEmpty() && slice.hasMore && skipped < MAX_SKIPPED) {
+            skipped++
+            slice = messages(customer, channels, from + skipped, PAGE_LIMIT)
+        }
+        ahead[feed] = from + skipped - page
+        return slice
     }
 
     override suspend fun opened(item: InboxItem) {
         val code = item.code ?: return
-        val type = item.type ?: return
+        // The history calls a chain "trigger" too; `track/opened` takes only "chain".
+        val type = if (item.type == "trigger") "chain" else item.type ?: return
         val body = JSONObject().put("shop_id", shopId).put("code", code).put("type", type)
         val answer = answer { http.post("$HOST/track/opened", body.toString()) }
         if (answer.code !in 200..299) throw InboxError("HTTP ${answer.code}")
@@ -442,6 +463,9 @@ internal class ServerInboxSource(
         const val HISTORY_DAYS = 14
         const val RECENT_LIMIT = 50
         const val PAGE_LIMIT = 20
+
+        /** Pages in a row with nothing to show that are passed over. */
+        const val MAX_SKIPPED = 3
     }
 }
 

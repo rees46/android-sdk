@@ -148,8 +148,41 @@ class ShopInboxTest {
         val (url, body) = http.posts.single()
         assertEquals("https://api.rees46.ru/track/opened", url)
         assertEquals(mapOf("shop_id" to "shop-1", "code" to "c1", "type" to "bulk"), JSONObject(body).toMap())
+        source.opened(InboxItem("c2", "sms", "Text", code = "c2", type = "trigger"))
+        assertEquals("the server knows a chain by this name only", "chain", JSONObject(http.posts.last().second).getString("type"))
+        http.posts.removeAt(1)
         source.opened(InboxItem("x", "sms", "Text", code = null, type = "bulk"))
         assertEquals("nothing to send without a code", 1, http.posts.size)
+    }
+
+    @Test
+    fun `a full page with nothing to show is not the end, the next one goes instead, three in a row at most`() = runBlocking {
+        val nothing = answer(*Array(20) { sent("n$it", body = null) })
+        val http = FakeHttp(nothing, nothing, nothing, answer(sent("a")))
+        val slice = source(http).page(phone, "sms", 2)
+        assertEquals(listOf("a"), slice.items.map { it.id })
+        assertFalse("less than a page came", slice.hasMore)
+        assertEquals(listOf("2", "3", "4", "5"), http.gets.map { query(it)["page"] })
+
+        val endless = FakeHttp(nothing)
+        assertTrue(source(endless).page(phone, "sms", 1).items.isEmpty())
+        assertEquals(4, endless.gets.size)
+        val short = FakeHttp(answer(sent("n", body = null)))
+        assertEquals(InboxSlice(emptyList(), hasMore = false), source(short).page(phone, "sms", 1))
+        assertEquals("not a full page: the end", 1, short.gets.size)
+    }
+
+    @Test
+    fun `after pages passed over the feed goes on from the last one read, the first page starts anew`() = runBlocking {
+        val nothing = answer(*Array(20) { sent("n$it", body = null) })
+        fun full(name: String) = answer(*Array(20) { sent("$name$it") })
+        val http = FakeHttp(full("a"), nothing, nothing, full("b"), full("c"), full("d"), full("a"), full("b"))
+        val source = source(http)
+        suspend fun first(page: Int, group: String = "sms") = source.page(phone, group, page).items.first().id
+        assertEquals(listOf("a0", "b0", "c0"), (1..3).map { first(it) })
+        assertEquals("another group has its own pages", "d0", first(2, "email"))
+        assertEquals(listOf("a0", "b0"), (1..2).map { first(it) })
+        assertEquals(listOf("1", "2", "3", "4", "5", "2", "1", "2"), http.gets.map { query(it)["page"] })
     }
 
     // --- The answers ------------------------------------------------------------------------------------
@@ -257,6 +290,18 @@ class ShopInboxTest {
         val inbox = inbox(source(http))
         assertEquals(listOf("messages" to "Messages"), inbox.groups(phone).map { it.id to it.title })
         assertEquals(listOf("a", "b", "c"), inbox.page(phone, "messages", 1).messages.map { it.id })
+        assertEquals(query(http.gets[0])["channel"], query(http.gets[1])["channel"])
+    }
+
+    @Test
+    fun `one message without the channel makes all one group, and its feed shows them all`() = runBlocking {
+        val page = Array(20) { sent("c$it", "sms") }
+        val http = FakeHttp(answer(*page, sent("a", null)), answer(*page))
+        val inbox = inbox(source(http))
+        assertEquals(listOf("messages" to 21), inbox.groups(phone).map { it.id to it.unreadCount })
+        val feed = inbox.page(phone, "messages", 1)
+        assertEquals("none left out for having a channel", 20, feed.messages.size)
+        assertTrue(feed.hasMore)
         assertEquals(query(http.gets[0])["channel"], query(http.gets[1])["channel"])
     }
 

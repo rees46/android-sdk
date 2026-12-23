@@ -1,5 +1,6 @@
 package com.personalization.demo.shop
 
+import android.content.Context
 import android.util.Log
 import android.view.View
 import android.widget.FrameLayout
@@ -36,14 +37,27 @@ internal suspend fun <T> ShopSession.loadFor(openedFor: String?, load: suspend (
     return answer
 }
 
+/** What the messages screens need of the shop ([DemoShop]). */
+internal interface MessagesHost {
+    val context: Context
+    val shopId: String
+    val session: ShopSession
+    val inbox: ShopInbox
+    fun open(route: ShopRoute)
+    fun close()
+
+    /** [screen] leaves the stack wherever it is in it. */
+    fun remove(screen: ShopScreen)
+}
+
 /**
  * Messages (Figma, page PersonalAccount: Messages): the kit's messages screen with the groups of the shop's "backend"
  * ([ShopInbox]). A card opens the group's feed, the button of the title marks everything as read. It is the signed-in
  * customer's: signed out or another customer signed in, it leaves the stack. It reports its own code `messages`.
  */
-internal class ShopMessages(private val shop: DemoShop) : ShopScreen {
+internal class ShopMessages(private val shop: MessagesHost) : ShopScreen {
 
-    private val session = shop.auth.session
+    private val session = shop.session
     private val openedFor = session.user?.customer
 
     private val screen = PersonalizationMessagesScreen(shop.context).apply {
@@ -73,9 +87,9 @@ internal class ShopMessages(private val shop: DemoShop) : ShopScreen {
  * the pages of [ShopInbox]. What it has shown is read, on the device and on the server. A tap on a message with a link
  * opens it in the browser; the others are not buttons. The customer's as [ShopMessages]; it reports `message_group`.
  */
-internal class ShopMessageGroup(private val shop: DemoShop, route: ShopRoute.MessageGroup) : ShopScreen {
+internal class ShopMessageGroup(private val shop: MessagesHost, route: ShopRoute.MessageGroup) : ShopScreen {
 
-    private val session = shop.auth.session
+    private val session = shop.session
     private val openedFor = session.user?.customer
 
     private val screen = PersonalizationMessageGroupScreen(shop.context).apply {

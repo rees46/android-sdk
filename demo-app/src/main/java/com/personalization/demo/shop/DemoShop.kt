@@ -54,9 +54,9 @@ import com.personalization.ui.widgets.PersonalizationSearchResultsScreen
  * signed in is the demo's own too ([ShopSession]), kept on the device; a sign-in writes the profile ([ShopAuth]).
  */
 internal class DemoShop(
-    val context: Context,
+    override val context: Context,
     val sdk: SDK,
-    val shopId: String,
+    override val shopId: String,
     val storiesCode: String,
     container: FrameLayout,
     /**
@@ -64,7 +64,7 @@ internal class DemoShop(
      * the placeholder — none. Never logged.
      */
     shopSecret: String? = null
-) {
+) : MessagesHost {
     private val navigator = ShopNavigator(container, ::screen) { route -> onScreen?.invoke(route.screen) }
 
     private val stores = storesOf(context, sdk, shopId, shopSecretOrNull(shopSecret))
@@ -89,7 +89,9 @@ internal class DemoShop(
     val auth: ShopAuth get() = stores.auth
 
     /** The messages the shop has sent to the signed-in customer: one per shop for the whole process, like the cart. */
-    val inbox: ShopInbox get() = stores.inbox
+    override val inbox: ShopInbox get() = stores.inbox
+
+    override val session: ShopSession get() = auth.session
 
     /**
      * The codes of the login and the registration: with the shop's secret the loyalty program's OTP (a real SMS,
@@ -114,15 +116,15 @@ internal class DemoShop(
 
     fun save(): Bundle = navigator.save()
 
-    fun open(route: ShopRoute) = navigator.push(route)
+    override fun open(route: ShopRoute) = navigator.push(route)
 
     /** A screen's own back button. */
-    fun close() {
+    override fun close() {
         navigator.pop()
     }
 
     /** [screen] leaves the stack wherever it is in it ([ShopNavigator.remove]). */
-    fun remove(screen: ShopScreen) = navigator.remove(screen)
+    override fun remove(screen: ShopScreen) = navigator.remove(screen)
 
     /** "Continue shopping": back to Home. */
     fun home() = navigator.home()

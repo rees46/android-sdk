@@ -77,11 +77,17 @@ class ShopNavigatorTest {
         assertEquals(2, container.childCount)
     }
 
-    /** A screen of the signed-in customer, as Messages and a group of them. */
-    private inner class Customers(private val session: ShopSession, private val leave: (ShopScreen) -> Unit) : ShopScreen {
-        override val view: View = View(context).apply {
-            closeWithCustomer(session, session.user?.customer) { leave(this@Customers) }
+    /** The shop of the real messages screens, on the stub of messages. */
+    private inner class Host(override val session: ShopSession, private val stack: () -> ShopNavigator) : MessagesHost {
+        override val context: Context = this@ShopNavigatorTest.context
+        override val shopId = "shop-1"
+        override val inbox = ShopInbox(DemoInboxSource(delayMs = 0), InboxReads(MemoryStorage(), shopId))
+        override fun open(route: ShopRoute) = stack().push(route)
+        override fun close() {
+            stack().pop()
         }
+
+        override fun remove(screen: ShopScreen) = stack().remove(screen)
     }
 
     @Test
@@ -91,11 +97,12 @@ class ShopNavigatorTest {
             session.signIn("79123456789")
             val window = FrameLayout(context)
             lateinit var stack: ShopNavigator
+            val host = Host(session) { stack }
             stack = ShopNavigator(window, { route, _ ->
-                val screen = if (route == ShopRoute.Messages || route is ShopRoute.MessageGroup) {
-                    Customers(session) { stack.remove(it) }
-                } else {
-                    Plain(context)
+                val screen = when (route) {
+                    ShopRoute.Messages -> ShopMessages(host)
+                    is ShopRoute.MessageGroup -> ShopMessageGroup(host, route)
+                    else -> Plain(context)
                 }
                 Wrapped(context, screen).also { (it.view as FrameLayout).addView(screen.view) }
             })
