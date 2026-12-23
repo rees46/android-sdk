@@ -325,6 +325,51 @@ class PersonalizationMessageGroupScreenTest {
     }
 
     @Test
+    fun `a message of the first page was deleted with three pages loaded — the last one is asked again, nothing is left out`() {
+        var host = messages(21..100)
+        fun page(number: Int) = host.drop((number - 1) * 20).take(20)
+        val screen = loaded(page(1), hasMore = true)
+        for (number in 2..3) {
+            scrollToTop(screen)
+            answer(page(number), hasMore = true)
+        }
+        toEnd(screen)
+        host = host.filter { it.id != "m95" }
+        showAgain(screen)
+        answer(page(1), hasMore = true)
+        scrollToTop(screen)
+        assertEquals("the third again", listOf(1, 2, 3, 1, 3), asked)
+        answer(page(3), hasMore = true)
+        scrollToTop(screen)
+        assertEquals(listOf(1, 2, 3, 1, 3, 4), asked)
+        answer(page(4), hasMore = false)
+        assertEquals(host.map { it.id }, screen.messages.map { it.id })
+    }
+
+    @Test
+    fun `a page on its way when a deletion is found is dropped, the last loaded one is asked instead`() {
+        var host = messages(21..100)
+        fun page(number: Int) = host.drop((number - 1) * 20).take(20)
+        val screen = loaded(page(1), hasMore = true)
+        scrollToTop(screen)
+        answer(page(2), hasMore = true)
+        scrollToTop(screen)
+        val onItsWay = answers.last()
+        host = host.filter { it.id != "m95" }
+        showAgain(screen)
+        assertEquals(listOf(1, 2, 3, 1), asked)
+        answer(page(1), hasMore = true)
+        // The host has answered after the deletion: m60, the last of the second page now, is not here.
+        onItsWay.complete(PersonalizationInboxPage(page(3), hasMore = true))
+        idle()
+        assertEquals("the second again", listOf(1, 2, 3, 1, 2), asked)
+        answer(page(2), hasMore = true)
+        scrollToTop(screen)
+        answer(page(3), hasMore = true)
+        assertEquals(host.take(60).map { it.id }, screen.messages.map { it.id })
+    }
+
+    @Test
     fun `the first page took the place of the whole feed — the older ones are asked again from the second`() {
         val screen = loaded(messages(41..60), hasMore = true)
         scrollToTop(screen)
