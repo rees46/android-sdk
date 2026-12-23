@@ -4,9 +4,9 @@ import android.content.Context
 import android.graphics.drawable.GradientDrawable
 import android.util.AttributeSet
 import android.view.Gravity
-import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.Space
 import androidx.core.view.isVisible
 import com.personalization.R
 import com.personalization.ui.PersonalizationTheme
@@ -115,7 +115,8 @@ class PersonalizationMessageGroup @JvmOverloads constructor(
         side.orientation = VERTICAL
         side.gravity = Gravity.END
         side.addView(timeView, wrap())
-        side.addView(View(context), LayoutParams(0, 0, 1f))
+        // Space, а не View: тот при высоте «не больше» (карточка в прокрутке на весь экран) занял бы её всю.
+        side.addView(Space(context), LayoutParams(0, 0, 1f))
         side.addView(badge, wrap().apply { topMargin = kitDimen(R.dimen.personalization_spacing_sm) })
         addView(side, wrap().apply { marginStart = gap })
 

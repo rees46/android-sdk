@@ -36,6 +36,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * The groups of messages on mocks: the cards, the first load with its error and Retry, no messages, a load on every
@@ -101,6 +102,7 @@ class PersonalizationMessagesScreenTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun `the layout — 16 at the sides and under the title, 8 between the cards`() {
         val screen = loaded(listOf(orders, promotions, bonuses))
         val (first, second) = cards(screen)
@@ -108,6 +110,7 @@ class PersonalizationMessagesScreenTest {
         assertEquals(screen.width - context.px(16), screen.cards.right)
         assertEquals(context.px(16), screen.cards.top - screen.title.bottom)
         assertEquals(context.px(8), second.top - first.bottom)
+        assertEquals("a card is as tall as its texts", listOf(64, 64, 64).map(context::px), cards(screen).map { it.height })
     }
 
     @Test
