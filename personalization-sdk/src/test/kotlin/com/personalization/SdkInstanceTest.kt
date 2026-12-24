@@ -171,6 +171,7 @@ class SdkInstanceTest {
      * hands it over once the gate its requests wait at and the state have both turned: a request made after it
      * never finds a refused shop's gate shut.
      */
+    @OptIn(BridgeApi::class)
     private fun awaitAnswerHandedOver(sdk: SDK) = runBlocking {
         withTimeout(5_000) { while (sdk.popupsV3InitFlag == null) delay(10) }
     }

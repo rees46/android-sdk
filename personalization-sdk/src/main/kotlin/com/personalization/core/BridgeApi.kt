@@ -17,8 +17,9 @@ package com.personalization.core
  * - `Rees46.initializeBridge` — a shop on the new core, which apps cannot pick, with the A/B group the
  *   bridge kept for the device;
  * - `SDK.onSessionChange` — every new `sid` of the new core;
- * - `SDK.onInitAnswer` — every `/init` answer the new core applied, once its flags (`search.agentEnabled`)
- *   are set, a state or a session changed or not;
+ * - `SDK.onInitAnswer` — every `/init` answer the new core applied, once its flags (`search.agentEnabled`,
+ *   `SDK.popupsV3InitFlag`) are set, a state or a session changed or not;
+ * - `SDK.popupsV3InitFlag` — `popups_v3` of the last `/init` answer, for the popups v3 a bridge renders itself;
  * - `Rees46.onPushEvent` and `Rees46.onPushToken` — every push event and token the SDK sees, beside the
  *   app's `PushCallbacks`;
  * - `BridgeErrors` — the whole [SdkError] behind an old `onError(code, message)`, and listeners that

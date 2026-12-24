@@ -108,6 +108,7 @@ import com.personalization.handlers.notifications.NotificationHandler
 import com.personalization.popups.PopupsV3
 import com.personalization.push.PushTokenManager
 import com.personalization.sdk.data.mappers.SdkInitializationMapper.mapToSdkInitResponse
+import com.personalization.sdk.data.models.params.SdkInitializationParams
 import com.personalization.sdk.data.utils.AdvertisingUtils
 import com.personalization.sdk.domain.models.NetworkMethod
 import com.personalization.sdk.domain.repositories.NPSRepository
@@ -553,7 +554,7 @@ open class SDK {
     /**
      * For the bridges: [listener] hears, on the main thread, every `/init` answer the new core applied — a
      * fresh one, and the saved one the instance works on while `/init` is repeated — once the answer's flags
-     * (`search.agentEnabled` among them) are set, until the handle is cancelled. An answer may change them
+     * (`search.agentEnabled`, [popupsV3InitFlag]) are set, until the handle is cancelled. An answer may change them
      * while neither [state] nor the session changes (a stored `did` is ready at once, and its `/init` may keep
      * the `sid`): a bridge that keeps a copy of them reads them again here. The legacy core does not call it.
      * May be set before the instance is initialized. An exception it throws is logged as `callback_failed`.
@@ -656,9 +657,15 @@ open class SDK {
     @Volatile
     internal var configAppDomain: String? = null
 
-    /** `popups_v3` of the last `/init` answer; null while `/init` has not answered. */
+    /**
+     * For the bridges, which render popups v3 themselves: `popups_v3` of the last `/init` answer applied, a
+     * fresh or the saved one — whether the shop has popups v3 for this channel; null while there was none.
+     * An answer may change it with neither [state] nor the session changed: read it again in [onInitAnswer].
+     * Apps need only [popups], which waits for the flag itself.
+     */
+    @BridgeApi
     @Volatile
-    internal var popupsV3InitFlag: Boolean? = null
+    var popupsV3InitFlag: Boolean? = null
         private set
 
     /** Popups v3 of this instance, once the host has touched [popups]. */
@@ -1150,11 +1157,12 @@ open class SDK {
                 override fun onAnswer(answer: JSONObject, fresh: Boolean) {
                     try {
                         agentSearchEnabled = answer.optJSONObject(INIT_SEARCH)?.optString(INIT_BLANK_MODE) == BLANK_MODE_AGENT
+                        // Before the popup below: one that fails leaves the bridges this answer's flags.
+                        val flag = answer.optBoolean(SdkInitializationParams.PARAM_POPUPS_V3)
+                        popupsV3InitFlag = flag
                         val response = answer.mapToSdkInitResponse()
                         // A popup is shown from a fresh answer only, never again from the saved one.
                         if (fresh) response?.popupDto?.let { inAppNotificationManager.shopPopUp(popupDto = it) }
-                        val flag = response?.popupsV3 == true
-                        popupsV3InitFlag = flag
                         popupsV3?.onInit(flag)
                     } finally {
                         // Last, once the flags are set; a popup that failed does not keep it from the bridges.

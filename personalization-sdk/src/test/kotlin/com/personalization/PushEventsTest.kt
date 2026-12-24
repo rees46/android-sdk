@@ -173,6 +173,7 @@ class PushEventsTest {
      * hands it over once the gate its requests and the queue wait at and the state have both turned: after it a
      * refused shop's gate is never shut.
      */
+    @OptIn(BridgeApi::class)
     private fun awaitAnswerHandedOver(sdk: SDK) = runBlocking {
         withTimeout(5_000) { while (sdk.popupsV3InitFlag == null) delay(10) }
     }

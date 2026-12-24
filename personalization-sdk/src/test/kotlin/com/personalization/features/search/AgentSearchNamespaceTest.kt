@@ -15,6 +15,7 @@ import com.personalization.SdkRegistry
 import com.personalization.api.models.search.AgentDialogResponse
 import com.personalization.api.models.search.AgentSession
 import com.personalization.core.BridgeApi
+import com.personalization.core.internal.CoreV2
 import com.personalization.core.SdkError
 import com.personalization.core.SdkException
 import com.personalization.core.SdkResult
@@ -44,6 +45,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -278,6 +280,42 @@ class AgentSearchNamespaceTest {
         assertEquals(listOf(true), heard)
         assertEquals(SdkState.RETRYING, sdk.state)
         assertTrue(logged.any { it.code == LogCodes.INIT_SAVED_ANSWER })
+    }
+
+    @Test
+    fun `a bridge reads popups_v3 of each answer in its signal, null before the first one`() {
+        val main = HeldMain()
+        val heard = CopyOnWriteArrayList<Boolean?>()
+        initAnswer = """{"did":"D1","seance":"S1","popups_v3":true}"""
+
+        val sdk = SDK().apply { dispatchers = CoreDispatchers(main = { main }) }
+        sdk.onInitAnswer { heard += sdk.popupsV3InitFlag }
+        assertNull(sdk.popupsV3InitFlag)
+        sdk.initializeWith(context, config(), coreV2 = true)
+        while (heard.isEmpty() && main.runNext()) Unit
+        assertEquals(listOf<Boolean?>(true), heard)
+
+        // A later answer with the same sid, the shop's check: the shop has no popups v3 any more.
+        initAnswer = """{"did":"D1","seance":"S1"}"""
+        assertEquals(true, (sdk.core as CoreV2).init?.checkShop())
+        while (heard.size < 2 && main.runNext()) Unit
+        assertEquals(listOf<Boolean?>(true, false), heard)
+    }
+
+    @Test
+    fun `a bridge reads popups_v3 of the saved answer while init is repeated`() {
+        partition().edit().putString(StorageKeys.DID, "D1").commit()
+        ShopStorage(context, StorageLayout(SHOP, null))
+            .saveInitAnswer(JSONObject("""{"did":"D1","seance":"S1","popups_v3":true}"""))
+        initStatus = 500
+        val main = HeldMain()
+        val heard = CopyOnWriteArrayList<Boolean?>()
+
+        val sdk = bridgeInstance(main) { sdk -> heard += sdk.popupsV3InitFlag }
+        while (heard.isEmpty() && main.runNext()) Unit
+
+        assertEquals(listOf<Boolean?>(true), heard)
+        assertEquals(SdkState.RETRYING, sdk.state)
     }
 
     private fun partition() = context.getSharedPreferences(StorageLayout(SHOP, null).partitionName, Context.MODE_PRIVATE)
