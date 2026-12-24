@@ -3,12 +3,17 @@ package com.personalization.demo.shop
 import android.app.Activity
 import android.content.Context
 import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.core.view.children
+import com.personalization.ui.components.PersonalizationMenuItem
 import com.personalization.ui.widgets.PersonalizationReviewForm
 import com.personalization.ui.widgets.PersonalizationReviewSubmitResult
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -38,8 +43,12 @@ class ShopReviewScreensTest {
     private class HeldSource(private val stub: DemoReviewsSource) : ReviewsSource by stub {
         var gate: CompletableDeferred<Unit>? = null
         var failing = false
+
+        /** The lists asked from now on do not come. */
+        var silent = false
         override suspend fun reviews(customer: String): List<ShopReview> {
             if (failing) throw InboxError("HTTP 500")
+            if (silent) awaitCancellation()
             return stub.reviews(customer)
         }
 
@@ -53,18 +62,24 @@ class ShopReviewScreensTest {
         override val view = FrameLayout(context)
     }
 
-    private inner class Shop : ReviewsHost {
+    private inner class Shop(failing: Boolean = false) : AccountHost {
         override val context: Context = this@ShopReviewScreensTest.context
         override val shopId = "shop-1"
         override val session = ShopSession(MemoryStorage()).apply { signIn(phone) }
-        val source = HeldSource(DemoReviewsSource(MemoryStorage(), shopId, delayMs = 0))
+        val source = HeldSource(DemoReviewsSource(MemoryStorage(), shopId, delayMs = 0)).also { it.failing = failing }
         override val reviews = ShopReviews(source, products = { null })
+        override val inbox = ShopInbox(DemoInboxSource(delayMs = 0), InboxReads(MemoryStorage(), shopId))
+        override val auth = ShopAuth(session, object : ShopProfile {
+            override fun set(phone: String?, email: String?, firstName: String?, lastName: String?) = Unit
+            override suspend fun save(phone: String?, email: String?, firstName: String?, lastName: String?) = true
+        })
         val window = FrameLayout(context)
         val screens = mutableListOf<ShopScreen>()
         val stack = ShopNavigator(window, { route, _ ->
             when (route) {
                 ShopRoute.Reviews -> ShopReviewsList(this)
                 ShopRoute.NewReview -> ShopNewReview(this)
+                ShopRoute.Account -> ShopAccount(this)
                 else -> Plain(context)
             }.also { screens += it }
         })
@@ -90,10 +105,17 @@ class ShopReviewScreensTest {
         override fun home() = stack.home()
     }
 
+    /** The number of the list's "Waiting for your reviews"; `null` — there is no such row. */
+    private fun Shop.waitingRow(): String? = list.descendants().filterIsInstance<PersonalizationMenuItem>().single()
+        .takeIf { row -> generateSequence<View>(row) { it.parent as? View }.takeWhile { it !== list }.all { it.visibility == View.VISIBLE } }
+        ?.badge?.toString()
+
+    private fun View.descendants(): List<View> = listOf(this) + ((this as? ViewGroup)?.children?.flatMap { it.descendants() }?.toList().orEmpty())
+
     private fun idle() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
 
-    private fun Shop.send(index: Int = 0) = runBlocking {
-        form.submit!!.invoke(form.items[index], PersonalizationReviewForm(5))
+    private fun Shop.send() = runBlocking {
+        form.submit!!.invoke(form.items.first(), PersonalizationReviewForm(5))
     }
 
     @Test
@@ -111,10 +133,12 @@ class ShopReviewScreensTest {
 
     @Test
     fun `a restored form loads its products itself, when they do not come it closes`() {
-        val shop = Shop()
+        val shop = Shop(failing = true)
+        shop.source.failing = false
+        assertNull("nothing loaded yet", shop.reviews.knownWaiting(shop.session.user!!.customer))
         shop.open(ShopRoute.NewReview)
         assertEquals(3, shop.form.items.size)
-        val failing = Shop().apply { source.failing = true }
+        val failing = Shop(failing = true)
         failing.open(ShopRoute.NewReview)
         idle()
         assertEquals(ShopRoute.Account, failing.stack.top)
@@ -125,7 +149,7 @@ class ShopReviewScreensTest {
         val shop = Shop()
         shop.open(ShopRoute.Reviews)
         shop.open(ShopRoute.NewReview)
-        repeat(3) { index -> assertEquals(PersonalizationReviewSubmitResult.Ok, shop.send(index)) }
+        repeat(3) { assertEquals(PersonalizationReviewSubmitResult.Ok, shop.send()) }
         shop.form.onFinished!!.invoke()
         idle()
         assertEquals(ShopRoute.Reviews, shop.stack.top)
@@ -147,6 +171,95 @@ class ShopReviewScreensTest {
         gate.complete(Unit)
         idle()
         assertTrue(shop.list.reviews.first().id.startsWith("sent-"))
+        assertEquals("2", shop.waitingRow())
+    }
+
+    @Test
+    fun `the same while the list itself is still on its way`() {
+        val shop = Shop()
+        shop.open(ShopRoute.Reviews)
+        shop.open(ShopRoute.NewReview)
+        val form = shop.form
+        val gate = CompletableDeferred<Unit>().also { shop.source.gate = it }
+        CoroutineScope(Dispatchers.Unconfined).launch { form.submit!!.invoke(form.items.first(), PersonalizationReviewForm(5)) }
+        shop.source.silent = true
+        shop.close()
+        idle()
+        assertEquals("demo-12", shop.list.reviews.first().id)
+        gate.complete(Unit)
+        idle()
+        assertTrue(shop.list.reviews.first().id.startsWith("sent-"))
+        assertEquals("2", shop.waitingRow())
+    }
+
+    @Test
+    fun `Account's number follows a review whose form has gone, though the source is silent`() {
+        val shop = Shop()
+        shop.open(ShopRoute.NewReview)
+        val account = shop.screens.filterIsInstance<ShopAccount>().single().screen
+        val form = shop.form
+        val gate = CompletableDeferred<Unit>().also { shop.source.gate = it }
+        CoroutineScope(Dispatchers.Unconfined).launch { form.submit!!.invoke(form.items.first(), PersonalizationReviewForm(5)) }
+        shop.close()
+        idle()
+        assertEquals(3, account.reviewsBadge)
+        shop.source.silent = true
+        gate.complete(Unit)
+        idle()
+        assertEquals(2, account.reviewsBadge)
+    }
+
+    @Test
+    fun `after a sending the list shows it without waiting for the source`() {
+        val shop = Shop()
+        shop.open(ShopRoute.Reviews)
+        shop.open(ShopRoute.NewReview)
+        shop.send()
+        shop.source.silent = true
+        shop.close()
+        idle()
+        assertTrue(shop.list.reviews.first().id.startsWith("sent-"))
+        assertEquals("2", shop.waitingRow())
+    }
+
+    @Test
+    fun `a tap on the waiting row when none waits any more opens no form, the row goes`() {
+        val shop = Shop()
+        shop.open(ShopRoute.Reviews)
+        val customer = shop.session.user!!.customer
+        // The form's answers come while the list is being loaded: its row is of the former number.
+        runBlocking { shop.reviews.knownWaiting(customer)!!.forEach { shop.reviews.submit(customer, it.id, PersonalizationReviewForm(5)) } }
+        shop.list.onWaitingClick!!.invoke()
+        idle()
+        assertEquals(ShopRoute.Reviews, shop.stack.top)
+        assertNull(shop.waitingRow())
+    }
+
+    @Test
+    fun `a form with none left waiting closes itself — opened so, or the last one sent from an earlier form`() {
+        val opened = Shop()
+        opened.open(ShopRoute.Reviews)
+        opened.open(ShopRoute.NewReview)
+        repeat(3) { opened.send() }
+        idle()
+        opened.stack.home()
+        opened.open(ShopRoute.Account)
+        opened.open(ShopRoute.NewReview)
+        idle()
+        assertEquals(ShopRoute.Account, opened.stack.top)
+
+        val shop = Shop()
+        shop.open(ShopRoute.Reviews)
+        shop.open(ShopRoute.NewReview)
+        val customer = shop.session.user!!.customer
+        val (first, second, last) = shop.form.items.map { it.id }
+        runBlocking { listOf(first, second).forEach { shop.reviews.submit(customer, it, PersonalizationReviewForm(5)) } }
+        idle()
+        assertEquals(listOf(last), shop.form.items.map { it.id })
+        assertEquals(ShopRoute.NewReview, shop.stack.top)
+        runBlocking { shop.reviews.submit(customer, last, PersonalizationReviewForm(5)) }
+        idle()
+        assertEquals(ShopRoute.Reviews, shop.stack.top)
     }
 
     @Test

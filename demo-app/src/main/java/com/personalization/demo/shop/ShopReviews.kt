@@ -15,15 +15,21 @@ import com.personalization.ui.widgets.PersonalizationReviewSubmitResult
 import com.personalization.ui.widgets.PersonalizationReviewsPage
 import com.personalization.ui.widgets.PersonalizationReviewsScreen
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
@@ -78,11 +84,15 @@ internal fun reviewsSourceOf(secret: String?, server: (secret: String) -> Review
 
 /**
  * The shop's "backend" of reviews for the kit's reviews screens: the reviews of the [source] by pages of [PAGE], and the
- * products waiting for one — those of the orders that are not cancelled without a review of the same order. What was sent
- * in this session does not wait, even while the server's list has no such review yet.
+ * products waiting for one — those of the orders that are not cancelled without a review of the same order.
+ *
+ * What was sent in this session is on top of the list, on moderation, until the source's list has it, and does not wait.
+ * The first page after a sending — one on its way at that moment too — is answered at once from what is known, the next
+ * showings ask the source; when it fails, what is known stays.
  *
  * The name and the picture of a reviewed product are its order's; of one in no order — of [products] (the SDK's
- * `getProductInfo`), at most [MAX_PRODUCTS] at a time and for the shown page only; not found — its id is the name.
+ * `getProductInfo`), at most [MAX_PRODUCTS] at a time and for the shown page only. The page waits for them
+ * [namesTimeoutMs] at most: a product not found by then goes by its id, and what comes later is kept for the next showing.
  *
  * Every call is of a customer ([ShopUser.customer]): what was loaded for one is never given to another.
  */
@@ -90,7 +100,10 @@ internal class ShopReviews(
     private val source: ReviewsSource,
     private val products: suspend (id: String) -> CartProduct?,
     private val zone: () -> TimeZone = TimeZone::getDefault,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val namesTimeoutMs: Long = NAMES_TIMEOUT_MS,
     private val productTimeoutMs: Long = INBOX_TIMEOUT_MS,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
     private val log: (String) -> Unit = {}
 ) {
     private class Loaded(val customer: String) {
@@ -101,14 +114,28 @@ internal class ShopReviews(
         var started = 0
         var kept = 0
 
-        /** Purchases reviewed in this session. */
-        val sent = mutableSetOf<String>()
+        /** The reviews sent in this session, newest first, by their purchases. */
+        val sent = mutableListOf<ShopReview>()
+
+        /** A review was sent since the last load: the next first page is what is known. */
+        var fresh = false
+
+        /** Completes with the next review sent, and gives way to another one. */
+        var sending = CompletableDeferred<Unit>()
+
+        /** The source's reviews under those sent it has not got yet. */
+        val all: List<ShopReview>?
+            get() = reviews?.let { known ->
+                val there = known.mapTo(HashSet()) { it.purchase }
+                sent.filterNot { it.purchase in there } + known
+            }
     }
 
     // Reviews sent in this session are remembered when another customer signs in and the first one comes back.
     private val customers = mutableMapOf<String, Loaded>()
     private val found = mutableMapOf<String, CartProduct>()
-    private val lookups = Semaphore(MAX_PRODUCTS)
+    private val lookups = mutableMapOf<String, Deferred<CartProduct?>>()
+    private val permits = Semaphore(MAX_PRODUCTS)
     private val listeners = mutableListOf<() -> Unit>()
 
     private fun of(customer: String): Loaded = customers.getOrPut(customer) { Loaded(customer) }
@@ -119,8 +146,19 @@ internal class ShopReviews(
     /** [page] from 1; the first loads everything anew, the next ones go on with what it has loaded. */
     suspend fun page(customer: String, page: Int): PersonalizationReviewsPage {
         val into = of(customer)
-        if (page == 1 || into.reviews == null) load(into)
-        val reviews = into.reviews.orEmpty()
+        if (into.reviews == null) {
+            load(into)
+        } else if (page == 1 && !into.fresh) {
+            try {
+                loadUntilSent(into)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                log("reviews: they did not come, the known ones are shown: ${inboxErrorLog(error)}")
+            }
+        }
+        if (page == 1) into.fresh = false
+        val reviews = into.all.orEmpty()
         val slice = reviews.drop((page - 1) * PAGE).take(PAGE)
         val names = namesOf(into, slice.map { it.product })
         return PersonalizationReviewsPage(
@@ -157,17 +195,24 @@ internal class ShopReviews(
     }
 
     /** The product of a shown review; `null` — it is not known any more. */
-    fun productOf(customer: String, reviewId: String): String? = of(customer).reviews?.firstOrNull { it.id == reviewId }?.product
+    fun productOf(customer: String, reviewId: String): String? = of(customer).all?.firstOrNull { it.id == reviewId }?.product
 
     /** Sends the review of the waiting product [itemId]. Throws when it was not taken. */
     suspend fun submit(customer: String, itemId: String, form: PersonalizationReviewForm): PersonalizationReviewSubmitResult {
         val into = of(customer)
         val product = into.ordered?.firstOrNull { it.purchase == itemId } ?: throw InboxError("the purchase is not known")
-        source.create(customer, product, form.rating, reviewText(form))
-        into.sent += itemId
+        val text = reviewText(form)
+        source.create(customer, product, form.rating, text)
+        into.sent.removeAll { it.purchase == itemId }
+        into.sent.add(0, sentReview(product, form.rating, text, clock()))
+        into.fresh = into.reviews != null
+        into.sending.also { into.sending = CompletableDeferred() }.complete(Unit)
         listeners.toList().forEach { it() }
         return PersonalizationReviewSubmitResult.Ok
     }
+
+    /** [itemId] waits by what is known; nothing known — `true`. */
+    fun isWaiting(customer: String, itemId: String): Boolean = waitingOf(of(customer))?.any { it.purchase == itemId } ?: true
 
     /** Called after every review that was sent: the screen it was sent from may have gone by then. */
     fun addListener(listener: () -> Unit) {
@@ -179,59 +224,81 @@ internal class ShopReviews(
     }
 
     /**
-     * The reviews and the orders together; one more time when a review was sent meanwhile. The orders not coming is no
-     * failure of the reviews: the last known ones stay — unless they are what was asked for ([ordersNeeded]).
+     * The reviews and the orders together. The orders not coming is no failure of the reviews: the last known ones stay —
+     * unless they are what was asked for ([ordersNeeded]).
      */
     private suspend fun load(into: Loaded, ordersNeeded: Boolean = false) {
-        do {
-            val sent = into.sent.size
-            val load = ++into.started
-            val (reviews, ordered) = coroutineScope {
-                val reviews = async { source.reviews(into.customer) }
-                val ordered = async {
-                    try {
-                        source.products(into.customer)
-                    } catch (error: CancellationException) {
-                        throw error
-                    } catch (error: Exception) {
-                        if (ordersNeeded) throw error
-                        log("reviews: the orders did not come: ${inboxErrorLog(error)}")
-                        null
-                    }
+        val load = ++into.started
+        val (reviews, ordered) = coroutineScope {
+            val reviews = async { source.reviews(into.customer) }
+            val ordered = async {
+                try {
+                    source.products(into.customer)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    if (ordersNeeded) throw error
+                    log("reviews: the orders did not come: ${inboxErrorLog(error)}")
+                    null
                 }
-                reviews.await() to ordered.await()
             }
-            if (load > into.kept) {
-                into.kept = load
-                into.reviews = reviews.distinctBy { it.id }
-                ordered?.let { into.ordered = it }
-            }
-        } while (sent != into.sent.size)
+            reviews.await() to ordered.await()
+        }
+        if (load <= into.kept) return
+        into.kept = load
+        into.reviews = reviews.distinctBy { it.id }
+        ordered?.let { into.ordered = it }
+    }
+
+    /** [load] of a list that is known: a review sent meanwhile ends the wait, the known one is right again. */
+    private suspend fun loadUntilSent(into: Loaded) = coroutineScope {
+        val load = async { load(into) }
+        select<Unit> {
+            load.onAwait {}
+            into.sending.onAwait { load.cancel() }
+        }
     }
 
     private fun waitingOf(into: Loaded): List<OrderedProduct>? {
         val ordered = into.ordered ?: return null
-        val reviewed = (into.reviews ?: return null).mapTo(HashSet()) { it.purchase }
-        return ordered.filter { !it.cancelled && it.purchase !in reviewed && it.purchase !in into.sent }.distinctBy { it.purchase }
+        val reviewed = (into.all ?: return null).mapTo(HashSet()) { it.purchase }
+        return ordered.filter { !it.cancelled && it.purchase !in reviewed }.distinctBy { it.purchase }
     }
 
     private class Named(val name: String, val imageUrl: String?)
 
     private fun named(product: OrderedProduct): Named? = product.name.takeIf { it.isNotBlank() }?.let { Named(it, product.imageUrl) }
 
-    /** What the products are called, by id: every one of [ids] has an answer. */
-    private suspend fun namesOf(into: Loaded, ids: List<String>): Map<String, Named> = coroutineScope {
+    /** What the products are called, by id: every one of [ids] has an answer in [namesTimeoutMs]. */
+    private suspend fun namesOf(into: Loaded, ids: List<String>): Map<String, Named> {
         val ordered = into.ordered.orEmpty().groupBy { it.product }
-        ids.distinct().map { id ->
-            async {
-                val known = ordered[id]?.firstNotNullOfOrNull(::named) ?: find(id)?.let { Named(it.name, it.imageUrl) }
-                id to (known ?: Named(id, ordered[id]?.firstNotNullOfOrNull { it.imageUrl }))
-            }
-        }.awaitAll().toMap()
+        val names = ids.distinct().associateWith { id -> ordered[id]?.firstNotNullOfOrNull(::named) }
+        val asked = names.filterValues { it == null }.keys.filter { it !in found }.map(::lookup)
+        if (asked.isNotEmpty()) withTimeoutOrNull(namesTimeoutMs) { asked.awaitAll() }
+        return names.mapValues { (id, name) ->
+            name ?: found[id]?.let { Named(it.name, it.imageUrl) } ?: Named(id, ordered[id]?.firstNotNullOfOrNull { it.imageUrl })
+        }
     }
 
-    private suspend fun find(id: String): CartProduct? = found[id] ?: lookups.withPermit {
-        withTimeoutOrNull(productTimeoutMs) { products(id) }?.takeIf { it.name.isNotBlank() }?.also { found[id] = it }
+    /** One request of a product at a time, in the shop's own scope: the page may not wait for its end. */
+    private fun lookup(id: String): Deferred<CartProduct?> = lookups[id] ?: scope.async(start = CoroutineStart.LAZY) {
+        try {
+            permits.withPermit { withTimeoutOrNull(productTimeoutMs) { products(id) } }
+                ?.takeIf { it.name.isNotBlank() }
+                ?.also { found[id] = it }
+        } catch (error: CancellationException) {
+            // A timeout of the request's own is a failure as any other.
+            currentCoroutineContext().ensureActive()
+            null
+        } catch (error: Exception) {
+            log("reviews: a product did not come: ${inboxErrorLog(error)}")
+            null
+        } finally {
+            lookups.remove(id)
+        }
+    }.also {
+        lookups[id] = it
+        it.start()
     }
 
     private fun OrderedProduct.toItem(named: Named) = PersonalizationReviewItem(purchase, named.name, imageUrl = imageUrl ?: named.imageUrl)
@@ -259,8 +326,22 @@ internal class ShopReviews(
     companion object {
         const val PAGE = 10
         const val MAX_PRODUCTS = 4
+
+        /** How long a page waits for the names of all its products. */
+        const val NAMES_TIMEOUT_MS = 5_000L
     }
 }
+
+/** A review just sent: on moderation, as every new one. */
+internal fun sentReview(product: OrderedProduct, rating: Int, comment: String?, at: Long) = ShopReview(
+    id = "sent-${product.purchase}",
+    order = product.order,
+    product = product.product,
+    rating = rating,
+    comment = comment,
+    state = ReviewState.MODERATION.state,
+    createdAt = at
+)
 
 /** The server's word of moderation as the screens show it; any other is no status. */
 internal enum class ReviewState(val state: String, val text: String, val status: PersonalizationStatus.Status) {
@@ -284,7 +365,8 @@ private val REVIEW_LABELS = listOf(RECOMMENDATION, ADVANTAGES, DISADVANTAGES, CO
 
 /**
  * The form as the API's one text: a labelled part for everything entered, a blank line between them. The comment alone
- * goes without its label; nothing entered — `null`, the review is the rating only.
+ * goes without its label, unless it starts with one itself and would be read back as another part; nothing entered —
+ * `null`, the review is the rating only.
  */
 internal fun reviewText(form: PersonalizationReviewForm): String? {
     val parts = listOf(
@@ -294,9 +376,11 @@ internal fun reviewText(form: PersonalizationReviewForm): String? {
         COMMENT to form.comment.trim()
     ).filter { (_, text) -> text.isNotEmpty() }
     if (parts.isEmpty()) return null
-    parts.singleOrNull()?.let { (label, text) -> if (label == COMMENT) return text }
+    parts.singleOrNull()?.let { (label, text) -> if (label == COMMENT && !startsWithLabel(text)) return text }
     return parts.joinToString(PART_GAP) { (label, text) -> "$label: $text" }
 }
+
+private fun startsWithLabel(text: String) = REVIEW_LABELS.any { text.startsWith("$it:") }
 
 /** A text taken apart: what [reviewText] has put together, title by title. */
 internal data class ReviewParts(val recommended: Boolean? = null, val sections: List<Pair<String, String>> = emptyList())
@@ -309,7 +393,7 @@ internal fun reviewParts(text: String?): ReviewParts {
 
 /** `null` — the text is not the demo's own: no label at its start, an empty part, an unknown recommendation. */
 private fun ownParts(text: String): ReviewParts? {
-    var label = REVIEW_LABELS.firstOrNull { text.startsWith("$it: ") }?.takeIf { it != COMMENT } ?: return null
+    var label = REVIEW_LABELS.firstOrNull { text.startsWith("$it: ") } ?: return null
     var rest = text.removePrefix("$label: ")
     val parts = mutableListOf<Pair<String, String>>()
     while (true) {
@@ -426,7 +510,9 @@ private const val MAX_RATING = 5
 /**
  * The demo's reviews without the shop's secret and any network: three products waiting and twelve reviews left, so there
  * is a second page. A review sent here is kept on the device by shop and customer, the last [LIMIT], under a hash of
- * them — never the phone itself; it is on moderation for good. A stored value that does not parse is no reviews sent.
+ * them — never the phone itself; it is on moderation for good. A stored value that does not parse (or is not a string)
+ * is no reviews sent. One that cannot be read is not that but unknown: what is sent meanwhile stays in memory, nothing is
+ * written over it, and the first sending after it reads again puts both together.
  */
 internal class DemoReviewsSource(
     private val storage: ShopStorage,
@@ -438,36 +524,49 @@ internal class DemoReviewsSource(
 
     private val left = demoReviews(clock())
 
+    // Sent while the stored ones could not be read, by customer, newest first.
+    private val unsaved = mutableMapOf<String, List<ShopReview>>()
+
     override val realProducts get() = false
 
     override suspend fun reviews(customer: String): List<ShopReview> {
         delay(delayMs)
-        return sent(customer) + left
+        return (unsaved[customer].orEmpty() + stored(customer).orEmpty()).distinctBy { it.purchase } + left
     }
 
     override suspend fun products(customer: String): List<OrderedProduct> = DEMO_ORDERED
 
     override suspend fun create(customer: String, product: OrderedProduct, rating: Int, comment: String?) {
         delay(delayMs)
-        val sent = sent(customer)
+        val stored = stored(customer)
+        val sent = (unsaved[customer].orEmpty() + stored.orEmpty()).distinctBy { it.purchase }
         if (sent.any { it.purchase == product.purchase }) return
-        val review = ShopReview(
-            id = "sent-${product.purchase}",
-            order = product.order,
-            product = product.product,
-            rating = rating,
-            comment = comment,
-            state = ReviewState.MODERATION.state,
-            createdAt = clock()
-        )
-        storage.write(keyOf(shopId, customer), toJson((listOf(review) + sent).take(LIMIT)))
+        val review = sentReview(product, rating, comment, clock())
+        if (stored == null) {
+            unsaved[customer] = listOf(review) + unsaved[customer].orEmpty()
+        } else {
+            storage.write(keyOf(shopId, customer), toJson((listOf(review) + sent).take(LIMIT)))
+            unsaved.remove(customer)
+        }
     }
 
-    private fun sent(customer: String): List<ShopReview> = try {
-        storage.read(keyOf(shopId, customer))?.let(::fromJson).orEmpty()
-    } catch (error: Exception) {
-        log("reviews: the sent ones cannot be read back (${error.javaClass.simpleName}), none is")
-        emptyList()
+    /** `null` — what is on the device cannot be read now. */
+    private fun stored(customer: String): List<ShopReview>? {
+        val text = try {
+            storage.read(keyOf(shopId, customer))
+        } catch (error: ClassCastException) {
+            log("reviews: the stored value is not a string, dropped")
+            null
+        } catch (error: Exception) {
+            log("reviews: the stored ones cannot be read (${error.javaClass.simpleName}), nothing is written over them")
+            return null
+        } ?: return emptyList()
+        return try {
+            fromJson(text)
+        } catch (error: Exception) {
+            log("reviews: the stored value does not parse (${error.javaClass.simpleName}), dropped")
+            emptyList()
+        }
     }
 
     companion object {
@@ -597,7 +696,8 @@ internal class ShopReviewsList(private val shop: ReviewsHost) : ShopScreen {
         shopId = shop.shopId
         loader = { page -> session.loadFor(openedFor) { customer -> shop.reviews.page(customer, page) } }
         onBack = { shop.close() }
-        onWaitingClick = { shop.open(ShopRoute.NewReview) }
+        // None is left by now: the row goes with the new load instead.
+        onWaitingClick = { if (openedFor?.let(shop.reviews::knownWaitingCount) == 0) reload() else shop.open(ShopRoute.NewReview) }
         onStartShopping = { shop.home() }
         if (shop.reviews.realProducts) {
             onProductClick = { review ->
@@ -630,7 +730,8 @@ internal class ShopReviewsList(private val shop: ReviewsHost) : ShopScreen {
 /**
  * New review (Figma, page PersonalAccount: Reviews / New review): the kit's form for the products waiting for a review —
  * those Reviews has just loaded, or loaded here (a restored screen); when they do not come, a toast and back. No photos:
- * the API takes none. All reviewed, it closes. The customer's as [ShopReviewsList]; it reports `new_review`.
+ * the API takes none. With none left waiting it closes, also when the last one was sent from an earlier form. The
+ * customer's as [ShopReviewsList]; it reports `new_review`.
  */
 internal class ShopNewReview(private val shop: ReviewsHost) : ShopScreen {
 
@@ -647,6 +748,14 @@ internal class ShopNewReview(private val shop: ReviewsHost) : ShopScreen {
         onFinished = { shop.remove(this@ShopNewReview) }
     }
 
+    /** A review was sent, from here or from an earlier form: it waits no more. */
+    private val sentListener: () -> Unit = {
+        // Not before the products have come: an empty list would say that everything is reviewed.
+        if (given) openedFor?.let { customer -> screen.items = screen.items.filter { shop.reviews.isWaiting(customer, it.id) } }
+        // After the form has taken its own answer.
+        view.post { closeIfDone() }
+    }
+
     override val view: View = FrameLayout(shop.context).apply {
         setBackgroundColor(context.pageBackground())
         addView(screen, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
@@ -654,9 +763,13 @@ internal class ShopNewReview(private val shop: ReviewsHost) : ShopScreen {
         onSystemBars { _, bottom -> setPadding(0, 0, 0, bottom) }
         closeWithCustomer(session, openedFor) { shop.remove(this@ShopNewReview) }
         addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(v: View) = load()
+            override fun onViewAttachedToWindow(v: View) {
+                shop.reviews.addListener(sentListener)
+                load()
+            }
 
             override fun onViewDetachedFromWindow(v: View) {
+                shop.reviews.removeListener(sentListener)
                 job?.cancel()
             }
         })
@@ -687,7 +800,12 @@ internal class ShopNewReview(private val shop: ReviewsHost) : ShopScreen {
                 return@launch
             }
             give(items)
+            view.post { closeIfDone() }
         }
+    }
+
+    private fun closeIfDone() {
+        if (given && screen.items.isEmpty()) shop.remove(this)
     }
 
     private companion object {

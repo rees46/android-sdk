@@ -14,6 +14,11 @@ import com.personalization.ui.widgets.PersonalizationProfileEditScreen
 import com.personalization.ui.widgets.PersonalizationSubscriptionLink
 import com.personalization.ui.widgets.PersonalizationSubscriptionsScreen
 
+/** What Account needs of the shop ([DemoShop]): the numbers of both screens it opens, and who is signed in. */
+internal interface AccountHost : MessagesHost, ReviewsHost {
+    val auth: ShopAuth
+}
+
 /**
  * Account (Figma, page PersonalAccount: Main): the kit's account main screen under the shop's Header, opened by
  * its account button. The menu has the account screens the kit has — "Orders" opens the kit's orders screen,
@@ -32,11 +37,11 @@ import com.personalization.ui.widgets.PersonalizationSubscriptionsScreen
  * The kit's screen has no title of its own, as the mock-up; the demo puts the kit's page title with "back" over
  * it, as on the other account screens, so the screen can be left without the system back.
  */
-internal class ShopAccount(private val shop: DemoShop) : ShopScreen {
+internal class ShopAccount(private val shop: AccountHost) : ShopScreen {
 
     private val session = shop.auth.session
 
-    private val screen = PersonalizationAccountScreen(shop.context).apply {
+    internal val screen = PersonalizationAccountScreen(shop.context).apply {
         shopId = shop.shopId
         onOrders = { shop.open(ShopRoute.Orders) }
         onFavorites = { shop.open(ShopRoute.Favorites) }

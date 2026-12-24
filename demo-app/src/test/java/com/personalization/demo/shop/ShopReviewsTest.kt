@@ -4,12 +4,14 @@ import com.personalization.ui.components.PersonalizationReviewSection
 import com.personalization.ui.components.PersonalizationStatus.Status
 import com.personalization.ui.widgets.PersonalizationReviewForm
 import com.personalization.ui.widgets.PersonalizationReviewSubmitResult
+import com.personalization.ui.widgets.PersonalizationReviewsPage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -61,8 +63,11 @@ class ShopReviewsTest {
     private fun source(http: InboxHttp, timeoutMs: Long = 10_000) =
         ServerReviewsSource("shop-1", secret, { orders() }, http, zone = { utc }, timeoutMs = timeoutMs)
 
-    private fun shop(source: ReviewsSource, products: suspend (String) -> CartProduct? = { null }, productTimeoutMs: Long = 10_000) =
-        ShopReviews(source, products, zone = { utc }, productTimeoutMs = productTimeoutMs, log = { logs += it })
+    private fun shop(source: ReviewsSource, products: suspend (String) -> CartProduct? = { null }, namesTimeoutMs: Long = 5_000) =
+        ShopReviews(
+            source, products, zone = { utc }, clock = { now }, namesTimeoutMs = namesTimeoutMs,
+            scope = CoroutineScope(Dispatchers.Unconfined), log = { logs += it }
+        )
 
     private fun left(id: Int, product: String, order: String = "o1", rating: Int = 5, comment: Any? = "Good", state: String = "published") =
         JSONObject().put("id", id).put("product", product).put("order", order).put("rating", rating)
@@ -176,6 +181,8 @@ class ShopReviewsTest {
         assertEquals("Recommendation: No", reviewText(PersonalizationReviewForm(1, false)))
         assertEquals("Advantages: Light\n\nComment: Good", reviewText(PersonalizationReviewForm(5, null, "Light", "", "Good")))
         assertEquals("Good", reviewText(PersonalizationReviewForm(5, comment = "Good")))
+        assertEquals("Comment: Advantages: light", reviewText(PersonalizationReviewForm(5, comment = "Advantages: light")))
+        assertEquals("a label inside is no start", "My Advantages: light", reviewText(PersonalizationReviewForm(5, comment = "My Advantages: light")))
         assertNull(reviewText(PersonalizationReviewForm(5)))
     }
 
@@ -187,6 +194,11 @@ class ShopReviewsTest {
             PersonalizationReviewForm(5, null, "Light\n\nand loud", "", "Good\nindeed"),
             PersonalizationReviewForm(5, true, "", "Dear: very", ""),
             PersonalizationReviewForm(5, comment = "Two\n\nparagraphs"),
+            PersonalizationReviewForm(5, comment = "Recommendation: Yes"),
+            PersonalizationReviewForm(5, comment = "Advantages: light"),
+            PersonalizationReviewForm(5, comment = "Disadvantages: none"),
+            PersonalizationReviewForm(5, comment = "Comment: none"),
+            PersonalizationReviewForm(5, comment = "Comment:"),
             PersonalizationReviewForm(5)
         ).forEach { form ->
             val sections = listOf("Advantages" to form.advantages, "Disadvantages" to form.disadvantages, "Comment" to form.comment)
@@ -200,12 +212,13 @@ class ShopReviewsTest {
     fun `any other text is one comment`() {
         listOf(
             "Отличная кофемолка",
-            "Comment: Good",
+            "Comment:Good",
             "Recommendation: Maybe\n\nComment: Good",
             "Good. Advantages: light",
             "Advantages: \n\nComment: Good",
             "advantages: light"
         ).forEach { text -> assertEquals(ReviewParts(null, listOf("Comment" to text)), reviewParts(text)) }
+        assertEquals(ReviewParts(null, listOf("Comment" to "Good")), reviewParts("Comment: Good"))
         assertEquals(ReviewParts(), reviewParts(null))
         assertEquals(ReviewParts(), reviewParts("  "))
         assertEquals(
@@ -286,9 +299,32 @@ class ShopReviewsTest {
     }
 
     @Test
-    fun `a product that does not answer in time is its id`() = runBlocking {
-        val shop = shop(source(FakeHttp(answer(left(1, "slow")))), products = { awaitCancellation() }, productTimeoutMs = 30)
-        assertEquals("slow", shop.page(phone, 1).reviews.single().name)
+    fun `the page does not wait long for the names, what comes later is kept for the next showing`() = runBlocking {
+        assertEquals(5_000L, ShopReviews.NAMES_TIMEOUT_MS)
+        val slow = CompletableDeferred<CartProduct?>()
+        val asked = mutableListOf<String>()
+        val shop = shop(source(FakeHttp(answer(left(3, "quick"), left(2, "slow"), left(1, "never")))), products = { id ->
+            asked += id
+            when (id) {
+                "quick" -> product(id, 1.0)
+                "slow" -> slow.await()
+                else -> awaitCancellation()
+            }
+        }, namesTimeoutMs = 50)
+        assertEquals(listOf("Product quick", "slow", "never"), shop.page(phone, 1).reviews.map { it.name })
+        slow.complete(product("slow", 1.0))
+        assertEquals(listOf("Product quick", "Product slow", "never"), shop.page(phone, 1).reviews.map { it.name })
+        assertEquals("one request of a product, the one on its way too", listOf("quick", "slow", "never"), asked)
+    }
+
+    @Test
+    fun `a failed search of a name is no failure of the page`() = runBlocking {
+        val http = FakeHttp(answer(left(2, "a"), left(1, "b")))
+        val shop = shop(source(http), products = { id ->
+            if (id == "a") throw IOException("no $phone") else withTimeout(1) { awaitCancellation() }
+        })
+        assertEquals(listOf("a", "b"), shop.page(phone, 1).reviews.map { it.name })
+        assertEquals("reviews: a product did not come: IOException", logs.single())
     }
 
     // --- The waiting --------------------------------------------------------------------------------
@@ -352,20 +388,61 @@ class ShopReviewsTest {
     }
 
     @Test
-    fun `a review sent while the list is on its way — the list is loaded once more`() = runBlocking {
+    fun `after a sending the first page comes at once from what is known, the next showing asks the server`() = runBlocking {
+        orders = { listOf(bought("o1", "a"), bought("o1", "b"), bought("o1", "c")) }
+        val http = FakeHttp(answer(left(1, "z", "o0")))
+        val shop = shop(source(http))
+        shop.page(phone, 1)
+        shop.submit(phone, purchaseId("o1", "a"), form(4, "Good"))
+        shop.submit(phone, purchaseId("o1", "b"), form())
+        val asked = http.gets.size
+        http.onGet = { awaitCancellation() }
+        val page = shop.page(phone, 1)
+        assertEquals("no request", asked, http.gets.size)
+        assertEquals(listOf("Name b", "Name a", "z"), page.reviews.map { it.name })
+        assertEquals(listOf("On moderation", "On moderation", "Published"), page.reviews.map { it.statusText })
+        assertEquals("20 December 2026", page.reviews[1].date)
+        assertEquals(1 to 3, page.waitingCount to page.total)
+        // The server has got one of the two by now, under its own id.
+        http.onGet = { answer(left(2, "a", rating = 4), left(1, "z", "o0")) }
+        val next = shop.page(phone, 1)
+        assertEquals(asked + 1, http.gets.size)
+        assertEquals(listOf("sent-${purchaseId("o1", "b")}", "2", "1"), next.reviews.map { it.id })
+        assertEquals(1 to 3, next.waitingCount to next.total)
+    }
+
+    @Test
+    fun `nothing known — the usual request and its error, a failure with a known list shows that`() = runBlocking {
         orders = { listOf(bought("o1", "a")) }
-        val http = FakeHttp(answer())
+        val http = FakeHttp(InboxAnswer(500, ""))
+        val shop = shop(source(http))
+        assertEquals("HTTP 500", runCatching { shop.page(phone, 1) }.exceptionOrNull()?.message)
+        http.list = answer(left(1, "a", "o0"))
+        assertEquals(1, shop.page(phone, 1).reviews.size)
+        shop.submit(phone, purchaseId("o1", "a"), form())
+        http.list = InboxAnswer(500, "")
+        repeat(2) {
+            val page = shop.page(phone, 1)
+            assertEquals(listOf("sent-${purchaseId("o1", "a")}", "1"), page.reviews.map { it.id })
+            assertEquals(0, page.waitingCount)
+        }
+        assertEquals("reviews: they did not come, the known ones are shown: HTTP 500", logs.single())
+    }
+
+    @Test
+    fun `a review sent while the list is on its way ends the wait for it`() = runBlocking {
+        orders = { listOf(bought("o1", "a")) }
+        val http = FakeHttp(answer(left(1, "z", "o0")))
         val shop = shop(source(http))
         shop.waiting(phone)
-        val gate = CompletableDeferred<InboxAnswer>()
-        http.onGet = { gate.await() }
-        val ids = mutableListOf<String>()
-        val job = CoroutineScope(Dispatchers.Unconfined).launch { ids += shop.page(phone, 1).reviews.map { it.id } }
+        http.onGet = { awaitCancellation() }
+        val pages = mutableListOf<PersonalizationReviewsPage>()
+        val job = CoroutineScope(Dispatchers.Unconfined).launch { pages += shop.page(phone, 1) }
+        assertTrue(pages.isEmpty())
         shop.submit(phone, purchaseId("o1", "a"), form())
-        http.onGet = { answer(left(5, "a")) }
-        gate.complete(answer())
-        job.join()
-        assertEquals(listOf("5"), ids)
+        withTimeout(1_000) { job.join() }
+        assertEquals(listOf("sent-${purchaseId("o1", "a")}", "1"), pages.single().reviews.map { it.id })
+        assertEquals(0, pages.single().waitingCount)
     }
 
     @Test
@@ -461,8 +538,26 @@ class ShopReviewsTest {
         assertEquals("o3", sent.last().order)
         storage.write(DemoReviewsSource.keyOf("shop-1", phone), "broken $phone")
         assertEquals(12, source.reviews(phone).size)
-        assertTrue(logs.single().startsWith("reviews: the sent ones cannot be read back"))
+        assertTrue(logs.single(), logs.single().startsWith("reviews: the stored value does not parse"))
         assertFalse(phone in logs.single())
+    }
+
+    @Test
+    fun `a stored value that cannot be read is not written over, what is sent meanwhile is kept with it`() = runBlocking {
+        val real = stub()
+        real.create(phone, bought("o1", "p"), 5, null)
+        val stored = storage.values.toMap()
+        var failing = true
+        val source = DemoReviewsSource(object : ShopStorage by storage {
+            override fun read(key: String): String? = if (failing) throw IllegalStateException("$key of $phone") else storage.read(key)
+        }, "shop-1", clock = { now }, delayMs = 0, log = { logs += it })
+        source.create(phone, bought("o2", "p"), 4, null)
+        assertEquals("untouched", stored, storage.values)
+        assertEquals("this session's is shown", listOf("o2"), source.reviews(phone).filter { it.id.startsWith("sent-") }.map { it.order })
+        assertTrue(logs.isNotEmpty() && logs.none { phone in it })
+        failing = false
+        source.create(phone, bought("o3", "p"), 3, null)
+        assertEquals(listOf("o3", "o2", "o1"), stub().reviews(phone).filter { it.id.startsWith("sent-") }.map { it.order })
     }
 
     // --- The badge ----------------------------------------------------------------------------------

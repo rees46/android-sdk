@@ -66,7 +66,7 @@ internal class DemoShop(
      * reviews; empty or the placeholder — none. Never logged.
      */
     shopSecret: String? = null
-) : MessagesHost, ReviewsHost {
+) : AccountHost {
     private val navigator = ShopNavigator(container, ::screen) { route -> onScreen?.invoke(route.screen) }
 
     private val stores = storesOf(context, sdk, shopId, shopSecretOrNull(shopSecret))
@@ -88,7 +88,7 @@ internal class DemoShop(
     val orders: ShopOrders get() = stores.orders
 
     /** Who is signed in, and the profile written on a sign-in: one per shop for the whole process, like the cart. */
-    val auth: ShopAuth get() = stores.auth
+    override val auth: ShopAuth get() = stores.auth
 
     /** The messages the shop has sent to the signed-in customer: one per shop for the whole process, like the cart. */
     override val inbox: ShopInbox get() = stores.inbox
