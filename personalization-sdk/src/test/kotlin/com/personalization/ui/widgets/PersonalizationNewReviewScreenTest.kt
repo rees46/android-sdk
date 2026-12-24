@@ -458,6 +458,9 @@ class PersonalizationNewReviewScreenTest {
         assertEquals("what was sent is back", listOf("a", "b", "c"), screen.ids())
         assertEquals("b", screen.current?.id)
         assertEquals("" to 0, screen.commentField.text.toString() to screen.stars.filledStars)
+        screen.nextButton.performClick()
+        assertEquals("no draft of another product either", "" to 0, screen.commentField.text.toString() to screen.stars.filledStars)
+        screen.previousButton.performClick()
         screen.commentField.text = "New"
         late.complete(Ok)
         idle()
@@ -643,6 +646,19 @@ class PersonalizationNewReviewScreenTest {
         assertTrue(screen.photosView.photos.isEmpty())
         screen.previousButton.performClick()
         assertEquals(listOf("1"), screen.photosView.photos)
+    }
+
+    @Test
+    fun `photos chosen for a product that has gone are dropped, also when it comes back`() {
+        val screen = shown { onAddPhotos = pick }
+        screen.photosView.onAdd?.invoke()
+        screen.items = items("b", "c")
+        pick("1")
+        assertTrue(screen.photosView.photos.isEmpty())
+        screen.items = items("a", "b", "c")
+        screen.previousButton.performClick()
+        assertEquals("a", screen.current?.id)
+        assertTrue(screen.photosView.photos.isEmpty())
     }
 
     @Test
