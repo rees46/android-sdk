@@ -452,7 +452,9 @@ class PersonalizationNewReviewScreen @JvmOverloads constructor(
         content.isFocusable = true
         content.isFocusableInTouchMode = true
         content.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        content.setOnClickListener { dismissKeyboard() }
+        // Первое касание у фокусируемого только забирает фокус, onClick не зовётся: клавиатуру убирает сам фокус.
+        content.isClickable = true
+        content.setOnFocusChangeListener { _, focused -> if (focused) hideKeyboard(content) }
         scroll.onDrag = ::dismissKeyboard
 
         scroll.isFillViewport = true
@@ -717,11 +719,9 @@ class PersonalizationNewReviewScreen @JvmOverloads constructor(
         if (submitting && !writing && dest === field.editText.text) dest.subSequence(dstart, dend) else null
     }
 
-    /** Клавиатура и фокус поля уходят: без фокуса прокрутка к нему не возвращается. */
+    /** Фокус поля уходит, а с ним и клавиатура (слушатель фокуса [content]): без фокуса прокрутка к нему не возвращается. */
     private fun dismissKeyboard() {
-        val focused = fields.firstNotNullOfOrNull { it.findFocus() } ?: return
-        hideKeyboard(focused)
-        content.requestFocus()
+        if (fields.any { it.findFocus() != null }) content.requestFocus()
     }
 
     private fun showCurrent() {

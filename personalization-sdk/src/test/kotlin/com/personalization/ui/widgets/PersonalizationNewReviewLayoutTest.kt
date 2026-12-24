@@ -1,12 +1,16 @@
 package com.personalization.ui.widgets
 
+import android.content.Context
+import android.view.MotionEvent
 import android.view.View
+import android.view.inputmethod.InputMethodManager
 import com.personalization.SdkRegistry
 import com.personalization.ui.components.PersonalizationInputField
 import com.personalization.ui.components.PersonalizationReviewPhotos
 import com.personalization.ui.components.assertText
 import com.personalization.ui.components.descendants
 import com.personalization.ui.components.px
+import com.personalization.ui.components.touch
 import com.personalization.R
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +23,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -145,11 +150,22 @@ class PersonalizationNewReviewLayoutTest {
         screen.commentField.editText.requestFocus()
         screen.settle()
         assertTrue(screen.scroll.scrollY > 0)
-        screen.scroll.onDrag?.invoke()
-        assertFalse("a drag", screen.commentField.editText.hasFocus())
-        screen.commentField.editText.requestFocus()
-        screen.scroll.getChildAt(0).performClick()
+        val keyboard = shadowOf(screen.context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+        fun type() {
+            showKeyboard(screen.commentField.editText)
+            screen.settle()
+            assertTrue(keyboard.isSoftInputVisible)
+        }
+        type()
+        screen.scroll.onDrag()
+        assertFalse("a drag", screen.commentField.editText.hasFocus() || keyboard.isSoftInputVisible)
+        type()
+        // A real tap, on the label over the field: the first one on a focusable view only takes the focus.
+        val label = IntArray(2).also(screen.commentField::getLocationInWindow)[1] - IntArray(2).also(screen::getLocationInWindow)[1]
+        listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP).forEach { screen.touch(it, screen.width / 2f, label + 4f) }
+        screen.settle()
         assertNull("a tap", screen.formView.findFocus())
+        assertFalse("a tap: the keyboard", keyboard.isSoftInputVisible)
         screen.scroll.scrollTo(0, 10_000)
         screen.sendButton.performClick()
         submit.complete(PersonalizationReviewSubmitResult.Ok)
