@@ -132,7 +132,9 @@ internal class AuthScreenCore(
             scope = null
         }
 
-    private var sdk: SDK? = null
+    /** Инстанс экрана; `null` — ещё не найден или не нужен. */
+    var sdk: SDK? = null
+        private set
     private var instanceHandle: Cancellable? = null
     private var scope: CoroutineScope? = null
 
@@ -156,6 +158,16 @@ internal class AuthScreenCore(
         this.sdk = sdk
         reported = false
         report()
+    }
+
+    /** Другой магазин: инстанс прежнего забыт, новый ищется, как при первом показе. */
+    fun changeShop(value: String?) {
+        shopId = value
+        instanceHandle?.cancel()
+        instanceHandle = null
+        sdk = null
+        reported = false
+        if (screen.isAttachedToWindow) resolve()
     }
 
     fun attached() {

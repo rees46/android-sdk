@@ -372,6 +372,15 @@ class PersonalizationReviewsScreenTest {
         viewer.dismiss()
         idle()
         assertNull(screen.photoViewer)
+        // Under another screen the viewer closes and does not come back with it.
+        row.onPhotoClick?.invoke(0)
+        val covered = screen.photoViewer!!
+        (screen.parent as android.view.View).visibility = android.view.View.GONE
+        idle()
+        assertFalse(covered.isShowing)
+        (screen.parent as android.view.View).visibility = android.view.View.VISIBLE
+        idle()
+        assertNull(screen.photoViewer)
         row.onPhotoClick?.invoke(0)
         val second = screen.photoViewer!!
         (screen.parent as android.view.ViewGroup).removeView(screen)

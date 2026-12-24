@@ -442,13 +442,121 @@ class PersonalizationNewReviewScreenTest {
     }
 
     @Test
-    fun `another instance while sending — onSubmitted once`() {
-        val screen = shown()
+    fun `another instance while sending — the form starts over, the late answer changes and shows nothing`() {
+        val screen = shown { startItemId = "b" }
         screen.sendRated()
+        answer(Ok)
+        screen.commentField.text = "Good"
+        screen.sendRated()
+        val late = answers.last()
+        screen.attach(sdk)
+        assertTrue("the same instance is no change", screen.submitting)
+        events.clear()
+        passSeconds(5)
+        screen.attach(screensSdk(mutableListOf()))
+        assertFalse(screen.submitting)
+        assertEquals("what was sent is back", listOf("a", "b", "c"), screen.ids())
+        assertEquals("b", screen.current?.id)
+        assertEquals("" to 0, screen.commentField.text.toString() to screen.stars.filledStars)
+        screen.commentField.text = "New"
+        late.complete(Ok)
+        idle()
+        assertEquals(listOf("a", "b", "c"), screen.ids())
+        assertEquals("New", screen.commentField.text.toString())
+        assertTrue(events.isEmpty())
+        assertTrue(toasts(screen).isEmpty())
+        // The new form has its own sending.
+        screen.sendRated()
+        assertEquals(3, sent.size)
+    }
+
+    @Test
+    fun `another instance while the last product is sent — the host's products again, neither the end nor onFinished`() {
+        val screen = shown("a", "b")
+        screen.sendRated()
+        answer(Ok)
+        screen.sendRated()
+        events.clear()
+        passSeconds(5)
         screen.attach(screensSdk(mutableListOf()))
         answer(Ok)
-        assertEquals(listOf("submitted a"), events)
-        assertEquals("b", screen.current?.id)
+        assertEquals(listOf("a", "b"), screen.ids())
+        assertEquals("a", screen.current?.id)
+        assertFalse(screen.doneState.isVisibleOnScreen())
+        assertTrue(events.isEmpty())
+        assertTrue(toasts(screen).isEmpty())
+    }
+
+    @Test
+    fun `another shop starts the form over too, the first one does not`() {
+        val screen = shown { screenName = null }
+        screen.shopId = "one"
+        screen.commentField.text = "Good"
+        screen.shopId = "one"
+        assertEquals("Good", screen.commentField.text.toString())
+        screen.shopId = "two"
+        assertEquals("", screen.commentField.text.toString())
+    }
+
+    @Test
+    fun `photos on their way when the instance changes are dropped, the plus works at once`() {
+        val screen = shown { onAddPhotos = pick }
+        screen.photosView.onAdd?.invoke()
+        val late = picks.last()
+        screen.attach(screensSdk(mutableListOf()))
+        screen.photosView.onAdd?.invoke()
+        assertEquals(2, asked.size)
+        late.complete(listOf("late"))
+        idle()
+        assertTrue(screen.photosView.photos.isEmpty())
+        screen.rate(5)
+        assertFalse("the new choice is still on its way", screen.sendButton.isEnabled)
+        pick("1")
+        assertEquals(listOf("1"), screen.photosView.photos)
+    }
+
+    // --- The menu and the viewer --------------------------------------------------------------------
+
+    /** The form with its viewer or its menu open: [open] opens, [isOpen] tells. */
+    private fun popups(): List<Triple<String, PersonalizationNewReviewScreen.() -> Unit, PersonalizationNewReviewScreen.() -> Boolean>> = listOf(
+        Triple("the menu", { recommendField.onSelectClick?.invoke(); idle() }, { recommendMenu.isShowing }),
+        Triple("the viewer", { photosView.onPhotoClick?.invoke(0); idle() }, { photoViewer != null })
+    )
+
+    private fun withPhoto() = shown { onAddPhotos = pick }.also {
+        it.photosView.onAdd?.invoke()
+        pick("1")
+        it.rate(5)
+    }
+
+    @Test
+    fun `under another screen, on another product, at the sending and in a new form the menu and the viewer close for good`() {
+        val leaves = listOf<Pair<String, (PersonalizationNewReviewScreen) -> Unit>>(
+            "hidden" to { it.visibility = View.GONE },
+            "hidden with its parent" to { (it.parent as View).visibility = View.INVISIBLE },
+            "gone" to { (it.parent as ViewGroup).removeView(it) },
+            "another product" to { it.nextButton.performClick() },
+            "the host took the product" to { it.items = items("b", "c") },
+            "sending" to { it.send() },
+            "another instance" to { it.attach(screensSdk(mutableListOf())) }
+        )
+        popups().forEach { (popup, open, isOpen) ->
+            leaves.forEach { (how, leave) ->
+                val screen = withPhoto()
+                val parent = screen.parent as ViewGroup
+                screen.open()
+                assertTrue("$popup opens", screen.isOpen())
+                leave(screen)
+                idle()
+                assertFalse("$popup, $how", screen.isOpen())
+                screen.visibility = View.VISIBLE
+                parent.visibility = View.VISIBLE
+                if (screen.parent == null) parent.addView(screen)
+                if (screen.submitting) answer(Error())
+                idle()
+                assertFalse("$popup, $how, and back", screen.isOpen())
+            }
+        }
     }
 
     // --- The photos ---------------------------------------------------------------------------------
@@ -485,6 +593,31 @@ class PersonalizationNewReviewScreenTest {
         assertEquals("full", 2, asked.size)
         screen.sendRated()
         assertEquals(listOf("1", "2", "3"), sent.single().second.photos)
+    }
+
+    @Test
+    fun `while photos are chosen Send is off without the look of sending, whichever product is shown`() {
+        val screen = shown { onAddPhotos = pick }
+        screen.rate(5)
+        screen.photosView.onAdd?.invoke()
+        assertFalse(screen.sendButton.isEnabled)
+        assertFalse(screen.sendLoader.isVisibleOnScreen())
+        assertTrue("the rest of the form works", screen.commentField.isEnabled && screen.nextButton.isEnabled)
+        screen.send()
+        assertTrue(sent.isEmpty())
+        screen.nextButton.performClick()
+        screen.rate(4)
+        assertFalse(screen.sendButton.isEnabled)
+        pick("1")
+        assertTrue(screen.sendButton.isEnabled)
+        screen.previousButton.performClick()
+        screen.sendButton.performClick()
+        assertEquals("a" to listOf("1"), sent.single().let { it.first to it.second.photos })
+        answer(Error())
+        screen.photosView.onAdd?.invoke()
+        picks.last().completeExceptionally(IllegalStateException())
+        idle()
+        assertTrue("a failed choice lets it go", screen.sendButton.isEnabled)
     }
 
     @Test

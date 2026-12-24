@@ -61,10 +61,11 @@ import kotlinx.coroutines.launch
  * - [PersonalizationReviewSubmitResult.Error] или исключение — тост с сообщением или [errorText], введённое остаётся.
  *
  * Уход с экрана отправку не отменяет. Ответ, пришедший, когда экран снят с окна, ничего не показывает и обработчиков не
- * зовёт, но отправленный товар из формы уходит. В лог SDK попадает только вид ошибки.
+ * зовёт, но отправленный товар из формы уходит. В лог SDK попадает только вид ошибки. Другой магазин или инстанс
+ * ([shopId], [attach]) начинает форму заново.
  *
  * Фото: блок есть только с [onAddPhotos] — выбор снимков и доступ к ним дело хоста, кит разрешений не просит. Плюс
- * зовёт его с числом свободных мест (из [maxPhotos]), пока он не ответил, второй раз не зовёт. Нажатие на фото
+ * зовёт его с числом свободных мест (из [maxPhotos]), пока он не ответил, второй раз не зовёт, а «Send review» неактивна. Нажатие на фото
  * открывает просмотр [PersonalizationReviewPhotoViewer] с удалением, корзина на плитке удаляет сразу.
  *
  * Поле в фокусе и, если помещается, «Send review» остаются над клавиатурой; её убирают прокрутка пальцем и касание мимо
@@ -89,11 +90,14 @@ class PersonalizationNewReviewScreen @JvmOverloads constructor(
     val disadvantagesField = PersonalizationInputField(context)
     val commentField = PersonalizationInputField(context)
 
-    /** Магазин; `null` — единственный зарегистрированный. Менять до показа. */
+    /** Магазин; `null` — единственный зарегистрированный. Другой магазин начинает форму заново, как другой [attach]. */
     var shopId: String?
         get() = core.shopId
         set(value) {
-            core.shopId = value
+            if (value == core.shopId) return
+            val again = core.shopId != null || core.sdk != null
+            core.changeShop(value)
+            if (again) startOver()
         }
 
     /** Код экрана для попапов v3 (`sdk.popups.screenOpened`) при каждом показе; `null` — не сообщать. */
@@ -346,8 +350,11 @@ class PersonalizationNewReviewScreen @JvmOverloads constructor(
     internal var submitting = false
         private set
 
-    // Хост выбирает фото: до его ответа второй раз не зовётся.
+    // Хост выбирает фото: до его ответа второй раз не зовётся, и отзыв не отправляется — фото ещё в пути.
     private var adding = false
+
+    // Поколение формы: ответ хоста, начатый до [startOver], не читается.
+    private var epoch = 0
 
     // Текст в поля ставит сам экран: это не правка покупателя.
     private var writing = false
@@ -477,8 +484,29 @@ class PersonalizationNewReviewScreen @JvmOverloads constructor(
         showCurrent()
     }
 
-    /** Явный инстанс вместо резолва по [shopId] — только для кода экрана. */
-    fun attach(sdk: SDK) = core.attach(sdk)
+    /**
+     * Явный инстанс вместо резолва по [shopId] — для кода экрана. Другой инстанс вместо прежнего начинает форму заново:
+     * список — последний заданный [items], черновиков нет, ответы, которых ждали от прежнего, ничего не меняют.
+     */
+    fun attach(sdk: SDK) {
+        val again = core.sdk != null && core.sdk !== sdk
+        core.attach(sdk)
+        if (again) startOver()
+    }
+
+    private fun startOver() {
+        epoch++
+        submitting = false
+        adding = false
+        pendingItems = null
+        drafts.clear()
+        started = false
+        current = null
+        dismissKeyboard()
+        closePopups()
+        applyItems(hostItems.orEmpty())
+        scroll.scrollTo(0, 0)
+    }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
@@ -487,14 +515,21 @@ class PersonalizationNewReviewScreen @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         core.detached()
-        recommendMenu.dismiss()
-        photoViewer?.dismiss()
+        closePopups()
         super.onDetachedFromWindow()
     }
 
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
         super.onVisibilityChanged(changedView, visibility)
         core.updateShown()
+        // Скрыли, в том числе под другим экраном: меню и просмотр — свои окна, сами они бы остались поверх.
+        if (!core.shown) closePopups()
+    }
+
+    /** Меню рекомендации и просмотр фото: только над своим товаром и своим экраном, сами потом не открываются. */
+    private fun closePopups() {
+        recommendMenu.dismiss()
+        photoViewer?.dismiss()
     }
 
     private fun onShowing() {
@@ -539,8 +574,7 @@ class PersonalizationNewReviewScreen @JvmOverloads constructor(
         val other = item?.id != current?.id
         current = item
         if (other) {
-            recommendMenu.dismiss()
-            photoViewer?.dismiss()
+            closePopups()
             showCurrent()
         } else {
             renderProduct()
@@ -564,7 +598,7 @@ class PersonalizationNewReviewScreen @JvmOverloads constructor(
 
     /** «Send review»: один вызов за раз. */
     internal fun send() {
-        if (submitting) return
+        if (submitting || adding) return
         val handler = submit ?: return
         val item = current ?: return
         val draft = draftOf(item.id)
@@ -578,8 +612,9 @@ class PersonalizationNewReviewScreen @JvmOverloads constructor(
             photos = if (onAddPhotos != null) draft.photos else emptyList()
         )
         submitting = true
+        val epoch = epoch
         dismissKeyboard()
-        recommendMenu.dismiss()
+        closePopups()
         render()
         scope().launch {
             val result = try {
@@ -587,6 +622,7 @@ class PersonalizationNewReviewScreen @JvmOverloads constructor(
             } catch (error: Exception) {
                 PersonalizationReviewSubmitResult.Error(cause = error)
             }
+            if (epoch != this@PersonalizationNewReviewScreen.epoch) return@launch
             submitting = false
             val pending = pendingItems
             pendingItems = null
@@ -654,6 +690,8 @@ class PersonalizationNewReviewScreen @JvmOverloads constructor(
         val remaining = maxPhotos - draftOf(id).photos.size
         if (adding || submitting || remaining <= 0) return
         adding = true
+        val epoch = epoch
+        render()
         scope().launch {
             val picked = try {
                 handler(remaining)
@@ -661,7 +699,9 @@ class PersonalizationNewReviewScreen @JvmOverloads constructor(
                 core.warn("the host's choice of photos failed: ${error.javaClass.simpleName}")
                 emptyList()
             }
+            if (epoch != this@PersonalizationNewReviewScreen.epoch) return@launch
             adding = false
+            render()
             // Товар тем временем ушёл — и его черновик.
             if (shownItems.none { it.id == id }) return@launch
             val draft = draftOf(id)
@@ -765,7 +805,7 @@ class PersonalizationNewReviewScreen @JvmOverloads constructor(
         fields.forEach { it.isEnabled = enabled }
         photosBlock.isVisible = onAddPhotos != null
         photosView.isEnabled = enabled
-        sendButton.isEnabled = enabled && submit != null && (draft?.rating ?: 0) > 0
+        sendButton.isEnabled = enabled && !adding && submit != null && (draft?.rating ?: 0) > 0
         sendLoader.isVisible = submitting
 
         val index = shownItems.indexOfFirst { it.id == item?.id }

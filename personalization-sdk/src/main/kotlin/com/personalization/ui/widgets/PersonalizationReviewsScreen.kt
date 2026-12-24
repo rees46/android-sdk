@@ -456,6 +456,8 @@ class PersonalizationReviewsScreen @JvmOverloads constructor(
         shown = visible
         if (!visible) {
             reported = false
+            // Просмотр — своё окно: сам он остался бы поверх экрана, который закрыл этот.
+            photoViewer?.dismiss()
             return
         }
         report()
