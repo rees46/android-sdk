@@ -2,8 +2,6 @@ package com.personalization.demo
 
 import android.content.Context
 import android.view.View
-import android.view.ViewGroup
-import android.widget.FrameLayout
 import com.personalization.demo.shop.DemoReviewsSource
 import com.personalization.demo.shop.ShopReviews
 import com.personalization.ui.components.PersonalizationToast
@@ -33,18 +31,15 @@ internal fun Context.reviewsScreen(): View = PersonalizationReviewsScreen(this).
 }
 
 /**
- * The form with the photos the shop's one has not: "adding" one takes the next picture of the demo. In a window of its
- * own height, so it scrolls inside as a screen does.
+ * The form with the photos the shop's one has not: "adding" one takes the next picture of the demo. As tall as its
+ * content too: the gallery takes every drag for itself, and in a window of its own the form would not scroll to Send.
  */
-internal fun Context.newReviewScreen(): View = FrameLayout(this).apply {
+internal fun Context.newReviewScreen(): View = PersonalizationNewReviewScreen(this).apply {
+    screenName = null
     val reviews = exhibitReviews()
     var picked = 0
-    val screen = PersonalizationNewReviewScreen(context).apply {
-        screenName = null
-        submit = { item, form -> reviews.submit(EXHIBIT_CUSTOMER, item.id, form) }
-        onAddPhotos = { listOf(DemoPhotos.all[picked++ % DemoPhotos.all.size]) }
-        onBack = { PersonalizationToast.show(this, "Back") }
-    }
-    CoroutineScope(Dispatchers.Main.immediate).launch { screen.items = reviews.waiting(EXHIBIT_CUSTOMER) }
-    addView(screen, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(700)))
+    submit = { item, form -> reviews.submit(EXHIBIT_CUSTOMER, item.id, form) }
+    onAddPhotos = { listOf(DemoPhotos.all[picked++ % DemoPhotos.all.size]) }
+    onBack = { PersonalizationToast.show(this, "Back") }
+    CoroutineScope(Dispatchers.Main.immediate).launch { items = reviews.waiting(EXHIBIT_CUSTOMER) }
 }
