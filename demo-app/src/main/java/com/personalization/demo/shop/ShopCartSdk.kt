@@ -11,7 +11,9 @@ import com.personalization.api.models.tracking.TrackingSource
 import com.personalization.api.models.tracking.TrackingSourceType
 import com.personalization.api.responses.product.Product
 import com.personalization.ui.components.PersonalizationProduct
+import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONObject
+import kotlin.coroutines.resume
 
 private const val TAG = "DemoShopCart"
 
@@ -113,6 +115,11 @@ internal class SdkCartServer(private val sdk: SDK) : CartServer {
             }
         )
     }
+}
+
+/** [CartServer.product] as a suspending call: `null` — there is none, or it did not come. */
+internal suspend fun CartServer.awaitProduct(id: String): CartProduct? = suspendCancellableCoroutine { continuation ->
+    product(id) { product -> if (continuation.isActive) continuation.resume(product) }
 }
 
 /** The cart's snapshot of an API product: the card's texts (see [toCard]) and the numbers behind them. */

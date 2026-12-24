@@ -266,7 +266,7 @@ internal fun inboxTime(item: InboxItem, now: Long, zone: TimeZone, dated: Boolea
         ago in 0 until MINUTE_MS -> "Now"
         ago in MINUTE_MS until HOUR_MS -> "${ago / MINUTE_MS} min ago"
         dated && !today -> dateText(sentAt, zone)
-        else -> calendar(sentAt, zone).let { "%02d:%02d".format(Locale.US, it.get(Calendar.HOUR_OF_DAY), it.get(Calendar.MINUTE)) }
+        else -> clockText(sentAt, zone)
     }
 }
 
@@ -277,7 +277,12 @@ internal fun inboxDay(sentAt: Long, now: Long, zone: TimeZone): String = when (d
     else -> dateText(sentAt, zone)
 }
 
-private fun dateText(millis: Long, zone: TimeZone): String = calendar(millis, zone).let {
+/** The time of [millis] in [zone]: "14:05". */
+internal fun clockText(millis: Long, zone: TimeZone): String =
+    calendar(millis, zone).let { "%02d:%02d".format(Locale.US, it.get(Calendar.HOUR_OF_DAY), it.get(Calendar.MINUTE)) }
+
+/** The day of [millis] in [zone]: "20 December 2026". */
+internal fun dateText(millis: Long, zone: TimeZone): String = calendar(millis, zone).let {
     "${it.get(Calendar.DAY_OF_MONTH)} ${DateFormatSymbols(Locale.US).months[it.get(Calendar.MONTH)]} ${it.get(Calendar.YEAR)}"
 }
 
@@ -293,7 +298,7 @@ private const val DAY_MS = 24 * HOUR_MS
 // --- The server -----------------------------------------------------------------------------------------------
 
 /**
- * A failure of the messages' server. Only its kind: the message goes to the log, and those of the network may carry
+ * A failure of the messages' server, and of the reviews'. Only its kind: the message goes to the log, and those of the network may carry
  * the request's URL with the secret and the phone.
  */
 internal class InboxError(kind: String) : Exception(kind)
@@ -303,7 +308,7 @@ internal fun inboxErrorLog(error: Throwable): String =
 
 internal class InboxAnswer(val code: Int, val body: String)
 
-/** The demo's own HTTP of the messages; throws when there is no answer. */
+/** The demo's own HTTP of the messages and the reviews; throws when there is no answer. */
 internal interface InboxHttp {
     suspend fun get(url: String): InboxAnswer
     suspend fun post(url: String, json: String): InboxAnswer
@@ -344,6 +349,17 @@ internal class UrlInboxHttp : InboxHttp {
 
 /** How long the messages wait for the server. */
 internal const val INBOX_TIMEOUT_MS = 10_000L
+
+/** One answer within [timeoutMs]; whatever the network throws becomes its kind only. */
+internal suspend fun inboxAnswer(timeoutMs: Long, call: suspend () -> InboxAnswer): InboxAnswer = try {
+    withTimeoutOrNull(timeoutMs) { call() } ?: throw InboxError("no answer in $timeoutMs ms")
+} catch (error: CancellationException) {
+    throw error
+} catch (error: InboxError) {
+    throw error
+} catch (error: Exception) {
+    throw InboxError(error.javaClass.simpleName)
+}
 
 /** A channel of mailings as a group: the server's names of it and how it looks. */
 internal enum class InboxChannel(val id: String, val title: String, val channels: List<String>, val avatarView: AvatarView) {
@@ -446,16 +462,7 @@ internal class ServerInboxSource(
         return InboxSlice(sent.mapNotNull { inboxItem(it, zone()) }, hasMore = sent.size >= limit)
     }
 
-    /** One answer within [timeoutMs]; whatever the network throws becomes its kind only. */
-    private suspend fun answer(call: suspend () -> InboxAnswer): InboxAnswer = try {
-        withTimeoutOrNull(timeoutMs) { call() } ?: throw InboxError("no answer in $timeoutMs ms")
-    } catch (error: CancellationException) {
-        throw error
-    } catch (error: InboxError) {
-        throw error
-    } catch (error: Exception) {
-        throw InboxError(error.javaClass.simpleName)
-    }
+    private suspend fun answer(call: suspend () -> InboxAnswer): InboxAnswer = inboxAnswer(timeoutMs, call)
 
     companion object {
         const val HOST = "https://api.rees46.ru"
@@ -610,14 +617,17 @@ internal const val DEMO_ORDER_MESSAGES = 48
 // --- The badge ---------------------------------------------------------------------------------------------------
 
 /**
- * The number of unread messages on Account: the last known at once and the loaded one after it, only of the customer
- * signed in; nobody or nothing unread — `null`, no badge. A failure keeps the last known.
+ * A number of the signed-in customer on Account: the last known ([known]) at once and the loaded one ([load]) after it,
+ * only of the customer signed in; nobody or zero — `null`, no badge. A failure keeps the last known and goes to the log
+ * as [name].
  */
-internal class MessagesBadge(
+internal open class CustomerBadge(
     private val session: ShopSession,
-    private val inbox: ShopInbox,
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
-    private val log: (String) -> Unit = {},
+    private val known: (customer: String) -> Int?,
+    private val load: suspend (customer: String) -> Int,
+    private val name: String,
+    private val scope: CoroutineScope,
+    private val log: (String) -> Unit,
     private val show: (Int?) -> Unit
 ) {
     private var job: Job? = null
@@ -626,18 +636,18 @@ internal class MessagesBadge(
     fun refresh() {
         job?.cancel()
         val customer = session.user?.customer
-        show(customer?.let(inbox::knownUnread)?.takeIf { it > 0 })
+        show(customer?.let(known)?.takeIf { it > 0 })
         customer ?: return
         job = scope.launch {
-            val unread = try {
-                inbox.unread(customer)
+            val number = try {
+                load(customer)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                log("messages: the unread number did not come: ${inboxErrorLog(error)}")
+                log("$name did not come: ${inboxErrorLog(error)}")
                 return@launch
             }
-            if (session.user?.customer == customer) show(unread.takeIf { it > 0 })
+            if (session.user?.customer == customer) show(number.takeIf { it > 0 })
         }
     }
 
@@ -646,3 +656,12 @@ internal class MessagesBadge(
         job = null
     }
 }
+
+/** The unread messages. */
+internal class MessagesBadge(
+    session: ShopSession,
+    inbox: ShopInbox,
+    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    log: (String) -> Unit = {},
+    show: (Int?) -> Unit
+) : CustomerBadge(session, inbox::knownUnread, inbox::unread, "messages: the unread number", scope, log, show)

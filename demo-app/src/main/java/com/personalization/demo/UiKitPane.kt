@@ -424,6 +424,12 @@ private fun BlocksShowcase(shopId: String) {
         Exhibit("Message group — the feed of Orders, older messages on the way up", edgeToEdge = true) { ctx ->
             ctx.messageGroupScreen()
         }
+        Exhibit("Reviews — the waiting row, the reviews with their status, Load more", edgeToEdge = true) { ctx ->
+            ctx.reviewsScreen()
+        }
+        Exhibit("New review — a form per product, with photos, Send on a stub", edgeToEdge = true) { ctx ->
+            ctx.newReviewScreen()
+        }
         Exhibit("Login screen — the phone, then the code (000000 is wrong)", edgeToEdge = true) { ctx ->
             ctx.loginScreen()
         }

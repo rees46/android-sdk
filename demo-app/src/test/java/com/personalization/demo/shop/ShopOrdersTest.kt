@@ -462,4 +462,27 @@ class ShopOrdersTest {
         cart.repeat(listOf(CartLine(product("p1", 10.0), quantity = 5)))
         assertEquals(MAX_QUANTITY, cart.lines.single().quantity)
     }
+
+    @Test
+    fun `the products of the orders for the reviews — once per order, a cancelled one marked, the last load stays`() = runBlocking {
+        fun line(id: String, name: String = "Name $id") = ServerOrderItem(id, name, "https://example.test/$id.jpg", 10.0, null, 1)
+        val orders = orders(
+            FakeOrdersServer {
+                listOf(
+                    ServerOrder("new", date = "2026-12-02", status = "delivered", items = listOf(line("a"), line("a"), line("b", ""))),
+                    ServerOrder("old", date = "2026-12-01", status = "canceled", items = listOf(line("a")))
+                )
+            },
+            OrderHistory(MemoryStorage())
+        )
+        assertEquals(
+            listOf(
+                OrderedProduct("new", "a", "Name a", "https://example.test/a.jpg"),
+                OrderedProduct("new", "b", "", "https://example.test/b.jpg"),
+                OrderedProduct("old", "a", "Name a", "https://example.test/a.jpg", cancelled = true)
+            ),
+            orders.products()
+        )
+        assertTrue(orders.last.isEmpty())
+    }
 }

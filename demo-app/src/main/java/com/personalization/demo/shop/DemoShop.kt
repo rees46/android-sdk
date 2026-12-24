@@ -37,7 +37,9 @@ import com.personalization.ui.widgets.PersonalizationSearchResultsScreen
  *   [PersonalizationLoyaltyAuthSource]), without it on the demo's stub of codes ([DemoAuthSource]) — see [codes];
  * - Personal info ([ShopProfileEdit]) — the kit's profile edit, from the pencil of Account's profile card;
  * - Messages ([ShopMessages]) and a group of them ([ShopMessageGroup]) — the kit's messages screens, from Account of a
- *   signed-in customer: with [shopSecret] the mailings of the server, without it the demo's stub ([DemoInboxSource]).
+ *   signed-in customer: with [shopSecret] the mailings of the server, without it the demo's stub ([DemoInboxSource]);
+ * - Reviews ([ShopReviewsList]) and a new one ([ShopNewReview]) — the kit's reviews screens, from Account of a signed-in
+ *   customer: with [shopSecret] the reviews of the server, without it the demo's stub ([DemoReviewsSource]).
  *
  * Every screen has the kit's Header on top ([header]): the shop's title, the cart with the number of
  * units in it and the account button, which opens Account. Home has the instant search field under
@@ -60,11 +62,11 @@ internal class DemoShop(
     val storiesCode: String,
     container: FrameLayout,
     /**
-     * `shop.secret` of local.properties, for `orders/by_user`, the loyalty program's OTP and the messages; empty or
-     * the placeholder — none. Never logged.
+     * `shop.secret` of local.properties, for `orders/by_user`, the loyalty program's OTP, the messages and the
+     * reviews; empty or the placeholder — none. Never logged.
      */
     shopSecret: String? = null
-) : MessagesHost {
+) : MessagesHost, ReviewsHost {
     private val navigator = ShopNavigator(container, ::screen) { route -> onScreen?.invoke(route.screen) }
 
     private val stores = storesOf(context, sdk, shopId, shopSecretOrNull(shopSecret))
@@ -91,6 +93,9 @@ internal class DemoShop(
     /** The messages the shop has sent to the signed-in customer: one per shop for the whole process, like the cart. */
     override val inbox: ShopInbox get() = stores.inbox
 
+    /** The customer's reviews and the products waiting for one: one per shop for the whole process, like the cart. */
+    override val reviews: ShopReviews get() = stores.reviews
+
     override val session: ShopSession get() = auth.session
 
     /**
@@ -101,7 +106,7 @@ internal class DemoShop(
 
     /**
      * Code of the shop screen on top, for popups v3; `null` — the screen reports its own code (the kit's
-     * account, orders, messages, favorites and subscriptions screens do).
+     * account, orders, messages, reviews, favorites and subscriptions screens do).
      */
     val currentScreen: String? get() = navigator.top.screen
 
@@ -127,7 +132,7 @@ internal class DemoShop(
     override fun remove(screen: ShopScreen) = navigator.remove(screen)
 
     /** "Continue shopping": back to Home. */
-    fun home() = navigator.home()
+    override fun home() = navigator.home()
 
     /**
      * The simplified purchase of the cart lines [ids]: Order placed takes the cart's place first, then the
@@ -222,6 +227,8 @@ internal class DemoShop(
         ShopRoute.Profile -> HeaderedScreen(this, ShopProfileEdit(this))
         ShopRoute.Messages -> HeaderedScreen(this, ShopMessages(this))
         is ShopRoute.MessageGroup -> HeaderedScreen(this, ShopMessageGroup(this, route))
+        ShopRoute.Reviews -> HeaderedScreen(this, ShopReviewsList(this))
+        ShopRoute.NewReview -> HeaderedScreen(this, ShopNewReview(this))
     }
 
     private companion object {
@@ -229,14 +236,15 @@ internal class DemoShop(
         const val ADDED_TEXT = "Added to cart"
         const val NOT_ADDED_TEXT = "Could not add to cart"
 
-        /** The cart, the favorites, the cart's server, the orders and the messages of a shop: one set per process. */
+        /** The cart, the favorites, the cart's server, the orders, the messages and the reviews of a shop: one set per process. */
         class Stores(
             val cart: CartStore,
             val favorites: PersonalizationFavorites,
             val server: SdkCartServer,
             val orders: ShopOrders,
             val auth: ShopAuth,
-            val inbox: ShopInbox
+            val inbox: ShopInbox,
+            val reviews: ShopReviews
         )
 
         private val stores = mutableMapOf<String, Stores>()
@@ -244,26 +252,36 @@ internal class DemoShop(
         /**
          * The stores of [shopId], made once per process; the first time, an empty cart takes the customer's
          * cart from the server, and the demo's own favorites of earlier versions (ids only) are dropped. With
-         * [secret] the orders and the messages also come from the server.
+         * [secret] the orders, the messages and the reviews also come from the server.
          */
         fun storesOf(context: Context, sdk: SDK, shopId: String, secret: String?): Stores = stores.getOrPut(shopId) {
             val storage = PrefsStorage(context.applicationContext, shopId)
             val events = SdkShopEvents(sdk)
             val server = SdkCartServer(sdk)
             storage.remove(LEGACY_FAVORITES_KEY)
+            val orders = ShopOrders(
+                history = OrderHistory(storage, log = { Log.w(TAG, it) }),
+                server = secret?.let { SdkOrdersServer(sdk, it) },
+                log = { Log.w(TAG, it) }
+            )
             Stores(
                 cart = CartStore(storage, events, log = { Log.w(TAG, it) }),
                 favorites = PersonalizationFavorites.of(sdk),
                 server = server,
-                orders = ShopOrders(
-                    history = OrderHistory(storage, log = { Log.w(TAG, it) }),
-                    server = secret?.let { SdkOrdersServer(sdk, it) },
-                    log = { Log.w(TAG, it) }
-                ),
+                orders = orders,
                 auth = ShopAuth(ShopSession(storage, log = { Log.w(TAG, it) }), SdkShopProfile(sdk)),
                 inbox = ShopInbox(
                     source = inboxSourceOf(secret) { ServerInboxSource(shopId, it) },
                     reads = InboxReads(storage, shopId, log = { Log.w(TAG, it) }),
+                    log = { Log.w(TAG, it) }
+                ),
+                reviews = ShopReviews(
+                    source = reviewsSourceOf(
+                        secret,
+                        server = { ServerReviewsSource(shopId, it, orders::products) },
+                        stub = { DemoReviewsSource(storage, shopId, log = { Log.w(TAG, it) }) }
+                    ),
+                    products = server::awaitProduct,
                     log = { Log.w(TAG, it) }
                 )
             ).also { it.cart.restore(server) }

@@ -20,8 +20,8 @@ import com.personalization.ui.widgets.PersonalizationMessagesScreen
 
 private const val EXHIBIT_CUSTOMER = "exhibit"
 
-/** Reads of an exhibit, gone with it. */
-private class ExhibitStorage : ShopStorage {
+/** What an exhibit keeps, gone with it. */
+internal class ExhibitStorage : ShopStorage {
     private val values = mutableMapOf<String, String>()
     override fun read(key: String): String? = values[key]
     override fun write(key: String, value: String) {

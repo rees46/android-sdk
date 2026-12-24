@@ -37,17 +37,21 @@ internal suspend fun <T> ShopSession.loadFor(openedFor: String?, load: suspend (
     return answer
 }
 
-/** What the messages screens need of the shop ([DemoShop]). */
-internal interface MessagesHost {
+/** What the screens of a signed-in customer need of the shop ([DemoShop]). */
+internal interface CustomerHost {
     val context: Context
     val shopId: String
     val session: ShopSession
-    val inbox: ShopInbox
     fun open(route: ShopRoute)
     fun close()
 
     /** [screen] leaves the stack wherever it is in it. */
     fun remove(screen: ShopScreen)
+}
+
+/** What the messages screens need besides. */
+internal interface MessagesHost : CustomerHost {
+    val inbox: ShopInbox
 }
 
 /**

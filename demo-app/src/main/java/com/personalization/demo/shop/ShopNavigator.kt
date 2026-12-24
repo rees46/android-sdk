@@ -25,12 +25,14 @@ internal sealed class ShopRoute {
     object Profile : ShopRoute()
     object Messages : ShopRoute()
     data class MessageGroup(val id: String) : ShopRoute()
+    object Reviews : ShopRoute()
+    object NewReview : ShopRoute()
 
     /**
      * Code of the screen for popups v3 (`sdk.popups.screenOpened`). `null` — the screen reports its own:
-     * the kit's account, favorites, subscriptions, orders, login, registration, profile edit and messages screens send
-     * `account`, `favorites`, `subscriptions`, `orders`, `order`, `login`, `registration`, `profile`, `messages` and
-     * `message_group` themselves on every showing.
+     * the kit's account, favorites, subscriptions, orders, login, registration, profile edit, messages and reviews
+     * screens send `account`, `favorites`, `subscriptions`, `orders`, `order`, `login`, `registration`, `profile`,
+     * `messages`, `message_group`, `reviews` and `new_review` themselves on every showing.
      */
     val screen: String?
         get() = when (this) {
@@ -50,6 +52,8 @@ internal sealed class ShopRoute {
             Profile -> null
             Messages -> null
             is MessageGroup -> null
+            Reviews -> null
+            NewReview -> null
         }
 
     /** Three strings per route, so the stack fits a plain string list in the saved state. */
@@ -70,6 +74,8 @@ internal sealed class ShopRoute {
         Profile -> listOf(PROFILE, "", "")
         Messages -> listOf(MESSAGES, "", "")
         is MessageGroup -> listOf(MESSAGE_GROUP, id, "")
+        Reviews -> listOf(REVIEWS, "", "")
+        NewReview -> listOf(NEW_REVIEW, "", "")
     }
 
     companion object {
@@ -89,6 +95,8 @@ internal sealed class ShopRoute {
         private const val PROFILE = "profile"
         private const val MESSAGES = "messages"
         private const val MESSAGE_GROUP = "message_group"
+        private const val REVIEWS = "reviews"
+        private const val NEW_REVIEW = "new_review"
 
         fun of(fields: List<String>): ShopRoute? = when (fields.getOrNull(0)) {
             HOME -> Home
@@ -107,6 +115,8 @@ internal sealed class ShopRoute {
             PROFILE -> Profile
             MESSAGES -> Messages
             MESSAGE_GROUP -> MessageGroup(fields[1])
+            REVIEWS -> Reviews
+            NEW_REVIEW -> NewReview
             else -> null
         }
     }

@@ -144,6 +144,15 @@ internal data class ServerOrderItem(
     val quantity: Int
 )
 
+/** A product of an order, once per order: what a review is left on. [name] is empty when the order has none. */
+internal data class OrderedProduct(
+    val order: String,
+    val product: String,
+    val name: String,
+    val imageUrl: String?,
+    val cancelled: Boolean = false
+)
+
 /** The customer's orders on the server. Throws when they do not come. */
 internal interface OrdersServer {
     suspend fun orders(): List<ServerOrder>
@@ -243,6 +252,20 @@ internal class ShopOrders(
     }
 
     suspend fun load(): List<PersonalizationOrder> {
+        val entries = entries()
+        lines = entries.associate { it.order.id to it.lines }
+        last = entries.map { it.order }
+        return last
+    }
+
+    /** The products of the same orders, newest first, for the reviews ([ShopReviews]); the last load stays as it is. */
+    suspend fun products(): List<OrderedProduct> = entries().flatMap { entry ->
+        entry.order.items.distinctBy { it.id }.map { item ->
+            OrderedProduct(entry.order.id, item.id, item.name.toString(), item.imageUrl, entry.cancelled)
+        }
+    }
+
+    private suspend fun entries(): List<Entry> {
         val placed = history.orders
         val local = placed.map { order -> Entry(order.toOrder(), order.lines, order.placedAt) }
         val byId = placed.associateBy { it.id }
@@ -260,13 +283,10 @@ internal class ShopOrders(
         }.orEmpty()
         val ids = remote.map { it.order.id }.toSet()
         // Newest first; an order without a date stays after those with one, in its place.
-        val entries = (remote + local.filterNot { it.order.id in ids })
+        return (remote + local.filterNot { it.order.id in ids })
             .withIndex()
             .sortedWith(compareByDescending<IndexedValue<Entry>> { it.value.time ?: Long.MIN_VALUE }.thenBy { it.index })
             .map { it.value }
-        lines = entries.associate { it.order.id to it.lines }
-        last = entries.map { it.order }
-        return last
     }
 
     /** An order of the last load, or one placed on the device (a restored screen before any load). */
@@ -277,7 +297,12 @@ internal class ShopOrders(
     fun linesOf(id: String): List<CartLine> =
         lines[id] ?: history.orders.firstOrNull { it.id == id }?.lines.orEmpty()
 
-    private class Entry(val order: PersonalizationOrder, val lines: List<CartLine>, val time: Long?)
+    private class Entry(
+        val order: PersonalizationOrder,
+        val lines: List<CartLine>,
+        val time: Long?,
+        val cancelled: Boolean = false
+    )
 
     private fun LocalOrder.toOrder(): PersonalizationOrder {
         val units = lines.sumOf { it.quantity }
@@ -402,7 +427,7 @@ internal class ShopOrders(
                 quantity = item.quantity.coerceIn(1, MAX_QUANTITY)
             )
         }
-        return Entry(order, repeatable, time?.millis)
+        return Entry(order, repeatable, time?.millis, cancelled = kind.word == CANCELLED_TEXT)
     }
 
     internal companion object {
@@ -413,6 +438,8 @@ internal class ShopOrders(
         fun itemsText(units: Int): String = if (units == 1) "1 item" else "$units items"
     }
 }
+
+private const val CANCELLED_TEXT = "Cancelled"
 
 /** What a status of the server means on the orders screen: the tab, the colour and the word before the date. */
 internal data class OrderKind(val finished: Boolean, val status: PersonalizationOrderCard.Status, val word: String)
@@ -427,7 +454,7 @@ internal fun orderKind(status: String?): OrderKind {
     val key = value.lowercase(Locale.ROOT)
     return when {
         key in setOf("delivered", "completed", "received") -> OrderKind(true, PersonalizationOrderCard.Status.SUCCESS, "Received")
-        key.startsWith("cancel") -> OrderKind(true, PersonalizationOrderCard.Status.WARNING, "Cancelled")
+        key.startsWith("cancel") -> OrderKind(true, PersonalizationOrderCard.Status.WARNING, CANCELLED_TEXT)
         value.isEmpty() || key in setOf("new", "created") -> OrderKind(false, PersonalizationOrderCard.Status.INFO, "Placed")
         else -> OrderKind(false, PersonalizationOrderCard.Status.INFO, capitalized(value.replace('_', ' ')))
     }
@@ -477,7 +504,8 @@ private fun capitalized(text: String): String = text.replaceFirstChar { it.title
 /**
  * Orders (Figma, page PersonalAccount: Orders): the kit's orders screen, its loader the shop's backend
  * ([ShopOrders]). A card opens the order's details, a product its page, "Place an order" of no orders goes back to
- * Home. No "Rate products" on the cards: reviews are the next section. It reports its own code `orders`.
+ * Home. No "Rate products" on the cards: the reviews are a screen of their own, from Account. It reports its own code
+ * `orders`.
  */
 internal class ShopOrdersList(private val shop: DemoShop) : ShopScreen {
 
