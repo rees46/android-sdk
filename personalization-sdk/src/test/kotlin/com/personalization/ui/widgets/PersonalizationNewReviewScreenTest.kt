@@ -233,6 +233,14 @@ class PersonalizationNewReviewScreenTest {
     }
 
     @Test
+    fun `ok on a product between goes to the one after it`() {
+        val screen = shown { startItemId = "b" }
+        screen.sendRated()
+        answer(Ok)
+        assertEquals("c", screen.current?.id)
+    }
+
+    @Test
     fun `ok on the last product goes to the one before it, on the only one the screen is done`() {
         val screen = shown("a", "b") { startItemId = "b" }
         screen.sendRated()
