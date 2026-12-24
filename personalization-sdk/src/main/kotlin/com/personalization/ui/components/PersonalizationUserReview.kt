@@ -15,6 +15,9 @@ import com.personalization.R
  * товар ([PersonalizationReviewedProduct]), звёзды SM слева и дата с временем 14/20 Text/Secondary
  * справа, рекомендация, части с подписями и фото. Любой части может не быть. Отзыв другого покупателя
  * о товаре — [PersonalizationProductReview].
+ *
+ * Статус модерации ([statusText]) — добавка кита, в макете его нет: [PersonalizationStatus] SM своей строкой между
+ * звёздами с датой и рекомендацией, тоже через 12. Без текста вид прежний.
  */
 class PersonalizationUserReview @JvmOverloads constructor(
     context: Context,
@@ -29,6 +32,7 @@ class PersonalizationUserReview @JvmOverloads constructor(
     private val timeView = PersonalizationTextView(context)
     private val dateRow = LinearLayout(context)
     private val ratingRow: PersonalizationWrapRow
+    private val statusView = PersonalizationStatus(context)
     private val body = PersonalizationReviewBody(context, kitDimen(R.dimen.personalization_spacing_lg))
 
     /** Картинка товара: хост грузит её в `productImage.imageView`. */
@@ -79,6 +83,22 @@ class PersonalizationUserReview @JvmOverloads constructor(
             field = value
             timeView.text = value
             applyRatingRow()
+        }
+
+    /** Статус модерации словами («On moderation»). `null` или пусто — без строки статуса. */
+    var statusText: CharSequence? = null
+        set(value) {
+            field = value
+            statusView.text = value
+            statusView.isVisible = !value.isNullOrEmpty()
+            applyGaps()
+        }
+
+    /** Цвет точки у [statusText]. */
+    var status: PersonalizationStatus.Status = PersonalizationStatus.Status.INFO
+        set(value) {
+            field = value
+            statusView.status = value
         }
 
     /** Рекомендация словами. `null` — без неё. */
@@ -145,6 +165,11 @@ class PersonalizationUserReview @JvmOverloads constructor(
             addView(dateRow)
         }
         addView(ratingRow, match())
+
+        statusView.size = PersonalizationStatus.Size.SM
+        statusView.status = status
+        statusView.isVisible = false
+        addView(statusView, match())
 
         body.onPartsChanged = ::applyGaps
         addView(body, match())

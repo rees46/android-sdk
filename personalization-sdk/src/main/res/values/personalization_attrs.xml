@@ -172,6 +172,15 @@
         <attr name="shop_id" />
     </declare-styleable>
 
+    <!-- Отзывы кабинета (список и новый отзыв): shop_id нужен только для кода экрана попапов v3. -->
+    <declare-styleable name="PersonalizationReviewsScreen">
+        <attr name="shop_id" />
+    </declare-styleable>
+
+    <declare-styleable name="PersonalizationNewReviewScreen">
+        <attr name="shop_id" />
+    </declare-styleable>
+
     <!-- Вход и регистрация по коду из SMS: shop_id нужен только для кода экрана попапов v3. -->
     <declare-styleable name="PersonalizationLoginScreen">
         <attr name="shop_id" />
