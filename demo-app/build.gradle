@@ -77,7 +77,7 @@ android {
 
     testOptions {
         unitTests {
-            // The tests of the shop's stack build the real kit screens.
+            // The tests of the shop's Home and stack build the real kit widgets and screens.
             includeAndroidResources = true
         }
     }
@@ -140,5 +140,6 @@ dependencies {
     // The orders of `orders/by_user` as the SDK reads them: Gson leaves 0 in a number the answer lacks.
     testImplementation 'com.google.code.gson:gson:2.11.0'
     testImplementation 'org.robolectric:robolectric:4.12.1'
+    testImplementation 'io.mockk:mockk:1.13.11'
 }
 

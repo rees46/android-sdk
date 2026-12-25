@@ -39,6 +39,12 @@ import com.personalization.ui.widgets.PersonalizationListingScreen
 /** Recommender block of the demo shop (c1140c…) that has products: "Популярные" on home and on a product. */
 internal const val SHOP_BLOCK_CODE = "e6249bb15043644bf25b135006149962"
 
+/**
+ * Banner group of Home: in-app popups v3 with the `inline` layout. The group is made in the shop's dashboard,
+ * Storefront → Popups → Banner groups («Витрина → Попапы → Группы баннеров»), its banners are popups of it.
+ */
+internal const val SHOP_BANNER_GROUP_CODE = "mntest"
+
 /** Product page blocks driven by the product (`item`): "Похожие" and "С этим товаром также покупают". */
 internal const val SIMILAR_BLOCK_CODE = "007b87897f244b2a2a123567b3242a4b"
 internal const val ALSO_BOUGHT_BLOCK_CODE = "fa6e8cd83434273dd8d47293329e00dd"
