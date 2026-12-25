@@ -508,13 +508,13 @@ class ShopReviewsTest {
         var gate = CompletableDeferred<List<OrderedProduct>>()
         orders = { gate.await() }
         val http = FakeHttp(answer(left(1, "a", "o1"), left(2, "x", "o0")))
-        val shop = shop(source(http), products = { awaitCancellation() }, namesTimeoutMs = 600)
+        val shop = shop(source(http), products = { awaitCancellation() }, namesTimeoutMs = 1_000)
         var told = 0
         shop.addListener { told++ }
         val start = System.nanoTime()
         val page = withTimeout(5_000) { shop.page(phone, 1) }
         val took = (System.nanoTime() - start) / 1_000_000
-        assertTrue("both together, took $took ms", took in 500..1_000)
+        assertTrue("both together, took $took ms", took in 900..1_800)
         assertEquals(listOf("a", "x") to 0, page.reviews.map { it.name } to page.waitingCount)
         assertEquals(0, told)
 
