@@ -124,7 +124,8 @@ class PersonalizationNewReviewScreen @JvmOverloads constructor(
     /**
      * Товары, которые ждут отзыва, по порядку показа; повторы `id` убираются. Читается то, что в форме сейчас: без
      * отправленных. Тот же список, заданный ещё раз (хост на Compose задаёт его на каждой рекомпозиции), ничего не
-     * меняет — и отправленный товар не возвращает.
+     * меняет. Отправленный товар не возвращает и изменённый список: хост мог собрать его до отправки. Снова он покажется
+     * только в форме, начатой заново другим инстансом или [shopId].
      */
     var items: List<PersonalizationReviewItem>
         get() = shownItems
@@ -340,6 +341,9 @@ class PersonalizationNewReviewScreen @JvmOverloads constructor(
 
     private val drafts = mutableMapOf<String, Draft>()
 
+    // Отправленные из этой формы: в списках хоста их больше не видно, до [startOver].
+    private val sentIds = mutableSetOf<String>()
+
     /** Показанный товар; `null` — товаров нет. */
     internal var current: PersonalizationReviewItem? = null
         private set
@@ -500,6 +504,7 @@ class PersonalizationNewReviewScreen @JvmOverloads constructor(
         adding = false
         pendingItems = null
         drafts.clear()
+        sentIds.clear()
         started = false
         current = null
         dismissKeyboard()
@@ -543,7 +548,7 @@ class PersonalizationNewReviewScreen @JvmOverloads constructor(
     private fun applyItems(value: List<PersonalizationReviewItem>) {
         val before = shownItems
         val shown = current
-        shownItems = value.distinctBy { it.id }
+        shownItems = value.distinctBy { it.id }.filterNot { it.id in sentIds }
         val next = if (started && shown != null) {
             val near = before.indexOfFirst { it.id == shown.id }
             // Ближайший по прежнему порядку, из равных — следующий.
@@ -642,10 +647,10 @@ class PersonalizationNewReviewScreen @JvmOverloads constructor(
         // Следующий встал на место отправленного; последнего не осталось — предыдущий.
         val next = left.getOrNull(index) ?: left.lastOrNull()
         shownItems = left
+        sentIds += item.id
         drafts.remove(item.id)
         show(next)
-        // Список, пришедший за время отправки, мог быть собран до неё: отправленный товар в нём не нужен.
-        pending?.let { list -> applyItems(list.filterNot { it.id == item.id }) }
+        pending?.let(::applyItems)
         scroll.scrollTo(0, 0)
         // С экрана ушли: показывать и звать уже некого.
         if (!isAttachedToWindow) return

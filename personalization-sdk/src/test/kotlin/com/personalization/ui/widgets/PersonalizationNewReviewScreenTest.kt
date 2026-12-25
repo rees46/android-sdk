@@ -387,6 +387,28 @@ class PersonalizationNewReviewScreenTest {
     }
 
     @Test
+    fun `what was sent does not come back with another list either, also after the last one, until the form starts over`() {
+        val screen = shown("a", "b")
+        screen.sendRated()
+        answer(Ok)
+        val renamed = items("a") + PersonalizationReviewItem("b", "Another name")
+        screen.items = renamed
+        assertEquals(listOf("b"), screen.ids())
+        assertEquals("Another name", screen.product.name.toString())
+        screen.sendRated()
+        screen.items = items("a", "b")
+        answer(Ok)
+        assertEquals(listOf("submitted a", "submitted b", "finished"), events)
+        screen.items = renamed
+        assertTrue(screen.ids().isEmpty())
+        assertTrue(screen.doneState.isVisibleOnScreen())
+        screen.items = renamed + items("c")
+        assertEquals(listOf("c"), screen.ids())
+        screen.attach(screensSdk(mutableListOf()))
+        assertEquals(listOf("a", "b", "c"), screen.ids())
+    }
+
+    @Test
     fun `a list that comes while sending waits for the answer`() {
         val screen = shown()
         screen.sendRated()
