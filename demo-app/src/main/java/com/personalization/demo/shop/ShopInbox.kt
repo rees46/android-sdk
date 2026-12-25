@@ -74,7 +74,9 @@ internal fun inboxSourceOf(secret: String?, server: (secret: String) -> InboxSou
 /**
  * The messages read on this device: their ids by customer, the last [LIMIT] of each. The storage is the shop's own; the
  * key has a hash of the customer and never the phone itself. Kept because it is not known whether `track/opened`
- * changes `statistics.opened` of the list. A stored value that does not parse is nothing read.
+ * changes `statistics.opened` of the list. A stored value that does not parse (or is not a string) is nothing read. One
+ * that cannot be read is not that but unknown: what is read meanwhile stays in memory and nothing is written over it;
+ * every next call tries again and then puts both together.
  */
 internal class InboxReads(
     private val storage: ShopStorage,
@@ -84,30 +86,60 @@ internal class InboxReads(
     private var customer: String? = null
     private var ids = linkedSetOf<String>()
 
+    // What is on the device could not be read: [ids] are only those of this launch.
+    private var unknown = false
+
+    // Read while it was so, by customer.
+    private val unsaved = mutableMapOf<String, Set<String>>()
+
     fun has(customer: String, id: String): Boolean = id in of(customer)
 
     fun add(customer: String, read: Collection<String>) {
-        val known = of(customer)
-        if (!known.addAll(read)) return
-        val kept = known.toList().takeLast(LIMIT)
-        ids = LinkedHashSet(kept)
-        storage.write(keyOf(shopId, customer), JSONArray(kept).toString())
+        if (of(customer).addAll(read)) keep(customer)
+    }
+
+    /** The last [LIMIT] of [ids], on the device too — unless what it has is unknown. */
+    private fun keep(customer: String) {
+        ids = LinkedHashSet(ids.toList().takeLast(LIMIT))
+        if (unknown) {
+            unsaved[customer] = LinkedHashSet(ids)
+        } else {
+            storage.write(keyOf(shopId, customer), JSONArray(ids.toList()).toString())
+            unsaved.remove(customer)
+        }
     }
 
     private fun of(customer: String): LinkedHashSet<String> {
-        if (this.customer != customer) {
-            ids = load(customer)
+        if (this.customer != customer || unknown) {
+            val again = this.customer == customer
+            val stored = load(customer, quiet = again)
             this.customer = customer
+            unknown = stored == null
+            ids = LinkedHashSet(stored.orEmpty())
+            val merged = ids.addAll(unsaved[customer].orEmpty())
+            if (merged && !unknown) keep(customer)
         }
         return ids
     }
 
-    private fun load(customer: String): LinkedHashSet<String> = try {
-        val array = JSONArray(storage.read(keyOf(shopId, customer)) ?: "[]")
-        (0 until array.length()).mapTo(linkedSetOf()) { array.getString(it) }
-    } catch (error: Exception) {
-        log("messages: the read ones cannot be read back (${error.javaClass.simpleName}), none is")
-        linkedSetOf()
+    /** `null` — what is on the device cannot be read now; [quiet] — it has been logged. */
+    private fun load(customer: String, quiet: Boolean): Set<String>? {
+        val text = try {
+            storage.read(keyOf(shopId, customer))
+        } catch (error: ClassCastException) {
+            log("messages: the stored read ones are not a string, none is")
+            null
+        } catch (error: Exception) {
+            if (!quiet) log("messages: the read ones cannot be read (${error.javaClass.simpleName}), nothing is written over them")
+            return null
+        } ?: return emptySet()
+        return try {
+            val array = JSONArray(text)
+            (0 until array.length()).mapTo(linkedSetOf()) { array.getString(it) }
+        } catch (error: Exception) {
+            log("messages: the read ones do not parse (${error.javaClass.simpleName}), none is")
+            emptySet()
+        }
     }
 
     companion object {

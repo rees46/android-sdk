@@ -390,6 +390,30 @@ class ShopInboxTest {
         assertFalse(logs.single().contains(phone))
     }
 
+    @Test
+    fun `a record that cannot be read is not written over, what is read meanwhile joins it later`() {
+        InboxReads(storage, "shop-1").add(phone, listOf("old"))
+        val stored = storage.values.toMap()
+        var failing = true
+        val reads = InboxReads(object : ShopStorage by storage {
+            override fun read(key: String): String? = if (failing) throw IllegalStateException("$key of $phone") else storage.read(key)
+        }, "shop-1", log = { logs += it })
+        reads.add(phone, listOf("new"))
+        assertEquals("untouched", stored, storage.values)
+        assertTrue("of this launch", reads.has(phone, "new"))
+        assertFalse(reads.has(phone, "old"))
+        assertEquals("told once, without the phone", 1, logs.count { phone !in it })
+        assertEquals(1, logs.size)
+        // Another customer in between forgets nothing of it.
+        assertFalse(reads.has("70000000000", "new"))
+        assertTrue(reads.has(phone, "new"))
+
+        failing = false
+        assertTrue(reads.has(phone, "old") && reads.has(phone, "new"))
+        val next = InboxReads(storage, "shop-1")
+        assertTrue("both on the device", next.has(phone, "old") && next.has(phone, "new"))
+    }
+
     // --- The stub -------------------------------------------------------------------------------------------
 
     @Test
