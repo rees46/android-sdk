@@ -168,6 +168,113 @@
       "expect": { "error": { "type": "http", "code": 402 } }
     },
     {
+      "name": "sendCode: секрет, телефон как есть и event, из служебных полей — только shop_id",
+      "call": { "namespace": "loyalty", "method": "sendCode",
+                "args": { "shopSecret": "secret-1", "phone": "+7 (999) 123-45-67", "event": "login" } },
+      "request": { "method": "POST", "path": "loyalty/otp/send",
+                   "body": { "shop_secret": "secret-1", "identifier": "+7 (999) 123-45-67", "event": "login" },
+                   "commonFields": [ "shop_id" ] }
+    },
+    {
+      "name": "checkCode: секрет, телефон как есть, event и код, из служебных полей — только shop_id",
+      "call": { "namespace": "loyalty", "method": "checkCode",
+                "args": { "shopSecret": "secret-1", "phone": "79991234567", "event": "registration", "code": "1234" } },
+      "request": { "method": "GET", "path": "loyalty/otp/check",
+                   "query": { "shop_secret": "secret-1", "identifier": "79991234567", "event": "registration", "code": "1234" },
+                   "commonFields": [ "shop_id" ] }
+    },
+    {
+      "name": "sendCode с пустым shopSecret",
+      "call": { "namespace": "loyalty", "method": "sendCode", "args": { "shopSecret": "", "phone": "79991234567", "event": "login" } },
+      "error": { "type": "invalidArgument" }
+    },
+    {
+      "name": "sendCode с пустым phone",
+      "call": { "namespace": "loyalty", "method": "sendCode", "args": { "shopSecret": "secret-1", "phone": "", "event": "login" } },
+      "error": { "type": "invalidArgument" }
+    },
+    {
+      "name": "sendCode с пустым event",
+      "call": { "namespace": "loyalty", "method": "sendCode", "args": { "shopSecret": "secret-1", "phone": "79991234567", "event": "" } },
+      "error": { "type": "invalidArgument" }
+    },
+    {
+      "name": "sendCode: event не из [a-z0-9_]+",
+      "call": { "namespace": "loyalty", "method": "sendCode", "args": { "shopSecret": "secret-1", "phone": "79991234567", "event": "Login" } },
+      "error": { "type": "invalidArgument" }
+    },
+    {
+      "name": "checkCode с пустым shopSecret",
+      "call": { "namespace": "loyalty", "method": "checkCode",
+                "args": { "shopSecret": "", "phone": "79991234567", "event": "login", "code": "1234" } },
+      "error": { "type": "invalidArgument" }
+    },
+    {
+      "name": "checkCode с пустым phone",
+      "call": { "namespace": "loyalty", "method": "checkCode",
+                "args": { "shopSecret": "secret-1", "phone": "", "event": "login", "code": "1234" } },
+      "error": { "type": "invalidArgument" }
+    },
+    {
+      "name": "checkCode: event не из [a-z0-9_]+",
+      "call": { "namespace": "loyalty", "method": "checkCode",
+                "args": { "shopSecret": "secret-1", "phone": "79991234567", "event": "sign in", "code": "1234" } },
+      "error": { "type": "invalidArgument" }
+    },
+    {
+      "name": "checkCode с пустым code",
+      "call": { "namespace": "loyalty", "method": "checkCode",
+                "args": { "shopSecret": "secret-1", "phone": "79991234567", "event": "login", "code": "" } },
+      "error": { "type": "invalidArgument" }
+    },
+    {
+      "name": "sendCode — код отправлен",
+      "call": { "namespace": "loyalty", "method": "sendCode", "args": { "shopSecret": "secret-1", "phone": "79991234567", "event": "login" } },
+      "response": { "status": 200, "body": { "status": "success" } },
+      "expect": { "result": null }
+    },
+    {
+      "name": "sendCode — 400, в магазине не настроена SMS-рассылка",
+      "call": { "namespace": "loyalty", "method": "sendCode", "args": { "shopSecret": "secret-1", "phone": "79991234567", "event": "login" } },
+      "response": { "status": 400,
+                    "body": { "status": "error", "message": "Transactional campaign for SMS notifications is not configured" } },
+      "expect": { "error": { "type": "http", "code": 400 } }
+    },
+    {
+      "name": "sendCode — 403, неверный секрет: тело пустое",
+      "call": { "namespace": "loyalty", "method": "sendCode", "args": { "shopSecret": "secret-1", "phone": "79991234567", "event": "login" } },
+      "response": { "status": 403 },
+      "expect": { "error": { "type": "http", "code": 403 } }
+    },
+    {
+      "name": "checkCode — код верный",
+      "call": { "namespace": "loyalty", "method": "checkCode",
+                "args": { "shopSecret": "secret-1", "phone": "79991234567", "event": "login", "code": "1234" } },
+      "response": { "status": 200, "body": { "status": "success" } },
+      "expect": { "result": true }
+    },
+    {
+      "name": "checkCode — 400, код неверный: false, не ошибка",
+      "call": { "namespace": "loyalty", "method": "checkCode",
+                "args": { "shopSecret": "secret-1", "phone": "79991234567", "event": "login", "code": "0000" } },
+      "response": { "status": 400, "body": { "status": "error", "message": "Value of `code` is not correct" } },
+      "expect": { "result": false }
+    },
+    {
+      "name": "checkCode — 400, сервер не принял телефон: ошибка, не неверный код",
+      "call": { "namespace": "loyalty", "method": "checkCode",
+                "args": { "shopSecret": "secret-1", "phone": "0000000000", "event": "login", "code": "1234" } },
+      "response": { "status": 400, "body": { "status": "error", "message": "Parameter `identifier` is missing or empty" } },
+      "expect": { "error": { "type": "http", "code": 400 } }
+    },
+    {
+      "name": "checkCode — 403, неверный секрет: тело пустое",
+      "call": { "namespace": "loyalty", "method": "checkCode",
+                "args": { "shopSecret": "secret-1", "phone": "79991234567", "event": "login", "code": "1234" } },
+      "response": { "status": 403 },
+      "expect": { "error": { "type": "http", "code": 403 } }
+    },
+    {
       "name": "2xx со status error",
       "call": { "namespace": "loyalty", "method": "getPromotions", "args": {} },
       "response": { "status": 200, "body": { "status": "error", "message": "Something went wrong" } },

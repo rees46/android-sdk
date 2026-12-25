@@ -11,9 +11,10 @@ import com.personalization.core.SdkException
 
 /**
  * The loyalty program on the customer's side — the `loyalty` namespace: `sdk.loyalty.join(phone)`,
- * `getStatus(phone)`, `getPromotions()`. The SDK never sends the shop's secret: [join] and [getStatus]
- * answer only for a shop that allows the loyalty methods from the front end (otherwise `403`), and
- * [getPromotions] finds the customer by the device's `did`.
+ * `getStatus(phone)`, `getPromotions()`, and the one-time codes of a sign-in by SMS, [sendCode] and
+ * [checkCode]. [join] and [getStatus] send no shop's secret: they answer only for a shop that allows the
+ * loyalty methods from the front end (otherwise `403`), and [getPromotions] finds the customer by the
+ * device's `did`. [sendCode] and [checkCode] are server methods: they take the shop's secret.
  *
  * For the Flutter and React Native bridges: it runs on the new core only (`Rees46.initializeBridge`). On
  * an instance of the legacy core every call fails with [SdkError.NotInitialized] without a request.
@@ -67,6 +68,36 @@ interface LoyaltyApi {
         currentTime: String? = null,
     ): List<LoyaltyPromotion>
 
+    /**
+     * Sends [phone] an SMS with a one-time code (`POST /loyalty/otp/send`) for [event] — `login`,
+     * `registration` or another event of the shop's own; [checkCode] then checks the code with the same
+     * [event]. The phone goes as it is: the server keeps its digits only. Success has no value. The shop needs
+     * a transactional SMS campaign: without one the server answers `400`.
+     *
+     * A server method: it takes the shop's secret key, [shopSecret], which the caller passes and the SDK
+     * neither keeps nor writes to the log or hands to the app's network logger. The request carries `shop_id`
+     * and none of the device's fields. A secret in an app's binary gives whoever unpacks it the shop's server
+     * access: an app with a backend of its own asks it for the codes instead.
+     *
+     * @throws SdkException with [SdkError.InvalidArgument] for an empty [shopSecret], [phone] or [event], or an
+     * [event] not of `a-z`, `0-9` and `_`, before any request; [SdkError.Http] `403` for a wrong secret, `400`
+     * for a phone without digits or a shop without the SMS campaign; otherwise as [LoyaltyApi] says.
+     */
+    suspend fun sendCode(shopSecret: String, phone: String, event: String)
+
+    /**
+     * Checks the one-time [code] that [sendCode] sent [phone] for [event] (`GET /loyalty/otp/check`): `true` —
+     * the code is right; `false` — it is not (the server's `400` that says the code is not correct). Any other
+     * answer is the call's failure. The phone goes as it is.
+     *
+     * A server method, as [sendCode]: [shopSecret] goes nowhere but the request.
+     *
+     * @throws SdkException with [SdkError.InvalidArgument] for an empty [shopSecret], [phone], [event] or [code],
+     * or an [event] not of `a-z`, `0-9` and `_`, before any request; [SdkError.Http] `403` for a wrong secret,
+     * `400` for a phone without digits; otherwise as [LoyaltyApi] says.
+     */
+    suspend fun checkCode(shopSecret: String, phone: String, event: String, code: String): Boolean
+
     /** [join] for Java and for code outside coroutines: [listener] gets its result once, on the main thread. */
     fun join(
         phone: String,
@@ -88,4 +119,10 @@ interface LoyaltyApi {
         currentTime: String?,
         listener: CompletionListener<List<LoyaltyPromotion>>,
     )
+
+    /** [sendCode] for Java and for code outside coroutines: [listener] gets its result once, on the main thread. */
+    fun sendCode(shopSecret: String, phone: String, event: String, listener: CompletionListener<Unit>)
+
+    /** [checkCode] for Java and for code outside coroutines: [listener] gets its result once, on the main thread. */
+    fun checkCode(shopSecret: String, phone: String, event: String, code: String, listener: CompletionListener<Boolean>)
 }

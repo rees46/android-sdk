@@ -16,6 +16,9 @@ import com.personalization.R
  * Источник: Figma Mobile SDK UI Kit, фрейм Checkbox with Label (205:10151).
  * Зазор 8, подпись обычного начертания 16/20 (MD) или 14/20 (SM); в disabled
  * подпись уходит в Text/Hint. Чекбокс в обоих размерах один и тот же.
+ * Длинная подпись переносится по строкам, чекбокс стоит по центру первой: строка в sp, чекбокс 20 dp, и при
+ * крупном шрифте строка выше — чекбокс сдвинут на `(строка − 20) / 2` от верха; при мелком ниже — подпись сдвинута
+ * так же. Однострочная подпись при любом масштабе — по центру чекбокса, как раньше.
  */
 class PersonalizationCheckboxWithLabel @JvmOverloads constructor(
     context: Context,
@@ -55,9 +58,16 @@ class PersonalizationCheckboxWithLabel @JvmOverloads constructor(
             checkbox.onCheckedChange = value
         }
 
+    /** Для экранов кита: любая смена состояния, и нажатием, и кодом хоста. */
+    internal var onStateChanged: ((PersonalizationCheckbox.CheckState) -> Unit)?
+        get() = checkbox.onStateChanged
+        set(value) {
+            checkbox.onStateChanged = value
+        }
+
     init {
         orientation = HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
+        gravity = Gravity.TOP
         isClickable = true
 
         addView(checkbox)
@@ -75,6 +85,15 @@ class PersonalizationCheckboxWithLabel @JvmOverloads constructor(
     }
 
     private fun applySize() = label.kitText(size.textSizeSp, size.lineHeightSp)
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        // Центр чекбокса — на центре первой строки подписи.
+        checkbox.measure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+        val shift = label.lineHeight - checkbox.measuredHeight
+        (checkbox.layoutParams as LayoutParams).topMargin = (shift / 2).coerceAtLeast(0)
+        (label.layoutParams as LayoutParams).topMargin = (-shift / 2).coerceAtLeast(0)
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
 
     override fun getAccessibilityClassName(): CharSequence = CheckBox::class.java.name
 

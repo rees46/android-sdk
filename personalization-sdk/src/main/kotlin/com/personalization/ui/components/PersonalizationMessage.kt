@@ -12,6 +12,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
+import android.widget.Button
 import android.widget.LinearLayout
 import androidx.core.graphics.PathParser
 import androidx.core.view.ViewCompat
@@ -63,6 +64,14 @@ class PersonalizationMessage @JvmOverloads constructor(
             timeView.isVisible = !value.isNullOrEmpty()
         }
 
+    /** Нажатие на сообщение: всё облачко — кнопка, и для чтеца экрана. `null` — сообщение не нажимается. */
+    var onClick: (() -> Unit)? = null
+        set(value) {
+            field = value
+            if (value == null) setOnClickListener(null) else setOnClickListener { onClick?.invoke() }
+            isClickable = value != null
+        }
+
     init {
         titleView.kitText(12, 16, emphasized = true)
         titleView.kitTextColor(R.color.personalization_text_primary)
@@ -86,6 +95,9 @@ class PersonalizationMessage @JvmOverloads constructor(
         }
         ViewCompat.setScreenReaderFocusable(this, true)
     }
+
+    override fun getAccessibilityClassName(): CharSequence =
+        if (isClickable) Button::class.java.name else super.getAccessibilityClassName()
 
     private fun wrap() = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
 

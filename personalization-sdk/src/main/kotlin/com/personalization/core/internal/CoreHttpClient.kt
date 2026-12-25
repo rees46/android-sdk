@@ -161,22 +161,31 @@ internal class CoreHttpClient(
 
     /**
      * [request] as it goes; [loggedUrl] and [body] as the app's network logger gets them — the request's own
-     * unless it carries the shop's secret ([buildSecret]).
+     * unless it carries the shop's secret ([build]).
      */
     private class Built(val request: Request, val body: String?, val loggedUrl: String = request.url.toString())
 
     /** A request with the shop's secret: `shop_id` and the method's fields only, the secret hidden from the network logger. */
     private fun buildSecret(method: NetworkMethod, params: JSONObject, phase: Phase): Built {
         params.put(UserBasicParams.SHOP_ID, settings.getShopId())
-        val built = build(method, params, phase, commonFields = false)
-        val hidden = JSONObject(params.toString()).apply { if (has(SHOP_SECRET)) put(SHOP_SECRET, HIDDEN) }
+        return build(method, params, phase, commonFields = false)
+    }
+
+    /**
+     * The request of [params], and as the network logger gets it: a request whose fields carry the shop's
+     * secret — a server method of a namespace, or an old method with the secret on this core — has it hidden.
+     */
+    private fun build(method: NetworkMethod, params: JSONObject, phase: Phase, commonFields: Boolean): Built {
+        val built = buildRequest(method, params, phase, commonFields)
+        if (!params.has(SHOP_SECRET)) return built
+        val hidden = JSONObject(params.toString()).put(SHOP_SECRET, HIDDEN)
         val loggedUrl = built.request.url.newBuilder().apply {
             if (built.request.url.queryParameter(SHOP_SECRET) != null) setQueryParameter(SHOP_SECRET, HIDDEN)
         }.build().toString()
         return Built(built.request, built.body?.let { hidden.toString() }, loggedUrl)
     }
 
-    private fun build(method: NetworkMethod, params: JSONObject, phase: Phase, commonFields: Boolean): Built {
+    private fun buildRequest(method: NetworkMethod, params: JSONObject, phase: Phase, commonFields: Boolean): Built {
         val fields = if (commonFields) CommonFields.addTo(params, settings) else params
         if (method.method == INIT_PATH) {
             INIT_OPTIONAL_FIELDS.forEach { key -> if (fields.optString(key).isEmpty()) fields.remove(key) }
@@ -368,7 +377,8 @@ internal class CoreHttpClient(
         const val INIT_PATH = "init"
         /** The field of the shop's secret, in the requests of the server methods that take it. */
         const val SHOP_SECRET = "shop_secret"
-        private const val HIDDEN = "<hidden>"
+        /** What the app's network logger gets in place of the shop's secret, on both cores. */
+        const val HIDDEN = "<hidden>"
         private const val USER_AGENT = "User-Agent"
         private const val RETRY_AFTER = "Retry-After"
 

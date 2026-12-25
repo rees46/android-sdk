@@ -135,6 +135,7 @@ internal class ShopHome(private val shop: DemoShop) : ShopScreen {
         actionText = ADD_TO_CART_TEXT
         onProductClick = { product -> shop.open(ShopRoute.Product(product.id)) }
         onProductAction = { product -> shop.addToCart(this, product, code) }
+        followFavorites(shop.favorites)
     }
 
     /**

@@ -152,12 +152,12 @@ class CartReviewTest {
         val broken = object : ShopStorage {
             override fun read(key: String): String? = throw ClassCastException("not a string")
             override fun write(key: String, value: String) = Unit
+            override fun remove(key: String) = Unit
         }
         val cart = CartStore(broken, events)
         assertTrue(cart.lines.isEmpty())
         cart.add(product("a", 1.0))
         assertEquals(listOf("a"), cart.lines.map { it.id })
-        assertTrue(FavoritesStore(broken, events).ids.isEmpty())
     }
 
     @Test

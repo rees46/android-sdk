@@ -75,6 +75,13 @@ android {
         }
     }
 
+    testOptions {
+        unitTests {
+            // The tests of the shop's stack build the real kit screens.
+            includeAndroidResources = true
+        }
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -130,5 +137,8 @@ dependencies {
     testImplementation 'junit:junit:4.13.2'
     // The cart store keeps its lines as JSON: the real org.json in unit tests, not the stub of android.jar.
     testImplementation 'org.json:json:20231013'
+    // The orders of `orders/by_user` as the SDK reads them: Gson leaves 0 in a number the answer lacks.
+    testImplementation 'com.google.code.gson:gson:2.11.0'
+    testImplementation 'org.robolectric:robolectric:4.12.1'
 }
 

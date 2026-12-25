@@ -86,6 +86,23 @@ class PersonalizationTextHeightTest {
     }
 
     @Test
+    fun `a toast of one line is 16 + the font + 16 as before, and each of two lines holds the font`() {
+        val one = PersonalizationToast(context).apply { text = "Copied" }
+        val font = one.paint.getFontMetricsInt(null)
+        assertEquals(context.px(16) * 2 + font, height(one))
+
+        // The server's message the demo showed, in a screen of 390 less 16 a side.
+        val two = PersonalizationToast(context).apply {
+            text = "Transactional campaign for SMS notifications is not configured"
+        }.measured(358)
+        assertEquals(2, two.lineCount)
+        for (line in 0 until 2) {
+            assertTrue("line $line holds the font", two.layout.getLineBottom(line) - two.layout.getLineTop(line) >= font)
+        }
+        assertEquals(context.px(16) * 2 + font * 2, two.measuredHeight)
+    }
+
+    @Test
     fun `components with one line of text`() {
         assertEquals(24, height(PersonalizationTag(context).apply { text = "Tag" }))
         assertEquals(24, height(PersonalizationTag(context).apply { text = "Tag"; onRemove = {} }))
@@ -108,6 +125,64 @@ class PersonalizationTextHeightTest {
         assertEquals(40, height(PersonalizationPageTitle(context).apply { text = "Title" }, 300))
         assertEquals(40, height(PersonalizationButtonGroup(context).apply { texts = listOf("A", "B") }))
         assertEquals(48, height(PersonalizationHeader(context).apply { text = "Store" }, 402))
+    }
+
+    @Test
+    fun `a long checkbox label goes on in lines, the box stays at the first one`() {
+        val row = PersonalizationCheckboxWithLabel(context).apply {
+            text = "I agree to the processing of personal data under the terms of the shop and its partners"
+        }.measured(200)
+        val box = row.getChildAt(0)
+        val label = row.getChildAt(1) as TextView
+        assertTrue("the label wraps", label.lineCount > 1)
+        assertEquals(context.px(20 * label.lineCount), height(row, 200))
+        // The box of 20 on the first line of 20.
+        assertEquals(0, box.top)
+        assertEquals(0, label.top)
+        assertEquals(context.px(20), box.height)
+        assertTrue("the label stays in the row", label.right <= context.px(200))
+    }
+
+    @Test
+    @Config(fontScale = 1.3f)
+    fun `with a large font the box stands in the middle of the label's line, one line as before`() {
+        val row = PersonalizationCheckboxWithLabel(context).apply { text = "Label" }.measured(360)
+        val box = row.getChildAt(0)
+        val label = row.getChildAt(1) as TextView
+        // A line of 20 sp is 26 dp at 1.3; the box stays 20.
+        assertEquals((20 * 1.3f * context.resources.displayMetrics.density).toInt(), label.lineHeight)
+        assertEquals(context.px(20), box.height)
+        // As with CENTER_VERTICAL before: the row is the line, the box 3 below its top.
+        assertEquals(label.lineHeight, row.measuredHeight)
+        assertEquals((label.lineHeight - box.height) / 2, box.top)
+        assertEquals(0, label.top)
+    }
+
+    @Test
+    @Config(fontScale = 1.3f)
+    fun `with a large font a long label goes on in lines, the box in the middle of the first one`() {
+        val row = PersonalizationCheckboxWithLabel(context).apply {
+            text = "I agree to the processing of personal data under the terms of the shop and its partners"
+        }.measured(200)
+        val box = row.getChildAt(0)
+        val label = row.getChildAt(1) as TextView
+        assertTrue("the label wraps", label.lineCount > 1)
+        // Every line takes its line height, so the first one is the label's top line height.
+        assertEquals(label.lineHeight * label.lineCount, label.height)
+        assertEquals(0, label.top)
+        assertEquals(label.lineHeight / 2f, box.top + box.height / 2f, 1f)
+    }
+
+    @Test
+    @Config(fontScale = 0.85f)
+    fun `with a small font the label's line is lower than the box and goes to its middle`() {
+        val row = PersonalizationCheckboxWithLabel(context).apply { text = "Label" }.measured(360)
+        val box = row.getChildAt(0)
+        val label = row.getChildAt(1) as TextView
+        assertTrue(label.lineHeight < box.height)
+        assertEquals(0, box.top)
+        assertEquals((box.height - label.lineHeight) / 2, label.top)
+        assertEquals(box.height, row.measuredHeight)
     }
 
     @Test

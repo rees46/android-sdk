@@ -140,6 +140,61 @@
         <attr name="shop_id" />
     </declare-styleable>
 
+    <!-- Экран избранного: code — необязательный код блока рекомендаций с алгоритмом «Избранное». -->
+    <declare-styleable name="PersonalizationFavoritesScreen">
+        <attr name="code" />
+        <attr name="shop_id" />
+    </declare-styleable>
+
+    <declare-styleable name="PersonalizationSubscriptionsScreen">
+        <attr name="shop_id" />
+    </declare-styleable>
+
+    <!-- Главная кабинета: shop_id нужен только для кода экрана попапов v3. -->
+    <declare-styleable name="PersonalizationAccountScreen">
+        <attr name="shop_id" />
+    </declare-styleable>
+
+    <!-- Заказы кабинета (список и детали): shop_id нужен только для кода экрана попапов v3. -->
+    <declare-styleable name="PersonalizationOrdersScreen">
+        <attr name="shop_id" />
+    </declare-styleable>
+
+    <declare-styleable name="PersonalizationOrderScreen">
+        <attr name="shop_id" />
+    </declare-styleable>
+
+    <declare-styleable name="PersonalizationMessagesScreen">
+        <attr name="shop_id" />
+    </declare-styleable>
+
+    <declare-styleable name="PersonalizationMessageGroupScreen">
+        <attr name="shop_id" />
+    </declare-styleable>
+
+    <!-- Отзывы кабинета (список и новый отзыв): shop_id нужен только для кода экрана попапов v3. -->
+    <declare-styleable name="PersonalizationReviewsScreen">
+        <attr name="shop_id" />
+    </declare-styleable>
+
+    <declare-styleable name="PersonalizationNewReviewScreen">
+        <attr name="shop_id" />
+    </declare-styleable>
+
+    <!-- Вход и регистрация по коду из SMS: shop_id нужен только для кода экрана попапов v3. -->
+    <declare-styleable name="PersonalizationLoginScreen">
+        <attr name="shop_id" />
+    </declare-styleable>
+
+    <declare-styleable name="PersonalizationRegistrationScreen">
+        <attr name="shop_id" />
+    </declare-styleable>
+
+    <!-- Правка профиля: shop_id нужен только для кода экрана попапов v3. -->
+    <declare-styleable name="PersonalizationProfileEditScreen">
+        <attr name="shop_id" />
+    </declare-styleable>
+
     <declare-styleable name="PersonalizationBannerGroupView">
         <attr name="code" />
         <attr name="shop_id" />

@@ -84,6 +84,8 @@ class PersonalizationPageTitle @JvmOverloads constructor(
         addView(backButton, wrap().apply { marginEnd = gap })
 
         avatar.size = PersonalizationAvatar.Size.SM
+        // Название рядом: буквы аватара отдельно не читаются.
+        avatar.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         addView(avatar, wrap().apply { marginEnd = kitDimen(R.dimen.personalization_spacing_md) })
 
         titleView.maxLines = 1

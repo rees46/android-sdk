@@ -8,6 +8,7 @@ import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import com.personalization.R
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -99,6 +100,18 @@ class PersonalizationTitlesTest {
         assertEquals(context.px(4), (second.layoutParams as android.widget.LinearLayout.LayoutParams).marginStart)
         title.setActions()
         assertEquals(null, first.parent)
+    }
+
+    @Test
+    fun `the avatar's letters in a title are not read apart, the name is next to them`() {
+        val title = PersonalizationPageTitle(context).apply {
+            variant = PersonalizationPageTitle.Variant.DETAILS
+            text = "Orders"
+            avatar.initials = "O"
+        }
+        val letters = title.descendants<TextView>().first { it.text == "O" }
+        assertFalse(letters.isImportantForAccessibility)
+        assertTrue(title.descendants<TextView>().first { it.text == "Orders" }.isImportantForAccessibility)
     }
 
     @Test

@@ -19,6 +19,7 @@ import okhttp3.mockwebserver.MockWebServer
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -129,6 +130,37 @@ class NetworkLoggerTest {
     }
 
     @Test
+    fun `the legacy core tells the logger the shop's secret hidden, in the query and in the body, and sends it as it is`() {
+        server.enqueue(MockResponse().setBody("[]"))
+        server.enqueue(MockResponse().setBody("{}"))
+        val base = server.url("/").toString()
+
+        legacy(base, NetworkMethod.GET("orders/by_user"), JSONObject().put("shop_secret", FAKE_SECRET).put("email", "jane@example.com"))
+        legacy(base, NetworkMethod.POST("products/cart/clear"), JSONObject().put("shop_secret", FAKE_SECRET).put("email", "jane@example.com"))
+
+        val get = server.takeRequest()
+        val post = server.takeRequest()
+        assertEquals(FAKE_SECRET, get.requestUrl!!.queryParameter("shop_secret"))
+        assertEquals(FAKE_SECRET, JSONObject(post.body.readUtf8()).getString("shop_secret"))
+
+        assertEquals(2, calls.size)
+        val (gotGet, gotPost) = calls
+        assertFalse(gotGet.url, gotGet.url.contains(FAKE_SECRET))
+        assertTrue(gotGet.url, gotGet.url.startsWith(base + "orders/by_user?") && gotGet.url.contains("shop_secret=%3Chidden%3E"))
+        assertTrue(gotGet.url, gotGet.url.contains("email=jane%40example.com"))
+        assertEquals(base + "products/cart/clear", gotPost.url)
+        assertFalse(gotPost.requestBody.orEmpty(), gotPost.requestBody.orEmpty().contains(FAKE_SECRET))
+        val loggedBody = JSONObject(gotPost.requestBody.orEmpty())
+        assertEquals("<hidden>", loggedBody.getString("shop_secret"))
+        assertEquals("jane@example.com", loggedBody.getString("email"))
+
+        // A request without the secret is told as it went.
+        server.enqueue(MockResponse().setBody("{}"))
+        legacy(base, NetworkMethod.GET("products/get"), JSONObject().put("item_id", "42"))
+        assertEquals(base.dropLast(1) + server.takeRequest().path, calls.last().url)
+    }
+
+    @Test
     fun `the new core tells the logger every call, no answer being -1 with its error`() {
         server.enqueue(MockResponse().setBody("""{"items":[]}"""))
         server.enqueue(MockResponse().setResponseCode(500).setBody("""{"message":"down"}"""))
@@ -196,5 +228,10 @@ class NetworkLoggerTest {
         assertTrue(logged.none { it.code == LogCodes.CALLBACK_FAILED })
         // The error of a failed send is the client's, not the logger's.
         assertEquals(SdkError.Network, runBlocking { core(closedUrl).send(NetworkMethod.GET("x"), JSONObject()) }.let { (it as HttpResult.Failure).error })
+    }
+
+    private companion object {
+        /** A made-up secret: the tests never see a real one. */
+        const val FAKE_SECRET = "fake-secret-of-the-test"
     }
 }

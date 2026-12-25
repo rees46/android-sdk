@@ -2,11 +2,13 @@ package com.personalization.ui.components
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.text.TextUtils
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import androidx.annotation.ColorInt
@@ -28,6 +30,10 @@ import com.personalization.R
  *
  * Состояние Focus из макета — это нажатие: рисуется через state_pressed,
  * отдельным свойством не управляется. Disabled — обычный [setEnabled].
+ *
+ * Подпись рядом с иконкой — в одну строку: когда кнопке тесно (кнопки поровну в узкой
+ * панели), она укорачивается многоточием, а иконки остаются рядом с ней по центру кнопки.
+ * Подпись без иконки, как прежде, переносится на следующие строки.
  */
 class PersonalizationButton @JvmOverloads constructor(
     context: Context,
@@ -218,10 +224,35 @@ class PersonalizationButton @JvmOverloads constructor(
 
     override fun getAccessibilityClassName(): CharSequence = Button::class.java.name
 
+    // Ряд меряется по порядку, и подпись забрала бы место иконки в конце: оно отложено заранее.
+    override fun measureChildWithMargins(
+        child: View,
+        parentWidthMeasureSpec: Int,
+        widthUsed: Int,
+        parentHeightMeasureSpec: Int,
+        heightUsed: Int
+    ) {
+        val reserved = if (child === label && iconEndView.isVisible) {
+            val params = iconEndView.layoutParams as LayoutParams
+            params.width + params.marginStart + params.marginEnd
+        } else {
+            0
+        }
+        super.measureChildWithMargins(child, parentWidthMeasureSpec, widthUsed + reserved, parentHeightMeasureSpec, heightUsed)
+    }
+
     private fun applyStyle() {
         applyTypography()
         applyColors()
         applyMetrics()
+        applyLines()
+    }
+
+    /** Одна строка с многоточием — только у подписи рядом с иконкой; без иконки подпись переносится. */
+    private fun applyLines() {
+        val nextToIcon = iconStartView.isVisible || iconEndView.isVisible
+        label.maxLines = if (nextToIcon) 1 else Int.MAX_VALUE
+        label.ellipsize = if (nextToIcon) TextUtils.TruncateAt.END else null
     }
 
     private fun applyTypography() {

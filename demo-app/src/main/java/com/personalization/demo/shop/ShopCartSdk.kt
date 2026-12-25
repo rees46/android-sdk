@@ -11,7 +11,9 @@ import com.personalization.api.models.tracking.TrackingSource
 import com.personalization.api.models.tracking.TrackingSourceType
 import com.personalization.api.responses.product.Product
 import com.personalization.ui.components.PersonalizationProduct
+import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONObject
+import kotlin.coroutines.resume
 
 private const val TAG = "DemoShopCart"
 
@@ -24,11 +26,15 @@ internal class PrefsStorage(context: Context, shopId: String) : ShopStorage {
     override fun write(key: String, value: String) {
         prefs.edit().putString(key, value).apply()
     }
+
+    override fun remove(key: String) {
+        if (prefs.contains(key)) prefs.edit().remove(key).apply()
+    }
 }
 
 /**
- * The cart and favorites events through the SDK's public tracking methods. Nothing waits for an answer:
- * a failure is only logged, as for the other events of the demo.
+ * The cart events through the SDK's public tracking methods. Nothing waits for an answer: a failure is
+ * only logged, as for the other events of the demo. The favorites events are sent by the kit's store.
  */
 internal class SdkShopEvents(private val sdk: SDK) : ShopEvents {
 
@@ -61,14 +67,6 @@ internal class SdkShopEvents(private val sdk: SDK) : ShopEvents {
             ),
             listener = logged("purchase($orderId, ${linesLog(lines)}, sum $sum)")
         )
-    }
-
-    override fun addToFavorites(id: String) {
-        sdk.tracking.addToFavorites(id, listener = logged("addToFavorites($id)"))
-    }
-
-    override fun removeFromFavorites(id: String) {
-        sdk.tracking.removeFromFavorites(id, logged("removeFromFavorites($id)"))
     }
 
     private fun logged(what: String) = object : OnApiCallbackListener() {
@@ -119,6 +117,11 @@ internal class SdkCartServer(private val sdk: SDK) : CartServer {
     }
 }
 
+/** [CartServer.product] as a suspending call: `null` — there is none, or it did not come. */
+internal suspend fun CartServer.awaitProduct(id: String): CartProduct? = suspendCancellableCoroutine { continuation ->
+    product(id) { product -> if (continuation.isActive) continuation.resume(product) }
+}
+
 /** The cart's snapshot of an API product: the card's texts (see [toCard]) and the numbers behind them. */
 internal fun Product.toCartProduct(): CartProduct {
     val card = toCard()
@@ -159,3 +162,15 @@ internal fun PersonalizationProduct.toCartProduct(): CartProduct? {
         currency = parsed.second
     )
 }
+
+/**
+ * The favorites snapshot of a cart line (its heart): what the cart keeps — the name, the picture and the
+ * prices as shown. The cart keeps no brand and no discount, so neither has the snapshot.
+ */
+internal fun CartProduct.toFavorite(): PersonalizationProduct = PersonalizationProduct(
+    id = id,
+    name = name,
+    price = priceText,
+    imageUrl = imageUrl,
+    oldPrice = oldPriceText?.takeIf { oldPrice != null && oldPrice > price }
+)

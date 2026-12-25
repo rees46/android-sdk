@@ -5,7 +5,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The demo's cart and favorites: lines, sums, persistence, the events of each action, the restore. */
+/** The demo's cart: lines, sums, persistence, the events of each action, the restore; the favorites hand-over. */
 class CartStoreTest {
 
     private val storage = MemoryStorage()
@@ -189,16 +189,21 @@ class CartStoreTest {
     }
 
     @Test
-    fun `favorites are kept and send wish events`() {
-        val favorites = FavoritesStore(storage, events)
-        favorites.set("a", true)
-        favorites.set("a", true)
-        favorites.set("b", true)
-        favorites.set("a", false)
-        assertEquals(listOf("addToFavorites a", "addToFavorites b", "removeFromFavorites a"), events.sent)
-        assertEquals(setOf("b"), FavoritesStore(storage, events).ids)
-        storage.values[FavoritesStore.KEY] = "nope"
-        assertTrue(FavoritesStore(storage, events).ids.isEmpty())
+    fun `the favorites are the kit's store, the demo sends no favorites events of its own`() {
+        // The kit's PersonalizationFavorites sends wish / remove_wish; a second sender here would double them.
+        assertTrue(ShopEvents::class.java.methods.none { it.name.contains("Favorites", ignoreCase = true) })
+    }
+
+    @Test
+    fun `a cart line's heart keeps the line's product as the cart shows it`() {
+        val favorite = product("a", 90.0, oldPrice = 120.0).toFavorite()
+        assertEquals("a", favorite.id)
+        assertEquals("Product a", favorite.name)
+        assertEquals(formatSum(90.0, "₽"), favorite.price)
+        assertEquals(formatSum(120.0, "₽"), favorite.oldPrice)
+        assertEquals("https://example.test/a.jpg", favorite.imageUrl)
+        assertEquals(null, favorite.actionText)
+        assertEquals("no old price when it is not greater", null, product("b", 90.0, oldPrice = 90.0).toFavorite().oldPrice)
     }
 
     @Test

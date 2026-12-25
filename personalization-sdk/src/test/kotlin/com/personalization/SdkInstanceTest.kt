@@ -22,6 +22,7 @@ import com.personalization.core.internal.StorageLayout
 import com.personalization.core.internal.TrackingThreads
 import com.personalization.logs.LogCodes
 import com.personalization.logs.SdkLogs
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -163,6 +164,16 @@ class SdkInstanceTest {
 
     private fun awaitState(sdk: SDK, state: SdkState) = runBlocking {
         withTimeout(5_000) { sdk.instanceState.changes.first { it == state } }
+    }
+
+    /**
+     * Until the new core has handed [sdk] the `/init` answer, up to 5 s: its flag is null until then. The core
+     * hands it over once the gate its requests wait at and the state have both turned: a request made after it
+     * never finds a refused shop's gate shut.
+     */
+    @OptIn(BridgeApi::class)
+    private fun awaitAnswerHandedOver(sdk: SDK) = runBlocking {
+        withTimeout(5_000) { while (sdk.popupsV3InitFlag == null) delay(10) }
     }
 
     private fun partition(shopId: String = SHOP) =
@@ -441,6 +452,7 @@ class SdkInstanceTest {
         val next = Rees46.initialize(context, config(), coreV2 = true)
         assertEquals(SdkState.REFUSED, next.state)
         awaitState(next, SdkState.READY)
+        awaitAnswerHandedOver(next)
         assertEquals("success", request(next))
     }
 
@@ -472,6 +484,49 @@ class SdkInstanceTest {
 
         assertEquals("S", sdk.sessionId)
         assertEquals(listOf("S" to true), heard)
+    }
+
+    @OptIn(BridgeApi::class)
+    @Test
+    fun `on the new core a cancelled init answer listener hears nothing more, not even the answer on its way`() {
+        val main = HeldMain()
+        val inFlight = AtomicInteger()
+        val first = AtomicInteger()
+        val kept = AtomicInteger()
+        val sdk = SDK().apply { dispatchers = CoreDispatchers(main = { main }) }
+        val inFlightHandle = sdk.onInitAnswer { inFlight.incrementAndGet() }
+        val firstHandle = sdk.onInitAnswer { first.incrementAndGet() }
+        sdk.onInitAnswer { kept.incrementAndGet() }
+        sdk.initializeWith(context, config(), coreV2 = true)
+        nextRequest("init")
+        awaitAnswerHandedOver(sdk)
+        // The answer was applied and its signal is on its way: nothing runs on the main thread before this.
+        inFlightHandle.cancel()
+        while (kept.get() < 1 && main.runNext()) Unit
+        assertEquals(listOf(0, 1, 1), listOf(inFlight.get(), first.get(), kept.get()))
+
+        firstHandle.cancel()
+        // A later answer: the shop's check.
+        assertEquals(true, (sdk.core as CoreV2).init?.checkShop())
+        nextRequest("init")
+        while (kept.get() < 2 && main.runNext()) Unit
+
+        assertEquals(listOf(0, 1, 2), listOf(inFlight.get(), first.get(), kept.get()))
+    }
+
+    @OptIn(BridgeApi::class)
+    @Test
+    fun `on the new core an init answer listener that throws is logged, and the others still hear it on the main thread`() {
+        val main = HeldMain()
+        val heard = CopyOnWriteArrayList<Boolean>()
+        val sdk = SDK().apply { dispatchers = CoreDispatchers(main = { main }) }
+        sdk.onInitAnswer { throw IllegalStateException("the bridge's init answer listener") }
+        sdk.onInitAnswer { heard += Looper.myLooper() == Looper.getMainLooper() }
+        sdk.initializeWith(context, config(), coreV2 = true)
+        while (heard.isEmpty() && main.runNext()) Unit
+
+        assertEquals(listOf(true), heard)
+        assertEquals(1, logged.count { it.code == LogCodes.CALLBACK_FAILED && it.message == "An init answer listener threw" })
     }
 
     @Test
