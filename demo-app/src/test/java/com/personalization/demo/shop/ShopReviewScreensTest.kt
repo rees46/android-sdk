@@ -46,6 +46,16 @@ class ShopReviewScreensTest {
 
         /** The lists asked from now on do not come. */
         var silent = false
+
+        /** The orders instead of the stub's; they wait for [ordersGate]. */
+        var ordered: OrderedProducts? = null
+        var ordersGate: CompletableDeferred<Unit>? = null
+        override suspend fun products(customer: String): OrderedProducts {
+            if (failing) throw InboxError("HTTP 500")
+            ordersGate?.await()
+            return ordered ?: stub.products(customer)
+        }
+
         override suspend fun reviews(customer: String): List<ShopReview> {
             if (failing) throw InboxError("HTTP 500")
             if (silent) awaitCancellation()
@@ -194,19 +204,83 @@ class ShopReviewScreensTest {
 
     @Test
     fun `Account's number follows a review whose form has gone, though the source is silent`() {
+        listOf(null to 2, InboxError("HTTP 500") to 3).forEach { (failure, number) ->
+            val shop = Shop()
+            shop.open(ShopRoute.NewReview)
+            val account = shop.screens.filterIsInstance<ShopAccount>().single().screen
+            val form = shop.form
+            val gate = CompletableDeferred<Unit>().also { shop.source.gate = it }
+            CoroutineScope(Dispatchers.Unconfined).launch {
+                try {
+                    form.submit!!.invoke(form.items.first(), PersonalizationReviewForm(5))
+                } catch (_: InboxError) {
+                }
+            }
+            shop.close()
+            idle()
+            assertEquals("on its way it does not wait", 2, account.reviewsBadge)
+            shop.source.silent = true
+            if (failure == null) gate.complete(Unit) else gate.completeExceptionally(failure)
+            idle()
+            assertEquals(number, account.reviewsBadge)
+        }
+    }
+
+    @Test
+    fun `back while a review is on its way — it does not wait, a failure brings it back to the row and to the new form`() {
         val shop = Shop()
+        shop.open(ShopRoute.Reviews)
         shop.open(ShopRoute.NewReview)
-        val account = shop.screens.filterIsInstance<ShopAccount>().single().screen
         val form = shop.form
         val gate = CompletableDeferred<Unit>().also { shop.source.gate = it }
-        CoroutineScope(Dispatchers.Unconfined).launch { form.submit!!.invoke(form.items.first(), PersonalizationReviewForm(5)) }
+        val sent = form.items.first()
+        CoroutineScope(Dispatchers.Unconfined).launch {
+            try {
+                form.submit!!.invoke(sent, PersonalizationReviewForm(5))
+            } catch (_: InboxError) {
+            }
+        }
+        shop.source.silent = true
         shop.close()
         idle()
-        assertEquals(3, account.reviewsBadge)
-        shop.source.silent = true
+        assertEquals("2", shop.waitingRow())
+        shop.open(ShopRoute.NewReview)
+        assertEquals(2, shop.form.items.size)
+        gate.completeExceptionally(InboxError("HTTP 500"))
+        idle()
+        assertEquals(3, shop.form.items.size)
+        assertEquals("what is shown stays", shop.form.items.take(2), shop.form.items.filter { it.id != sent.id })
+        shop.close()
+        idle()
+        assertEquals("3", shop.waitingRow())
+    }
+
+    @Test
+    fun `the server's orders fail under an open form — the products stay in it`() {
+        val shop = Shop()
+        shop.open(ShopRoute.Reviews)
+        shop.open(ShopRoute.NewReview)
+        shop.source.ordered = OrderedProducts(DEMO_ORDERED.take(1), complete = false)
+        runBlocking { assertEquals(3, shop.reviews.waitingCount(shop.session.user!!.customer)) }
+        assertEquals(PersonalizationReviewSubmitResult.Ok, shop.send())
+        idle()
+        assertEquals(ShopRoute.NewReview, shop.stack.top)
+        assertEquals(2, shop.form.items.size)
+    }
+
+    @Test
+    fun `hanging orders — the reviews in 5 s, the row when they come`() {
+        val shop = Shop(failing = true)
+        shop.source.failing = false
+        val gate = CompletableDeferred<Unit>().also { shop.source.ordersGate = it }
+        shop.open(ShopRoute.Reviews)
+        assertTrue(shop.list.reviews.isEmpty())
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5))
+        assertEquals(10, shop.list.reviews.size)
+        assertNull(shop.waitingRow())
         gate.complete(Unit)
         idle()
-        assertEquals(2, account.reviewsBadge)
+        assertEquals("3", shop.waitingRow())
     }
 
     @Test

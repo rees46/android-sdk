@@ -153,6 +153,9 @@ internal data class OrderedProduct(
     val cancelled: Boolean = false
 )
 
+/** The products of the customer's orders; not [complete] — the server's have not come, these are the device's only. */
+internal data class OrderedProducts(val products: List<OrderedProduct>, val complete: Boolean = true)
+
 /** The customer's orders on the server. Throws when they do not come. */
 internal interface OrdersServer {
     suspend fun orders(): List<ServerOrder>
@@ -252,23 +255,33 @@ internal class ShopOrders(
     }
 
     suspend fun load(): List<PersonalizationOrder> {
-        val entries = entries()
+        val entries = entries().list
         lines = entries.associate { it.order.id to it.lines }
         last = entries.map { it.order }
         return last
     }
 
     /** The products of the same orders, newest first, for the reviews ([ShopReviews]); the last load stays as it is. */
-    suspend fun products(): List<OrderedProduct> = entries().flatMap { entry ->
-        entry.order.items.distinctBy { it.id }.map { item ->
-            OrderedProduct(entry.order.id, item.id, item.name.toString(), item.imageUrl, entry.cancelled)
-        }
+    suspend fun products(): OrderedProducts {
+        val entries = entries()
+        return OrderedProducts(
+            entries.list.flatMap { entry ->
+                entry.order.items.distinctBy { it.id }.map { item ->
+                    OrderedProduct(entry.order.id, item.id, item.name.toString(), item.imageUrl, entry.cancelled)
+                }
+            },
+            complete = entries.complete
+        )
     }
 
-    private suspend fun entries(): List<Entry> {
+    /** The orders of a load; not [complete] — without the server's, which did not come. */
+    private class Entries(val list: List<Entry>, val complete: Boolean)
+
+    private suspend fun entries(): Entries {
         val placed = history.orders
         val local = placed.map { order -> Entry(order.toOrder(), order.lines, order.placedAt) }
         val byId = placed.associateBy { it.id }
+        var complete = true
         val remote = server?.let { server ->
             try {
                 val answer = withTimeoutOrNull(serverTimeoutMs) { server.orders() } ?: throw OrdersServerTimeout(serverTimeoutMs)
@@ -278,15 +291,17 @@ internal class ShopOrders(
             } catch (error: Exception) {
                 if (local.isEmpty()) throw error
                 log("orders: the server's orders did not come, the device's are shown: ${error.message}")
+                complete = false
                 null
             }
         }.orEmpty()
         val ids = remote.map { it.order.id }.toSet()
         // Newest first; an order without a date stays after those with one, in its place.
-        return (remote + local.filterNot { it.order.id in ids })
+        val list = (remote + local.filterNot { it.order.id in ids })
             .withIndex()
             .sortedWith(compareByDescending<IndexedValue<Entry>> { it.value.time ?: Long.MIN_VALUE }.thenBy { it.index })
             .map { it.value }
+        return Entries(list, complete)
     }
 
     /** An order of the last load, or one placed on the device (a restored screen before any load). */

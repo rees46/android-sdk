@@ -60,8 +60,11 @@ class ShopReviewsTest {
 
     private var orders: suspend () -> List<OrderedProduct> = { emptyList() }
 
+    /** [orders] have the server's too. */
+    private var allOrders = true
+
     private fun source(http: InboxHttp, timeoutMs: Long = 10_000) =
-        ServerReviewsSource("shop-1", secret, { orders() }, http, zone = { utc }, timeoutMs = timeoutMs)
+        ServerReviewsSource("shop-1", secret, { OrderedProducts(orders(), allOrders) }, http, zone = { utc }, timeoutMs = timeoutMs)
 
     private fun shop(source: ReviewsSource, products: suspend (String) -> CartProduct? = { null }, namesTimeoutMs: Long = 5_000) =
         ShopReviews(
@@ -383,8 +386,9 @@ class ShopReviewsTest {
         http.onPost = { InboxAnswer(500, "") }
         assertEquals("HTTP 500", errorOf { shop.submit(phone, purchaseId("o1", "b"), form) })
         assertEquals("not sent, still waiting", 1, shop.knownWaitingCount(phone))
+        assertEquals("a failure is told of too", 2, told)
         assertEquals("the purchase is not known", errorOf { shop.submit(phone, "x", form) })
-        assertEquals(1, told)
+        assertEquals(2, told)
     }
 
     @Test
@@ -446,6 +450,128 @@ class ShopReviewsTest {
     }
 
     @Test
+    fun `a review sent while the names are looked for is on the page at once`() = runBlocking {
+        orders = { listOf(bought("o1", "a")) }
+        val shop = shop(source(FakeHttp(answer(left(1, "slow", "o0")))), products = { awaitCancellation() }, namesTimeoutMs = 60_000)
+        shop.waitingCount(phone)
+        val pages = mutableListOf<PersonalizationReviewsPage>()
+        val job = CoroutineScope(Dispatchers.Unconfined).launch { pages += shop.page(phone, 1) }
+        assertTrue(pages.isEmpty())
+        shop.submit(phone, purchaseId("o1", "a"), form())
+        withTimeout(1_000) { job.join() }
+        assertEquals(listOf("Name a", "slow"), pages.single().reviews.map { it.name })
+        assertEquals(0 to 2, pages.single().waitingCount to pages.single().total)
+        // And the next page after a sending does not wait for the names either.
+        shop.waiting(phone)
+        orders = { listOf(bought("o1", "a"), bought("o1", "b")) }
+        shop.waitingCount(phone)
+        shop.submit(phone, purchaseId("o1", "b"), form())
+        assertEquals(3, withTimeout(1_000) { shop.page(phone, 1) }.total)
+    }
+
+    @Test
+    fun `the device's orders alone never replace the known ones, what is shown can be sent`() = runBlocking {
+        val device = bought("demo", "d")
+        val all = listOf(device, bought("o1", "a"), bought("o1", "b"))
+        orders = { all }
+        val http = FakeHttp(answer())
+        val shop = shop(source(http))
+        assertEquals(3, shop.page(phone, 1).waitingCount)
+        orders = { listOf(device) }
+        allOrders = false
+        assertEquals(3, shop.waitingCount(phone))
+        assertEquals(3, shop.page(phone, 1).waitingCount)
+        assertEquals(all.map { it.purchase }, shop.knownWaiting(phone)?.map { it.id })
+        assertEquals(PersonalizationReviewSubmitResult.Ok, shop.submit(phone, purchaseId("o1", "a"), form()))
+        assertEquals(listOf(device.purchase, purchaseId("o1", "b")), shop.waiting(phone).map { it.id })
+        // Gone from the server's orders for good: not waiting, and still taken from a form that shows it.
+        allOrders = true
+        assertEquals(1, shop.waitingCount(phone))
+        assertEquals(PersonalizationReviewSubmitResult.Ok, shop.submit(phone, purchaseId("o1", "b"), form()))
+    }
+
+    @Test
+    fun `with no orders known the device's are taken until the server's come`() = runBlocking {
+        allOrders = false
+        orders = { listOf(bought("demo", "d")) }
+        val shop = shop(source(FakeHttp(answer())))
+        assertEquals(1, shop.page(phone, 1).waitingCount)
+        orders = { listOf(bought("demo", "d"), bought("demo-2", "d")) }
+        assertEquals(2, shop.page(phone, 1).waitingCount)
+        allOrders = true
+        orders = { listOf(bought("o1", "a")) }
+        assertEquals(listOf(purchaseId("o1", "a")), shop.waiting(phone).map { it.id })
+    }
+
+    @Test
+    fun `hanging orders do not hold the reviews, late ones are kept and told of once`() = runBlocking {
+        var gate = CompletableDeferred<List<OrderedProduct>>()
+        orders = { gate.await() }
+        val http = FakeHttp(answer(left(1, "a", "o1"), left(2, "x", "o0")))
+        val shop = shop(source(http), products = { awaitCancellation() }, namesTimeoutMs = 600)
+        var told = 0
+        shop.addListener { told++ }
+        val start = System.nanoTime()
+        val page = withTimeout(5_000) { shop.page(phone, 1) }
+        val took = (System.nanoTime() - start) / 1_000_000
+        assertTrue("both together, took $took ms", took in 500..1_000)
+        assertEquals(listOf("a", "x") to 0, page.reviews.map { it.name } to page.waitingCount)
+        assertEquals(0, told)
+
+        gate.complete(listOf(bought("o1", "a"), bought("o1", "b")))
+        assertEquals(1, told)
+        val asked = http.gets.size
+        val late = withTimeout(200) { shop.page(phone, 1) }
+        assertEquals("from what is known", asked, http.gets.size)
+        assertEquals(listOf("Name a", "x") to 1, late.reviews.map { it.name } to late.waitingCount)
+
+        // The last known number stays while they hang again; the same orders, late, are no news.
+        gate = CompletableDeferred()
+        assertEquals(1, withTimeout(5_000) { shop.page(phone, 1) }.waitingCount)
+        gate.complete(listOf(bought("o1", "a"), bought("o1", "b")))
+        assertEquals(1, told)
+    }
+
+    @Test
+    fun `a review on its way is not sent twice and does not wait, a failure brings it back`() = runBlocking {
+        orders = { listOf(bought("o1", "a"), bought("o1", "b")) }
+        val http = FakeHttp(answer())
+        val gate = CompletableDeferred<InboxAnswer>()
+        http.onPost = { gate.await() }
+        val shop = shop(source(http))
+        shop.waiting(phone)
+        val results = mutableListOf<Any>()
+        fun send(text: String) = CoroutineScope(Dispatchers.Unconfined).launch {
+            results += try {
+                shop.submit(phone, purchaseId("o1", "a"), form(comment = text))
+            } catch (error: InboxError) {
+                inboxErrorLog(error)
+            }
+        }
+        val both = listOf(send("first"), send("second"))
+        assertEquals(1, http.posts.size)
+        assertEquals(listOf(purchaseId("o1", "b")), shop.knownWaiting(phone)?.map { it.id })
+        assertEquals("no request of the list either", 1 to 1, shop.page(phone, 1).waitingCount to http.gets.size)
+        assertEquals(1, shop.waitingCount(phone))
+        assertFalse("not reviewed yet", shop.isReviewed(phone, purchaseId("o1", "a")))
+        gate.complete(InboxAnswer(500, ""))
+        both.forEach { it.join() }
+        assertEquals(listOf<Any>("HTTP 500", "HTTP 500"), results.toList())
+        assertEquals(2, shop.knownWaitingCount(phone))
+
+        results.clear()
+        val taken = CompletableDeferred<InboxAnswer>()
+        http.onPost = { taken.await() }
+        val again = listOf(send("first"), send("second"))
+        taken.complete(InboxAnswer(200, "{}"))
+        again.forEach { it.join() }
+        assertEquals(2, http.posts.size)
+        assertEquals(listOf<Any>(PersonalizationReviewSubmitResult.Ok, PersonalizationReviewSubmitResult.Ok), results.toList())
+        val listed = shop.page(phone, 1).reviews
+        assertEquals("the text that was sent", listOf(PersonalizationReviewSection("Comment", "first")), listed.single().sections)
+    }
+
+    @Test
     fun `a slower earlier load does not replace a later one`() = runBlocking {
         val http = FakeHttp()
         val shop = shop(source(http))
@@ -469,7 +595,7 @@ class ShopReviewsTest {
         ReviewsBadge(session, shop, CoroutineScope(Dispatchers.Unconfined), log = { logs += it }) {}.refresh()
         val listed = shop(source(FakeHttp(answer())))
         listed.page(phone, 1)
-        assertEquals(2, logs.size)
+        assertEquals(logs.toString(), 3, logs.size)
         assertTrue(logs.toString(), logs.none { phone in it || secret in it || "shop-1" in it })
     }
 

@@ -481,8 +481,20 @@ class ShopOrdersTest {
                 OrderedProduct("new", "b", "", "https://example.test/b.jpg"),
                 OrderedProduct("old", "a", "Name a", "https://example.test/a.jpg", cancelled = true)
             ),
-            orders.products()
+            orders.products().also { assertTrue(it.complete) }.products
         )
         assertTrue(orders.last.isEmpty())
+    }
+
+    @Test
+    fun `the products without the server's orders are told to be not all, Orders shows the device's as before`() = runBlocking {
+        val history = history()
+        history.record(LocalOrder("demo-1", placedAt, lines))
+        assertTrue("no server — all", orders(null, history).products().complete)
+        val failed = orders(FakeOrdersServer { throw OrdersServerError(500) }, history)
+        val products = failed.products()
+        assertFalse(products.complete)
+        assertEquals(listOf("p1", "p2"), products.products.map { it.product })
+        assertEquals(listOf("demo-1"), failed.load().map { it.id })
     }
 }

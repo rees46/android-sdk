@@ -66,8 +66,8 @@ internal class ShopAccount(private val shop: AccountHost) : ShopScreen {
         refreshShown()
     }
 
-    /** A review whose answer came after its screen had gone. */
-    private val sentListener: () -> Unit = ::refreshShown
+    /** An answer to a review that came after its screen had gone, or late orders. */
+    private val changeListener: () -> Unit = ::refreshShown
 
     override val view: View = ShownLinearLayout(shop.context) { refreshBadges() }.apply {
         orientation = LinearLayout.VERTICAL
@@ -93,13 +93,13 @@ internal class ShopAccount(private val shop: AccountHost) : ShopScreen {
         addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) {
                 session.addListener(sessionListener)
-                shop.reviews.addListener(sentListener)
+                shop.reviews.addListener(changeListener)
                 render()
             }
 
             override fun onViewDetachedFromWindow(v: View) {
                 session.removeListener(sessionListener)
-                shop.reviews.removeListener(sentListener)
+                shop.reviews.removeListener(changeListener)
                 badges.forEach { it.stop() }
             }
         })
