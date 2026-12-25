@@ -21,6 +21,8 @@ import com.personalization.core.internal.TrackingThreads
 import com.personalization.core.internal.testCoreDispatchers
 import com.personalization.logs.LogCodes
 import com.personalization.logs.SdkLogs
+import com.personalization.ui.components.PersonalizationProduct
+import com.personalization.ui.widgets.PersonalizationFavorites
 import com.personalization.ui.widgets.RecentSearches
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
@@ -46,6 +48,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -351,6 +354,32 @@ class SdkStorageTest {
         assertEquals(emptyList<String>(), RecentSearches(context, SHOP, 10).load())
         assertEquals(listOf("blue hat"), RecentSearches(context, "other-shop", 10).load())
         RecentSearches(context, "other-shop", 10).clear()
+    }
+
+    @Test
+    fun `deleting the customer forgets the shop's favorites with their removal marks and keeps another shop's`() {
+        PersonalizationFavorites.reset()
+        try {
+            val favorites = PersonalizationFavorites.forShop(context, SHOP, null)
+            favorites.add(PersonalizationProduct(id = "a", name = "A", price = "1"))
+            favorites.add(PersonalizationProduct(id = "b", name = "B", price = "1"))
+            favorites.remove("b")
+            PersonalizationFavorites.forShop(context, "other-shop", null).add(PersonalizationProduct(id = "x", name = "X", price = "1"))
+            val sdk = Rees46.initialize(context, config())
+            assertSame(favorites, PersonalizationFavorites.of(sdk))
+
+            runBlocking { sdk.deleteUserCredentials() }
+
+            assertEquals(emptyList<PersonalizationFavorites.Item>(), favorites.items)
+            assertEquals(emptyMap<String, Long>(), favorites.removedIds)
+            PersonalizationFavorites.reset()
+            val read = PersonalizationFavorites.forShop(context, SHOP, null)
+            assertTrue(read.items.isEmpty() && read.removedIds.isEmpty())
+            assertEquals(listOf("x"), PersonalizationFavorites.forShop(context, "other-shop", null).items.map { it.id })
+        } finally {
+            PersonalizationFavorites.forget(context, "other-shop")
+            PersonalizationFavorites.reset()
+        }
     }
 
     @Test

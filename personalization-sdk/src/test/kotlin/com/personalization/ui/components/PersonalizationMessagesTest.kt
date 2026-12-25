@@ -74,6 +74,16 @@ class PersonalizationMessagesTest {
     fun `the group of the design`() = checkGroup()
 
     @Test
+    fun `the group is as tall as its content when it may be taller — a card of a list that fills the screen`() {
+        val group = group()
+        group.measure(
+            View.MeasureSpec.makeMeasureSpec(context.px(360), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(context.px(800), View.MeasureSpec.AT_MOST)
+        )
+        assertEquals(context.px(64), group.measuredHeight)
+    }
+
+    @Test
     @Config(qualifiers = "night")
     fun `the group in the dark theme`() = checkGroup()
 

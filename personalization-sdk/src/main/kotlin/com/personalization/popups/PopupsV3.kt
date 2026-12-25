@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import com.personalization.LogLevel
 import com.personalization.SDK
+import com.personalization.core.BridgeApi
 import com.personalization.logs.LogCodes
 import com.personalization.logs.SdkLogs
 import com.personalization.features.inAppNotification.impl.ForegroundActivity
@@ -65,6 +66,7 @@ class PopupsV3 internal constructor(private val sdk: SDK) {
     var productHandler: ((product: PersonalizationProduct) -> Boolean)? = null
 
     /** Флаг последнего `/init`: `null` — ещё не отвечал. */
+    @OptIn(BridgeApi::class)
     @Volatile
     private var initFlag: Boolean? = sdk.popupsV3InitFlag
 

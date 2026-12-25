@@ -108,6 +108,7 @@ import com.personalization.handlers.notifications.NotificationHandler
 import com.personalization.popups.PopupsV3
 import com.personalization.push.PushTokenManager
 import com.personalization.sdk.data.mappers.SdkInitializationMapper.mapToSdkInitResponse
+import com.personalization.sdk.data.models.params.SdkInitializationParams
 import com.personalization.sdk.data.utils.AdvertisingUtils
 import com.personalization.sdk.domain.models.NetworkMethod
 import com.personalization.sdk.domain.repositories.NPSRepository
@@ -126,6 +127,7 @@ import com.personalization.sdk.domain.usecases.userSettings.InitUserSettingsUseC
 import com.personalization.sdk.domain.usecases.userSettings.InitializeAdvertisingIdUseCase
 import com.personalization.stories.StoriesManager
 import com.personalization.stories.views.StoriesView
+import com.personalization.ui.widgets.PersonalizationFavorites
 import com.personalization.ui.widgets.RecentSearches
 import com.personalization.ui.widgets.ResponseCache
 import com.personalization.utils.DomainFormattingUtils.formatApiDomain
@@ -158,6 +160,10 @@ private const val GAID_KEY = "google_advertising_id"
 open class SDK {
 
     internal lateinit var context: Context
+
+    /** The app's context once the instance was initialized; null before. The UI kit's stores read it. */
+    internal val contextOrNull: Context?
+        get() = if (::context.isInitialized) context else null
 
     private var onMessageListener: OnMessageListener? = null
     private var onPushTokenListener: OnPushTokenListener? = null
@@ -536,6 +542,52 @@ open class SDK {
         }
     }
 
+    /** A bridge's listener of an applied `/init` answer ([onInitAnswer]); a cancelled one hears nothing more. */
+    private class InitAnswerListener(val listener: () -> Unit) {
+        @Volatile
+        var active = true
+    }
+
+    /** The bridges' listeners of an applied `/init` answer ([onInitAnswer]). */
+    private val initAnswerListeners = CopyOnWriteArrayList<InitAnswerListener>()
+
+    /**
+     * For the bridges: [listener] hears, on the main thread, every `/init` answer the new core applied — a
+     * fresh one, and the saved one the instance works on while `/init` is repeated — once the answer's flags
+     * (`search.agentEnabled`, [popupsV3InitFlag]) are set, until the handle is cancelled. An answer may change them
+     * while neither [state] nor the session changes (a stored `did` is ready at once, and its `/init` may keep
+     * the `sid`): a bridge that keeps a copy of them reads them again here. The legacy core does not call it.
+     * May be set before the instance is initialized. An exception it throws is logged as `callback_failed`.
+     */
+    @BridgeApi
+    fun onInitAnswer(listener: () -> Unit): Cancellable {
+        val subscription = InitAnswerListener(listener)
+        initAnswerListeners += subscription
+        return Cancellable {
+            subscription.active = false
+            initAnswerListeners -= subscription
+        }
+    }
+
+    /** Tells the bridges' listeners on the main thread that an `/init` answer was applied; one that throws is logged. */
+    private fun initAnswerApplied() {
+        val targets = initAnswerListeners.toList()
+        if (targets.isEmpty()) return
+        calls.launch {
+            withContext(dispatchers.main) {
+                targets.forEach { target ->
+                    // Cancelled while the answer was on its way.
+                    if (!target.active) return@forEach
+                    try {
+                        target.listener()
+                    } catch (e: Exception) {
+                        log(LogLevel.ERROR, LogCodes.CALLBACK_FAILED, "An init answer listener threw", throwable = e)
+                    }
+                }
+            }
+        }
+    }
+
     /** The app's callbacks on this shop's pushes ([setPushCallbacks]). */
     @Volatile
     internal var pushCallbacks: PushCallbacks? = null
@@ -605,9 +657,15 @@ open class SDK {
     @Volatile
     internal var configAppDomain: String? = null
 
-    /** `popups_v3` of the last `/init` answer; null while `/init` has not answered. */
+    /**
+     * For the bridges, which render popups v3 themselves: `popups_v3` of the last `/init` answer applied, a
+     * fresh or the saved one — whether the shop has popups v3 for this channel; null while there was none.
+     * An answer may change it with neither [state] nor the session changed: read it again in [onInitAnswer].
+     * Apps need only [popups], which waits for the flag itself.
+     */
+    @BridgeApi
     @Volatile
-    internal var popupsV3InitFlag: Boolean? = null
+    var popupsV3InitFlag: Boolean? = null
         private set
 
     /** Popups v3 of this instance, once the host has touched [popups]. */
@@ -1097,13 +1155,19 @@ open class SDK {
             },
             hooks = object : InitHooks {
                 override fun onAnswer(answer: JSONObject, fresh: Boolean) {
-                    agentSearchEnabled = answer.optJSONObject(INIT_SEARCH)?.optString(INIT_BLANK_MODE) == BLANK_MODE_AGENT
-                    val response = answer.mapToSdkInitResponse()
-                    // A popup is shown from a fresh answer only, never again from the saved one.
-                    if (fresh) response?.popupDto?.let { inAppNotificationManager.shopPopUp(popupDto = it) }
-                    val flag = response?.popupsV3 == true
-                    popupsV3InitFlag = flag
-                    popupsV3?.onInit(flag)
+                    try {
+                        agentSearchEnabled = answer.optJSONObject(INIT_SEARCH)?.optString(INIT_BLANK_MODE) == BLANK_MODE_AGENT
+                        // Before the popup below: one that fails leaves the bridges this answer's flags.
+                        val flag = answer.optBoolean(SdkInitializationParams.PARAM_POPUPS_V3)
+                        popupsV3InitFlag = flag
+                        val response = answer.mapToSdkInitResponse()
+                        // A popup is shown from a fresh answer only, never again from the saved one.
+                        if (fresh) response?.popupDto?.let { inAppNotificationManager.shopPopUp(popupDto = it) }
+                        popupsV3?.onInit(flag)
+                    } finally {
+                        // Last, once the flags are set; a popup that failed does not keep it from the bridges.
+                        initAnswerApplied()
+                    }
                 }
 
                 override fun onUsable() {
@@ -1485,8 +1549,10 @@ open class SDK {
     /**
      * Forgets this shop's customer on this device: the `did`, the session (`sid` and the time of the last
      * activity), the saved `/init` answer, the source [tracking] `setSource` set, the dates the push
-     * token was sent (so the token goes to the next customer), the shop's recent searches, the answers
-     * the widgets keep in memory and, on the new core, the queue of events not sent yet. The `did` and
+     * token was sent (so the token goes to the next customer), the shop's recent searches, the UI kit's
+     * favorites of the shop with their removal marks (`PersonalizationFavorites`; a favorites screen on
+     * show turns empty), the answers the widgets keep in memory and, on the new core, the queue of
+     * events not sent yet. The `did` and
      * the session also go from the files older releases kept them in, so a later start cannot read them
      * back. The stories' state, the device's push token, its A/B group and its advertising id stay: they
      * belong to the device, not to the customer. Logs `device_id_reset`.
@@ -1511,6 +1577,7 @@ open class SDK {
      *   the store an app named with `preferencesKey`: read once into the partition;
      * - `personalization_sdk_<shopId>_stories.xml`, the stories seen;
      * - `personalization_sdk_<shopId>_popups_v3.xml`, when popups v3 were shown;
+     * - `personalization_sdk_<shopId>_favorites.xml`, the UI kit's favorites (`PersonalizationFavorites`);
      * - `personalization_ui_recent_searches.xml`, the search widget's recent searches.
      *
      * The saved `/init` answer and the queue are kept in `noBackupFilesDir` and never leave the device.
@@ -1543,8 +1610,9 @@ open class SDK {
         val complete = withContext(dispatchers.io) {
             val stored = core.deleteUserCredentials(storage)
             val searches = RecentSearches.forget(context, storage.layout.shopId)
+            val favorites = PersonalizationFavorites.forget(context, storage.layout.shopId)
             ResponseCache.shared.clear()
-            stored && searches
+            stored && searches && favorites
         }
         if (complete) {
             log(

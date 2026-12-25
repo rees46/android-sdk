@@ -25,6 +25,7 @@ import com.personalization.ui.components.PersonalizationCheckbox
 import com.personalization.ui.components.PersonalizationCheckboxWithLabel
 import com.personalization.ui.components.PersonalizationState
 import com.personalization.ui.components.PersonalizationTitle
+import com.personalization.ui.widgets.PersonalizationFavorites
 
 internal const val CART_TITLE_TEXT = "Cart"
 internal const val CONTINUE_SHOPPING_TEXT = "Continue shopping"
@@ -35,8 +36,8 @@ internal const val CONTINUE_SHOPPING_TEXT = "Continue shopping"
  * - The title: back and "Cart"; with lines in the cart, under it "Select all" (all, some or none of the
  *   lines ticked) and the trash for the ticked lines, disabled while none is.
  * - The lines: the kit's cart item each, 16 around and between them — the checkbox ticks the line, the
- *   heart goes to the favorites, the trash removes the line, the quantity is at least 1, "Buy" buys that
- *   line alone, the picture or the name opens the product.
+ *   heart puts the line's product into the kit's favorites or takes it out, the trash removes the line,
+ *   the quantity is at least 1, "Buy" buys that line alone, the picture or the name opens the product.
  * - The kit's cart bar over the bottom while a line is ticked: the units and the sum of the ticked lines,
  *   the old sum when it is greater, "Check out" buys them. The list makes room for it at its end.
  * - An empty cart: the title alone and the kit's state "There are no products in your cart yet." with
@@ -64,6 +65,7 @@ internal class ShopCart(private val shop: DemoShop) : ShopScreen {
     private var keyboardInset = 0
     private var keyboardUp = false
     private val listener = { render() }
+    private val favoritesListener = PersonalizationFavorites.Listener { render() }
     private val draft = QuantityDraft { id, quantity -> cart.setQuantity(id, quantity) }
     private var editing: PersonalizationCartItem? = null
 
@@ -135,7 +137,7 @@ internal class ShopCart(private val shop: DemoShop) : ShopScreen {
         root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(view: View) {
                 cart.addListener(listener)
-                shop.favorites.addListener(listener)
+                shop.favorites.addListener(favoritesListener)
                 ViewCompat.requestApplyInsets(view)
                 render()
             }
@@ -143,7 +145,7 @@ internal class ShopCart(private val shop: DemoShop) : ShopScreen {
             override fun onViewDetachedFromWindow(view: View) {
                 endEditing()
                 cart.removeListener(listener)
-                shop.favorites.removeListener(listener)
+                shop.favorites.removeListener(favoritesListener)
             }
         })
         render()
@@ -234,7 +236,9 @@ internal class ShopCart(private val shop: DemoShop) : ShopScreen {
         maxQuantity = MAX_QUANTITY
         actionText = "Buy"
         onSelectedChange = { selected -> cart.setSelected(id, selected) }
-        onFavoriteChange = { favorite -> shop.favorites.set(id, favorite) }
+        onFavoriteChange = { favorite ->
+            cart.lines.firstOrNull { it.id == id }?.let { line -> shop.favorites.set(line.product.toFavorite(), favorite) }
+        }
         onRemove = { cart.remove(id) }
         // `+` / `−` go to the cart at once; a typed number waits for the end of editing.
         onQuantityChange = { quantity -> if (editing === row) draft.typed(quantity.toString()) else cart.setQuantity(id, quantity) }

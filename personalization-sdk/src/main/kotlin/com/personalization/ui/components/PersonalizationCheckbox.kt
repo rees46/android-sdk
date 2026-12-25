@@ -38,12 +38,17 @@ class PersonalizationCheckbox @JvmOverloads constructor(
 
     var checkState: CheckState = CheckState.UNCHECKED
         set(value) {
+            val changed = field != value
             field = value
             invalidate()
+            if (changed) onStateChanged?.invoke(value)
         }
 
     /** Зовётся с состоянием, в которое чекбокс перешёл. */
     var onCheckedChange: ((CheckState) -> Unit)? = null
+
+    /** Для экранов кита: любая смена состояния, и нажатием, и кодом хоста; [onCheckedChange] остаётся хосту. */
+    internal var onStateChanged: ((CheckState) -> Unit)? = null
 
     /** Заливка отмеченного и частично отмеченного; null — Button/Primary. */
     @ColorInt

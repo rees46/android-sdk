@@ -407,7 +407,8 @@ private fun Context.photoViewer(photos: List<String>, index: Int, onPhotos: (Lis
     }
 }
 
-private object DemoPhotos {
+/** The demo's own pictures; the stub of the reviews shows them too. */
+internal object DemoPhotos {
     val all = listOf("headphones", "sneakers", "jacket", "backpack", "watch", "bottle")
         .map { "file:///android_asset/uikit/$it.jpg" }
 }

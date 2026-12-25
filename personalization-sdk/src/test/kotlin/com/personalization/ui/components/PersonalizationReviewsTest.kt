@@ -228,4 +228,21 @@ class PersonalizationReviewsTest {
         review.descendants<PersonalizationReviewPhotos.PhotoTile>().single().performClick()
         assertEquals(0, opened)
     }
+
+    @Test
+    fun `the status of moderation — a line of its own between the stars and the recommendation, 12 apart`() {
+        val plain = mine().measured(402)
+        assertTrue("no text, no status", plain.descendants<PersonalizationStatus>().none { it.isVisibleUpTo(plain) })
+        val review = mine { statusText = "On moderation"; status = PersonalizationStatus.Status.WARNING }.measured(402)
+        val status = review.descendants<PersonalizationStatus>().single()
+        assertEquals("On moderation", status.text.toString())
+        assertEquals(PersonalizationStatus.Size.SM, status.size)
+        assertEquals(PersonalizationStatus.Status.WARNING, status.status)
+        val row = stars(review).parent as View
+        assertEquals(context.px(12), at(review, status).second - (at(review, row).second + row.height))
+        assertEquals(12 + 16, top(review, "I recommend") - top(plain, "I recommend"))
+        review.statusText = null
+        review.measured(402)
+        assertEquals("as without it", plain.height, review.height)
+    }
 }

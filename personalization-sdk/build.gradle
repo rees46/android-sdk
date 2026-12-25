@@ -38,6 +38,9 @@ android {
                 systemProperty 'socksNonProxyHosts', direct
                 // http and https URLs read this list, even when they fall back to the SOCKS proxy.
                 systemProperty 'http.nonProxyHosts', direct
+                // The suite runs in one JVM and its live heap grows with every test: past ~2140 tests the
+                // 512 MB Gradle gives a test worker by default runs out (OutOfMemoryError in the last classes).
+                maxHeapSize = '1g'
             }
         }
     }

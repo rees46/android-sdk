@@ -224,4 +224,24 @@ class PersonalizationReviewPhotosTest {
         assertEquals("android.widget.Button", tiles(view)[0].node().className)
         assertEquals("android.widget.Button", corner(tiles(view)[0])!!.node().className)
     }
+
+    @Test
+    fun `a disabled row takes no taps on its tiles, bins and plus, new tiles too`() {
+        val calls = mutableListOf<String>()
+        val row = PersonalizationReviewPhotos(context).apply {
+            imageLoader = { _, _ -> }
+            photos = listOf("a")
+            onPhotoClick = { calls += "open $it" }
+            onRemove = { calls += "remove $it" }
+            onAdd = { calls += "add" }
+        }.measured(370)
+        fun tapAll() = row.descendants<View>().filter { it.isClickable && it.isEnabled }.forEach { it.performClick() }
+        row.isEnabled = false
+        row.photos = listOf("a", "b")
+        tapAll()
+        assertEquals(emptyList<String>(), calls)
+        row.isEnabled = true
+        tapAll()
+        assertEquals(setOf("open 0", "open 1", "remove 0", "remove 1", "add"), calls.toSet())
+    }
 }

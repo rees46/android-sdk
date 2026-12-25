@@ -19,6 +19,8 @@
     <string name="personalization_ui_unread">Не прочитано: %1$d</string>
     <string name="personalization_ui_photo">Фото %1$d из %2$d</string>
     <string name="personalization_ui_add_photo">Добавить фото</string>
+    <string name="personalization_ui_code">Код подтверждения</string>
+    <string name="personalization_ui_verified">Подтверждено</string>
     <plurals name="personalization_ui_stars">
         <item quantity="one">%d звезда</item>
         <item quantity="few">%d звезды</item>

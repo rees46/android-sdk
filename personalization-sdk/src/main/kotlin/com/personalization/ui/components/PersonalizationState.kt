@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.AttributeSet
 import android.view.Gravity
 import android.widget.LinearLayout
+import androidx.annotation.ColorRes
 import androidx.annotation.DrawableRes
 import androidx.appcompat.widget.AppCompatImageView
 import androidx.core.view.ViewCompat
@@ -48,7 +49,15 @@ class PersonalizationState @JvmOverloads constructor(
     var tone: Tone = Tone.NEUTRAL
         set(value) {
             field = value
-            iconView.kitTint(value.colorRes)
+            iconColor = value.colorRes
+        }
+
+    /** Цвет иконки — тот, что у [tone]; экраны кита ставят свой (успех регистрации — Brand/Primary). */
+    @ColorRes
+    internal var iconColor: Int = tone.colorRes
+        set(value) {
+            field = value
+            iconView.kitTint(value)
         }
 
     var title: CharSequence? = null
@@ -85,7 +94,7 @@ class PersonalizationState @JvmOverloads constructor(
         content.gravity = Gravity.CENTER_HORIZONTAL
         addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-        iconView.kitTint(tone.colorRes)
+        iconView.kitTint(iconColor)
         iconView.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         content.addView(iconView, LayoutParams(kitDp(ICON_DP), kitDp(ICON_DP)))
 

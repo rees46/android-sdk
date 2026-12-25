@@ -15,29 +15,37 @@ import com.personalization.SdkRegistry
 import com.personalization.api.models.search.AgentDialogResponse
 import com.personalization.api.models.search.AgentSession
 import com.personalization.core.BridgeApi
+import com.personalization.core.internal.CoreV2
 import com.personalization.core.SdkError
 import com.personalization.core.SdkException
 import com.personalization.core.SdkResult
 import com.personalization.core.SdkState
+import com.personalization.core.internal.CoreDispatchers
 import com.personalization.core.internal.CoreSelection
 import com.personalization.core.internal.DeviceStorage
+import com.personalization.core.internal.HeldMain
 import com.personalization.core.internal.LegacyCore
 import com.personalization.core.internal.QueueStore
 import com.personalization.core.internal.ShopStorage
+import com.personalization.core.internal.StorageKeys
 import com.personalization.core.internal.StorageLayout
 import com.personalization.core.internal.TrackingThreads
 import com.personalization.logs.LogCodes
 import com.personalization.logs.SdkLogs
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import okhttp3.HttpUrl
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -50,11 +58,13 @@ import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executor
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 
 /**
  * The search agent as a bridge reaches it: `sdk.search.agentEnabled` follows the `/init` answer's
- * `search.blank_mode`, and the agent's requests go to `Rees46Config.appDomain`; on the legacy core the
- * agent's methods fail with `notInitialized` and `agentEnabled` stays false.
+ * `search.blank_mode`, already set when the bridge hears the answer was applied (`onInitAnswer`), and the
+ * agent's requests go to `Rees46Config.appDomain`; on the legacy core the agent's methods fail with
+ * `notInitialized` and `agentEnabled` stays false.
  */
 @OptIn(BridgeApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -65,6 +75,7 @@ class AgentSearchNamespaceTest {
     private val api = MockWebServer()
     private val app = MockWebServer()
     private val apiPaths = LinkedBlockingQueue<String>()
+    private val apiRequests = LinkedBlockingQueue<HttpUrl>()
     private val appPaths = LinkedBlockingQueue<String>()
     private val logged = CopyOnWriteArrayList<SdkLogMessage>()
     private val defaultExecutor = SdkLogs.handlerExecutor
@@ -72,6 +83,9 @@ class AgentSearchNamespaceTest {
 
     @Volatile
     private var initAnswer = """{"did":"D1","seance":"S1","search":{"enabled":true,"type":"instant","blank_mode":"agent"}}"""
+
+    @Volatile
+    private var initStatus = 200
 
     @Before
     fun setUp() {
@@ -95,9 +109,11 @@ class AgentSearchNamespaceTest {
         LegacyCore.threads = threads
         api.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
-                val path = request.requestUrl?.encodedPath?.removePrefix("/") ?: return MockResponse().setResponseCode(400)
+                val url = request.requestUrl ?: return MockResponse().setResponseCode(400)
+                val path = url.encodedPath.removePrefix("/")
                 apiPaths += path
-                return if (path == "init") MockResponse().setBody(initAnswer) else MockResponse().setBody("{}")
+                apiRequests += url
+                return if (path == "init") MockResponse().setResponseCode(initStatus).setBody(initAnswer) else MockResponse().setBody("{}")
             }
         }
         app.dispatcher = object : Dispatcher() {
@@ -135,6 +151,22 @@ class AgentSearchNamespaceTest {
         withTimeout(5_000) { sdk.instanceState.changes.first { it == state } }
     }
 
+    /**
+     * The core publishes READY before it hands the `/init` answer to the instance, so a read right after READY
+     * may come before the answer's flags: wait for the flag, up to the same 5 s.
+     */
+    private fun awaitAgentOn(sdk: SDK) = runBlocking {
+        withTimeout(5_000) { while (!sdk.search.agentEnabled) delay(10) }
+    }
+
+    /**
+     * Until the `/init` answer was handed to the instance, up to 5 s: its `popups_v3` flag is null until then, and
+     * the agent's flag is set before it. A flag that stays false is told only after this, not right after READY.
+     */
+    private fun awaitAnswerHandedOver(sdk: SDK) = runBlocking {
+        withTimeout(5_000) { while (sdk.popupsV3InitFlag == null) delay(10) }
+    }
+
     private fun <T> outcome(block: suspend () -> T): SdkResult<T> = try {
         SdkResult.Success(runBlocking { withTimeout(10_000) { block() } })
     } catch (e: SdkException) {
@@ -145,6 +177,7 @@ class AgentSearchNamespaceTest {
     fun `a bridge's instance knows the agent is on from init, and asks it on the shop's appDomain`() {
         val sdk = Rees46.initializeBridge(context, config())
         awaitState(sdk, SdkState.READY)
+        awaitAgentOn(sdk)
 
         assertTrue(sdk.search.agentEnabled)
         assertEquals(
@@ -160,6 +193,7 @@ class AgentSearchNamespaceTest {
         initAnswer = """{"did":"D1","seance":"S1","search":{"blank_mode":"history"}}"""
         val sdk = Rees46.initializeBridge(context, config())
         awaitState(sdk, SdkState.READY)
+        awaitAnswerHandedOver(sdk)
 
         assertFalse(sdk.search.agentEnabled)
     }
@@ -169,6 +203,8 @@ class AgentSearchNamespaceTest {
         val sdk = SDK()
         sdk.initializeWith(context, config(), coreV2 = false)
         awaitState(sdk, SdkState.READY)
+        // The legacy core hands its answer over after READY too: the agent's flag stays false after it.
+        awaitAnswerHandedOver(sdk)
 
         assertEquals(SdkResult.Failure(SdkError.NotInitialized), outcome { sdk.search.agentDialog(12) })
         assertEquals(SdkResult.Failure(SdkError.NotInitialized), outcome { sdk.search.agent("") })
@@ -177,6 +213,118 @@ class AgentSearchNamespaceTest {
         assertTrue(appPaths.isEmpty())
         listOf(SearchApiImpl.AGENT_DIALOG, SearchApiImpl.AGENT).forEach { call ->
             assertTrue(call, logged.any { it.code == LogCodes.CORE_FLAG_MISMATCH && it.context["call"] == call })
+        }
+    }
+
+    // The bridges' signal that an /init answer was applied.
+
+    /** An instance on the new core whose main thread is [main], with [listener] set before it is initialized. */
+    private fun bridgeInstance(main: HeldMain, listener: (SDK) -> Unit): SDK {
+        val sdk = SDK().apply { dispatchers = CoreDispatchers(main = { main }) }
+        sdk.onInitAnswer { listener(sdk) }
+        sdk.initializeWith(context, config(), coreV2 = true)
+        return sdk
+    }
+
+    @Test
+    fun `a bridge hears that the init answer was applied, and reads the agent on in it`() {
+        val main = HeldMain()
+        val heard = CopyOnWriteArrayList<Boolean>()
+
+        bridgeInstance(main) { sdk -> heard += sdk.search.agentEnabled }
+        while (heard.isEmpty() && main.runNext()) Unit
+
+        assertEquals(listOf(true), heard)
+    }
+
+    @Test
+    fun `on a warm start a bridge hears the fresh answer though neither the state nor the session changed`() {
+        // The did and a live session of an earlier launch; the fresh answer keeps that sid.
+        partition().edit()
+            .putString(StorageKeys.DID, "D1")
+            .putString(StorageKeys.SID, "S1")
+            .putLong(StorageKeys.SID_LAST_ACT, System.currentTimeMillis())
+            .commit()
+        val main = HeldMain()
+        val states = CopyOnWriteArrayList<SdkState>()
+        val sessions = CopyOnWriteArrayList<String>()
+        val heard = CopyOnWriteArrayList<Boolean>()
+
+        val sdk = SDK().apply { dispatchers = CoreDispatchers(main = { main }) }
+        sdk.onStateChange { states += it }
+        sdk.onSessionChange { sessions += it }
+        sdk.onInitAnswer { heard += sdk.search.agentEnabled }
+        sdk.initializeWith(context, config(), coreV2 = true)
+        // Ready on the stored did at once, before /init answered.
+        assertEquals(SdkState.READY, sdk.state)
+        assertEquals("S1", apiQuery("init", "sid"))
+        while (heard.isEmpty() && main.runNext()) Unit
+
+        assertEquals(listOf(true), heard)
+        assertEquals(listOf(SdkState.NOT_INITIALIZED, SdkState.READY), states)
+        assertTrue(sessions.isEmpty())
+    }
+
+    @Test
+    fun `a bridge hears the saved answer the instance works on while init is repeated`() {
+        // An earlier launch's answer turned the agent on; this launch's /init fails.
+        partition().edit().putString(StorageKeys.DID, "D1").commit()
+        ShopStorage(context, StorageLayout(SHOP, null)).saveInitAnswer(JSONObject(initAnswer))
+        initStatus = 500
+        val main = HeldMain()
+        val heard = CopyOnWriteArrayList<Boolean>()
+
+        val sdk = bridgeInstance(main) { sdk -> heard += sdk.search.agentEnabled }
+        while (heard.isEmpty() && main.runNext()) Unit
+
+        assertEquals(listOf(true), heard)
+        assertEquals(SdkState.RETRYING, sdk.state)
+        assertTrue(logged.any { it.code == LogCodes.INIT_SAVED_ANSWER })
+    }
+
+    @Test
+    fun `a bridge reads popups_v3 of each answer in its signal, null before the first one`() {
+        val main = HeldMain()
+        val heard = CopyOnWriteArrayList<Boolean?>()
+        initAnswer = """{"did":"D1","seance":"S1","popups_v3":true}"""
+
+        val sdk = SDK().apply { dispatchers = CoreDispatchers(main = { main }) }
+        sdk.onInitAnswer { heard += sdk.popupsV3InitFlag }
+        assertNull(sdk.popupsV3InitFlag)
+        sdk.initializeWith(context, config(), coreV2 = true)
+        while (heard.isEmpty() && main.runNext()) Unit
+        assertEquals(listOf<Boolean?>(true), heard)
+
+        // A later answer with the same sid, the shop's check: the shop has no popups v3 any more.
+        initAnswer = """{"did":"D1","seance":"S1"}"""
+        assertEquals(true, (sdk.core as CoreV2).init?.checkShop())
+        while (heard.size < 2 && main.runNext()) Unit
+        assertEquals(listOf<Boolean?>(true, false), heard)
+    }
+
+    @Test
+    fun `a bridge reads popups_v3 of the saved answer while init is repeated`() {
+        partition().edit().putString(StorageKeys.DID, "D1").commit()
+        ShopStorage(context, StorageLayout(SHOP, null))
+            .saveInitAnswer(JSONObject("""{"did":"D1","seance":"S1","popups_v3":true}"""))
+        initStatus = 500
+        val main = HeldMain()
+        val heard = CopyOnWriteArrayList<Boolean?>()
+
+        val sdk = bridgeInstance(main) { sdk -> heard += sdk.popupsV3InitFlag }
+        while (heard.isEmpty() && main.runNext()) Unit
+
+        assertEquals(listOf<Boolean?>(true), heard)
+        assertEquals(SdkState.RETRYING, sdk.state)
+    }
+
+    private fun partition() = context.getSharedPreferences(StorageLayout(SHOP, null).partitionName, Context.MODE_PRIVATE)
+
+    /** The query field [name] of the next request to [path] on the api domain. */
+    private fun apiQuery(path: String, name: String): String? {
+        while (true) {
+            val request = apiRequests.poll(5, TimeUnit.SECONDS) ?: throw AssertionError("no $path request")
+            if (request.encodedPath == "/$path") return request.queryParameter(name)
         }
     }
 

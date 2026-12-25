@@ -93,6 +93,21 @@ class PersonalizationReviewPhotos @JvmOverloads constructor(
         rebuild()
     }
 
+    /** Неактивный: плитки, корзины и плюс не нажимаются, ряд приглушён; вбок он прокручивается. */
+    override fun setEnabled(enabled: Boolean) {
+        super.setEnabled(enabled)
+        row.alpha = if (enabled) 1f else kitDisabledOpacity()
+        applyEnabled()
+    }
+
+    private fun applyEnabled() {
+        for (index in 0 until row.childCount) {
+            val tile = row.getChildAt(index)
+            tile.isEnabled = isEnabled
+            if (tile is PhotoTile) (0 until tile.childCount).forEach { tile.getChildAt(it).isEnabled = isEnabled }
+        }
+    }
+
     private fun rebuild() {
         row.removeAllViews()
         photos.forEachIndexed { index, photo ->
@@ -108,6 +123,7 @@ class PersonalizationReviewPhotos @JvmOverloads constructor(
             add(tile)
         }
         if (onAdd != null && photos.size < maxPhotos) add(addTile())
+        applyEnabled()
     }
 
     private fun add(view: View) {

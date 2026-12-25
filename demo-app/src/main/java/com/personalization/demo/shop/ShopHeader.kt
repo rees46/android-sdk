@@ -8,16 +8,22 @@ import com.personalization.ui.components.PersonalizationHeader
 
 /**
  * The kit's Header of the shop screens: the shop's title, the cart with the number of units in it (no
- * badge for an empty cart), no menu and no account yet. The cart opens the cart screen (the screen under
- * it leaves a passing mode first — Home its search, see [ShopScreen.onCovered]); on the cart screen itself
- * ([onCartScreen]) it does nothing. The number follows the cart while the Header is on
- * screen. It takes the status bar's height above itself, so its surface runs under the bar.
+ * badge for an empty cart) and the account, no menu. The cart opens the cart screen (the screen under it
+ * leaves a passing mode first — Home its search, see [ShopScreen.onCovered]); on the cart screen itself
+ * ([onCartScreen]) it does nothing. The account opens Account, the kit's account main screen; on
+ * Account itself ([onAccountScreen]) it does nothing. The number follows the cart
+ * while the Header is on screen. It takes the status bar's height above itself, so its surface runs under
+ * the bar.
  */
-internal fun DemoShop.header(onCartScreen: Boolean = false): PersonalizationHeader = PersonalizationHeader(context).apply {
+internal fun DemoShop.header(
+    onCartScreen: Boolean = false,
+    onAccountScreen: Boolean = false
+): PersonalizationHeader = PersonalizationHeader(context).apply {
     text = SHOP_TITLE_TEXT
     showMenu = false
-    showAccount = false
+    showAccount = true
     onCart = { if (!onCartScreen) open(ShopRoute.Cart) }
+    onAccount = { if (!onAccountScreen) open(ShopRoute.Account) }
     val update = { cartCount = cart.units }
     update()
     addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
@@ -39,7 +45,12 @@ internal fun DemoShop.header(onCartScreen: Boolean = false): PersonalizationHead
  * Header). The Header takes the screen's top surface — the page background, the card on the product page —
  * and so does the status bar strip above it.
  */
-internal class HeaderedScreen(shop: DemoShop, private val screen: ShopScreen, onCartScreen: Boolean = false) : ShopScreen {
+internal class HeaderedScreen(
+    shop: DemoShop,
+    private val screen: ShopScreen,
+    onCartScreen: Boolean = false,
+    onAccountScreen: Boolean = false
+) : ShopScreen {
 
     override val topSurface: Int get() = screen.topSurface
 
@@ -47,7 +58,7 @@ internal class HeaderedScreen(shop: DemoShop, private val screen: ShopScreen, on
         orientation = LinearLayout.VERTICAL
         setBackgroundColor(context.pageBackground())
         addView(
-            shop.header(onCartScreen).apply { setBackgroundColor(PersonalizationTheme.color(context, screen.topSurface)) },
+            shop.header(onCartScreen, onAccountScreen).apply { setBackgroundColor(PersonalizationTheme.color(context, screen.topSurface)) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         )
         addView(screen.view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -56,4 +67,6 @@ internal class HeaderedScreen(shop: DemoShop, private val screen: ShopScreen, on
     override fun onBack(): Boolean = screen.onBack()
 
     override fun onCovered() = screen.onCovered()
+
+    override val inner: ShopScreen get() = screen
 }

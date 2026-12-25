@@ -73,6 +73,9 @@ import com.personalization.ui.components.PersonalizationSearchResultsTitle
 import com.personalization.ui.components.PersonalizationTag
 import com.personalization.ui.components.PersonalizationTitle
 import com.personalization.ui.components.PersonalizationToast
+import com.personalization.ui.widgets.PersonalizationAccountLoyalty
+import com.personalization.ui.widgets.PersonalizationAccountProfile
+import com.personalization.ui.widgets.PersonalizationAccountScreen
 import com.personalization.ui.widgets.PersonalizationInstantSearchField
 import com.personalization.ui.widgets.PersonalizationSearchResultsScreen
 
@@ -81,11 +84,12 @@ import com.personalization.ui.widgets.PersonalizationSearchResultsScreen
  *
  * "Components" walks through the primitives in every size, view and state the design file defines;
  * "Blocks" shows the compositions built from them (product cards, the products block in its three
- * layouts, instant search, the catalogue, the filters screen) and the recommender block loading a
- * real block of the demo shop (see [LiveRecommenderExhibit]). "Search" runs the two data-bound
- * search widgets against the demo shop: the instant search field, and the results screen it opens
- * on submit. "Stories" keeps the stories block through the SDK's Compose wrapper, the counterpart of
- * the "Legacy UI" tab. "Stories V2" is the same block drawn by the kit (see [StoriesV2Showcase]).
+ * layouts, instant search, the catalogue, the filters screen, the account main screen with the data of
+ * its mock-up) and the recommender block loading a real block of the demo shop (see
+ * [LiveRecommenderExhibit]). "Search" runs the two data-bound search widgets against the demo shop:
+ * the instant search field, and the results screen it opens on submit. "Stories" keeps the stories
+ * block through the SDK's Compose wrapper, the counterpart of the "Legacy UI" tab. "Stories V2" is the
+ * same block drawn by the kit (see [StoriesV2Showcase]).
  *
  * The kit is classic Views, so each exhibit is an [AndroidView] built from a small factory. Product
  * data of the static exhibits is fixed: the presentational components do not fetch or format
@@ -404,6 +408,37 @@ private fun BlocksShowcase(shopId: String) {
         Exhibit("Loyalty Card — brand colour, stamps 4 of 5") { ctx ->
             ctx.loyaltyCard(stamps = 4, brand = Color.parseColor("#0087E8"))
         }
+        Exhibit("Account screen — profile, loyalty card, every item with badges 2 and 33", edgeToEdge = true) { ctx ->
+            ctx.accountScreen()
+        }
+        Exhibit("Orders screens — the list: two current orders, three finished, Rate products", edgeToEdge = true) { ctx ->
+            ctx.ordersScreen()
+        }
+        Exhibit("Orders screens — a finished order: totals, Repeat and Return", edgeToEdge = true) { ctx ->
+            ctx.orderScreen(finished = true)
+        }
+        Exhibit("Orders screens — a current order: totals, Repeat and Cancel", edgeToEdge = true) { ctx ->
+            ctx.orderScreen(finished = false)
+        }
+        Exhibit("Messages — the groups, Mark all as read", edgeToEdge = true) { ctx -> ctx.messagesScreen() }
+        Exhibit("Message group — the feed of Orders, older messages on the way up", edgeToEdge = true) { ctx ->
+            ctx.messageGroupScreen()
+        }
+        Exhibit("Reviews — the waiting row, the reviews with their status, Load more", edgeToEdge = true) { ctx ->
+            ctx.reviewsScreen()
+        }
+        Exhibit("New review — a form per product, with photos, Send on a stub", edgeToEdge = true) { ctx ->
+            ctx.newReviewScreen()
+        }
+        Exhibit("Login screen — the phone, then the code (000000 is wrong)", edgeToEdge = true) { ctx ->
+            ctx.loginScreen()
+        }
+        Exhibit("Registration screen — the form, the code, You are registered", edgeToEdge = true) { ctx ->
+            ctx.registrationScreen()
+        }
+        Exhibit("Personal info — the phone confirmed, Confirm e-mail, Save on a stub", edgeToEdge = true) { ctx ->
+            ctx.profileEditScreen()
+        }
     }
 }
 
@@ -460,6 +495,44 @@ private fun Context.loyaltyCard(stamps: Int, brand: Int? = null): View {
         setPadding(dp(12), dp(8), dp(12), dp(32))
         addView(card)
     }
+}
+
+/**
+ * The kit's account main screen with the data of the mock-up (PersonalAccount / Main) — what a host with a
+ * sign-in and its own loyalty backend would give it. Every tap is a toast; no screen code (`screenName` null),
+ * so the exhibit looks for no instance and sends nothing anywhere. In the gallery the screen is as tall as its
+ * content: the gallery scrolls it.
+ */
+private fun Context.accountScreen(): View = PersonalizationAccountScreen(this).apply {
+    screenName = null
+    fun tapped(text: CharSequence?): () -> Unit = { PersonalizationToast.show(this, text ?: "") }
+    profile = PersonalizationAccountProfile(
+        name = "User Name",
+        details = "+7 (123) 123-45-67",
+        onEdit = tapped("Edit the profile")
+    )
+    val logoTint = PersonalizationTheme.color(context, SdkR.color.personalization_text_primary)
+    loyalty = PersonalizationAccountLoyalty(
+        balance = "50 550",
+        level = "Basic",
+        code = "2000012345678",
+        stamps = 2,
+        stampsTotal = 5,
+        logoLoader = { view ->
+            view.setImageResource(R.drawable.demo_loyalty_logo)
+            ImageViewCompat.setImageTintList(view, ColorStateList.valueOf(logoTint))
+        },
+        stripeLoader = { view -> view.setImageBitmap(assetBitmap("uikit/loyalty_stripe.jpg")) },
+        emblemLoader = { view -> view.setImageBitmap(assetBitmap("uikit/loyalty_emblem.png")) }
+    )
+    onOrders = tapped(ordersText)
+    onFavorites = tapped(favoritesText)
+    onMessages = tapped(messagesText)
+    onReviews = tapped(reviewsText)
+    onSubscriptions = tapped(subscriptionsText)
+    onLogout = tapped(logoutText)
+    ordersBadge = 2
+    reviewsBadge = 33
 }
 
 /** Decoded straight from the APK: Glide waits for a pre-draw that Compose-hosted views may never get. */

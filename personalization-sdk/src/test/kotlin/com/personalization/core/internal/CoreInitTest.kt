@@ -16,8 +16,11 @@ import com.personalization.sdk.domain.repositories.UserSettingsRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import org.json.JSONArray
@@ -69,6 +72,7 @@ class CoreInitTest {
     private val answers = mutableListOf<Pair<JSONObject, Boolean>>()
     private var usable = 0
     private val inits = mutableListOf<CoreInit>()
+    private val followers = mutableListOf<Job>()
 
     @Before
     fun setUp() {
@@ -85,6 +89,7 @@ class CoreInitTest {
 
     @After
     fun tearDown() {
+        followers.forEach { it.cancel() }
         inits.forEach { it.release() }
         SdkLogs.reset()
         SdkLogs.handlerExecutor = defaultExecutor
@@ -372,6 +377,43 @@ class CoreInitTest {
         assertEquals(SdkState.READY, state.current)
         assertFalse(storage.isRefused)
         assertEquals(null, awaitReady(next, 10_000))
+    }
+
+    @Test
+    fun `whoever hears ready after a refusal finds requests let through already`() {
+        storage.isRefused = true
+        val init = started()
+        val heard = followGate(init)
+
+        answer(ok())
+
+        assertEquals(listOf(SdkState.REFUSED to SdkError.ShopBlocked, SdkState.READY to null), heard)
+    }
+
+    @Test
+    fun `whoever hears a refusal finds requests stopped already`() {
+        settings.updateDid("D1")
+        val init = started()
+        assertEquals(SdkState.READY, state.current)
+        val heard = followGate(init)
+
+        answer(http(402))
+
+        assertEquals(listOf(SdkState.READY to null, SdkState.REFUSED to SdkError.ShopBlocked), heard)
+    }
+
+    /**
+     * Each state as it is heard, with what [init]'s requests get at that moment: the listener runs on the
+     * thread that turns the state, inside the turn, so it sees what any thread woken by the state could see
+     * first, before the core goes on.
+     */
+    private fun followGate(init: CoreInit): List<Pair<SdkState, SdkError?>> {
+        val heard = CopyOnWriteArrayList<Pair<SdkState, SdkError?>>()
+        val following = CoroutineScope(Dispatchers.Unconfined).launch {
+            state.changes.collect { current -> heard += current to init.ready() }
+        }
+        followers += following
+        return heard
     }
 
     @Test
