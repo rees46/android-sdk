@@ -8,6 +8,7 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
+import android.text.SpannableStringBuilder
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -135,7 +136,13 @@ internal class PopupV3WheelView(private val element: PopupV3Element, private val
         val vars = mutableMapOf("wheel_prize" to prize)
         if (promo) vars["promo_code"] = prize
         ctx.state.updateRuntime(vars)
-        result.text = ctx.spans(spec.resultTemplate(prize, promo))
+        val rendered = ctx.spans(if (prize.isEmpty()) spec.lose else spec.result)
+        result.text = if (promo && spec.needsPromoLine(prize, rendered)) {
+            SpannableStringBuilder(rendered.trimEnd()).apply {
+                if (isNotEmpty()) append('\n')
+                append(prize)
+            }
+        } else rendered
         if (ctx.state.get<Boolean>(element, "wheelPrizeSent") != true) {
             ctx.state[element, "wheelPrizeSent"] = true
             ctx.actions.prize()

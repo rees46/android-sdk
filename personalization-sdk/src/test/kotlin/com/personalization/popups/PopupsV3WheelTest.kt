@@ -166,7 +166,7 @@ class PopupsV3WheelTest {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         fun render(template: String, type: String = "promo", prize: String = "SALE"): CharSequence {
             val actions = Actions()
-            val ctx = PopupV3RenderContext(activity, PopupV3Texts(), emptyMap(), PopupV3State(), actions, null, 360, 780)
+            val ctx = PopupV3RenderContext(activity, PopupV3Texts(), mapOf("coupon_code" to "SAVE"), PopupV3State(), actions, null, 360, 780)
             val element = element(JSONObject().put("wheelResultTemplate", template).put("wheelLoseTemplate", "No code"))
             val view = PopupV3WheelView(element, ctx)
             view.button.performClick()
@@ -184,6 +184,19 @@ class PopupsV3WheelTest {
         assertEquals("Won SALE", render("Won **{{  wheel_prize }}**").toString())
         assertEquals("Won SALE", render("Won {{\tpromo_code   }}").toString())
         assertEquals("SALE / SALE", render("{{wheel_prize}} / {{promo_code}}").toString())
+        assertEquals("Your code SALE", render("Your code SALE").toString())
+        val marked = render("Your code **SALE**") as Spanned
+        assertEquals("Your code SALE", marked.toString())
+        assertEquals(1, marked.getSpans(0, marked.length, StyleSpan::class.java).size)
+        assertEquals("(SAVE)", render("(SA**VE**)", prize = "SAVE").toString())
+        assertEquals("(SAVE)", render("({{coupon_code}})", prize = "SAVE").toString())
+        assertEquals("(SAVE-20)", render("(SAVE-20)", prize = "SAVE-20").toString())
+        assertEquals("Code: SAVE!", render("Code: SAVE!", prize = "SAVE").toString())
+        assertEquals("(A+B.2)", render("(A+B.2)", prize = "A+B.2").toString())
+        assertEquals("AAABx2\nA+B.2", render("AAABx2", prize = "A+B.2").toString())
+        for (other in listOf("SAVE-20", "SAVE20", "SAVE_20", "RESAVE", "PRE-SAVE", "ЯSAVE", "SAVEé")) {
+            assertEquals("$other\nSAVE", render(other, prize = "SAVE").toString())
+        }
         assertEquals("No code", render("Won", prize = "").toString())
         assertEquals("No code", render("Won", prize = "  ").toString())
         assertEquals("Won", render("Won", "text", "Gift").toString())

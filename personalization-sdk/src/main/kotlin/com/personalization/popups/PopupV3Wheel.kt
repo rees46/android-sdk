@@ -52,10 +52,11 @@ internal class PopupV3WheelSpec(element: PopupV3Element, texts: PopupV3Texts) {
 
     fun angle(index: Int): Float = 360f - (index + 0.5f) * 360f / sectors.size
 
-    fun resultTemplate(prize: String, promo: Boolean): String = when {
-        prize.isEmpty() -> lose
-        !promo || PopupV3Variables.hasPrizeToken(result) -> result
-        result.isBlank() -> "{{wheel_prize}}"
-        else -> result.trimEnd() + "\n{{wheel_prize}}"
+    /** Compare the rendered text so markup can surround or split a literal code. */
+    fun needsPromoLine(prize: String, rendered: CharSequence): Boolean {
+        if (prize.isBlank() || PopupV3Variables.hasPrizeToken(result)) return false
+        // SAVE in (SAVE) stands alone. SAVE-20 and SAVE20 are different codes.
+        val codeChar = """[\p{L}\p{M}\p{N}_-]"""
+        return !Regex("(?<!$codeChar)" + Regex.escape(prize) + "(?!$codeChar)").containsMatchIn(rendered)
     }
 }
