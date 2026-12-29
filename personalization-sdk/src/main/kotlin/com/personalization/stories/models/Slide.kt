@@ -129,6 +129,8 @@ class Slide(json: JSONObject) : Serializable {
     }
 
     companion object {
+        // Computed by ObjectStreamClass for v2.60.0. Its streams lack coverBackground (false).
+        private const val serialVersionUID = -4946404514854407198L
         private const val DEFAULT_DURATION_SECONDS = 5
         private const val DEFAULT_BACKGROUND_COLOR = "#000000"
 
