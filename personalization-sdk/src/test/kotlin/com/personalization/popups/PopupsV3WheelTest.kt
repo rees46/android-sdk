@@ -1,7 +1,12 @@
 package com.personalization.popups
 
 import android.app.Activity
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.drawable.GradientDrawable
 import android.os.Looper
+import android.text.Spanned
+import android.text.style.StyleSpan
 import android.widget.TextView
 import com.personalization.ui.components.PersonalizationProduct
 import com.personalization.ui.popups.PopupV3Actions
@@ -156,6 +161,79 @@ class PopupsV3WheelTest {
 
     private val PopupV3WheelView.button get() = getChildAt(1) as TextView
     private val PopupV3WheelView.result get() = (getChildAt(2) as TextView).text.toString()
+
+    @Test fun `a promo adds one literal line only when the selected result has no prize token`() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        fun render(template: String, type: String = "promo", prize: String = "SALE"): CharSequence {
+            val actions = Actions()
+            val ctx = PopupV3RenderContext(activity, PopupV3Texts(), emptyMap(), PopupV3State(), actions, null, 360, 780)
+            val element = element(JSONObject().put("wheelResultTemplate", template).put("wheelLoseTemplate", "No code"))
+            val view = PopupV3WheelView(element, ctx)
+            view.button.performClick()
+            actions.requests.single()(PopupV3WheelReply.Success(null, type, prize, true))
+            val rebuilt = PopupV3WheelView(element, ctx)
+            assertEquals(view.result, rebuilt.result)
+            assertEquals(1, actions.prizes)
+            return (rebuilt.getChildAt(2) as TextView).text
+        }
+        val rich = render("**Your gift**\n", prize = "S<A>&\"'**LE**") as Spanned
+        assertEquals("Your gift\nSA**LE**", rich.toString())
+        assertEquals(9, rich.getSpanEnd(rich.getSpans(0, rich.length, StyleSpan::class.java).single()))
+        assertEquals("SALE", render("").toString())
+        assertEquals("SALE", render("   ").toString())
+        assertEquals("Won SALE", render("Won **{{  wheel_prize }}**").toString())
+        assertEquals("Won SALE", render("Won {{\tpromo_code   }}").toString())
+        assertEquals("SALE / SALE", render("{{wheel_prize}} / {{promo_code}}").toString())
+        assertEquals("No code", render("Won", prize = "").toString())
+        assertEquals("No code", render("Won", prize = "  ").toString())
+        assertEquals("Won", render("Won", "text", "Gift").toString())
+        assertEquals("No code", render("Won", "none", "").toString())
+    }
+
+    @Test fun `wheel styles use editor defaults and the configured button dimensions and colors`() {
+        val defaults = PopupV3WheelSpec(element(), PopupV3Texts())
+        assertEquals(0xff111827.toInt(), defaults.labelColor)
+        assertEquals(listOf(14.0, 10.0, 18.0, 10.0),
+            listOf(defaults.buttonFontSize, defaults.buttonRadius, defaults.buttonPaddingX, defaults.buttonPaddingY))
+        val style = JSONObject("""{"wheelBorderColor":"#112233","wheelPointerColor":"#334455","textColor":"#445566",
+            "buttonFontSize":19,"buttonPaddingX":23,"buttonPaddingY":7,"buttonRadius":4,
+            "buttonBgColor":"#556677","buttonTextColor":"#778899"}""")
+        val wheel = Wheel()
+        val spec = PopupV3WheelSpec(element(style), PopupV3Texts())
+        assertEquals(0xff112233.toInt(), spec.border)
+        assertEquals(0xff334455.toInt(), spec.pointer)
+        assertEquals(0xff445566.toInt(), spec.labelColor)
+        val button = PopupV3WheelView(element(style), wheel.ctx).button
+        val background = button.background as GradientDrawable
+        assertEquals(0xff556677.toInt(), background.color!!.defaultColor)
+        assertEquals(0xff778899.toInt(), button.currentTextColor)
+        assertEquals(wheel.ctx.dpF(19.0), button.textSize, 0.01f)
+        assertEquals(wheel.ctx.dpF(4.0), background.cornerRadius, 0.01f)
+        assertEquals(wheel.ctx.dp(23.0), button.paddingLeft)
+        assertEquals(wheel.ctx.dp(7.0), button.paddingBottom)
+    }
+
+    @Test fun `sector labels are dark by default and the hub takes the border color`() {
+        val style = JSONObject("""{"wheelBorderColor":"#123456","wheelSectors":[{"label":"A"},{"label":"B"}]}""")
+        val disk = PopupV3WheelView(element(style), Wheel().ctx).getChildAt(0)
+        val labels = mutableListOf<Int>()
+        val hubs = mutableListOf<Int>()
+        disk.layout(0, 0, 280, 280)
+        disk.draw(object : Canvas() {
+            override fun drawText(text: String, x: Float, y: Float, paint: Paint) {
+                labels += paint.color
+            }
+
+            override fun drawCircle(cx: Float, cy: Float, radius: Float, paint: Paint) {
+                assertEquals(140f, cx, 0f)
+                assertEquals(140f, cy, 0f)
+                assertTrue(radius > 0)
+                hubs += paint.color
+            }
+        })
+        assertEquals(List(2) { 0xff111827.toInt() }, labels)
+        assertEquals(listOf(0xff123456.toInt()), hubs)
+    }
 
     @Test fun `a prize that comes while the wheel is off the screen is shown when it is back, prize once`() {
         val wheel = Wheel()

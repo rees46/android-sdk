@@ -225,7 +225,7 @@
   },
   {
    "id": 906,
-   "name": "Фото целиком и ошибка",
+   "name": "Фото целиком, с обрезкой и ошибка",
    "avatar": "file:///android_asset/uikit/loyalty_stripe.jpg",
    "pinned": false,
    "viewed": false,
@@ -234,6 +234,16 @@
     {
      "id": "906_0",
      "type": "image",
+     "background_fit": "contain",
+     "duration": 5,
+     "background": "file:///android_asset/uikit/loyalty_stripe.jpg",
+     "background_color": "#1B2A41",
+     "elements": []
+    },
+    {
+     "id": "906_2",
+     "type": "image",
+     "background_fit": "cover",
      "duration": 5,
      "background": "file:///android_asset/uikit/loyalty_stripe.jpg",
      "background_color": "#1B2A41",

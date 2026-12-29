@@ -3,13 +3,13 @@ package com.personalization.ui.popups
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.animation.DecelerateInterpolator
@@ -29,8 +29,11 @@ internal class PopupV3WheelView(private val element: PopupV3Element, private val
         text = ctx.spans(spec.button)
         gravity = Gravity.CENTER
         setTextColor(spec.buttonColor)
-        background = popupBackground(context, spec.buttonBackground, 10.0)
-        setPadding(ctx.dp(18.0), ctx.dp(10.0), ctx.dp(18.0), ctx.dp(10.0))
+        setTextSize(TypedValue.COMPLEX_UNIT_DIP, spec.buttonFontSize.toFloat())
+        background = popupBackground(context, spec.buttonBackground, spec.buttonRadius)
+        val horizontal = ctx.dp(spec.buttonPaddingX)
+        val vertical = ctx.dp(spec.buttonPaddingY)
+        setPadding(horizontal, vertical, horizontal, vertical)
         isFocusable = true
         setOnClickListener { spin() }
     }
@@ -127,11 +130,12 @@ internal class PopupV3WheelView(private val element: PopupV3Element, private val
         settled = true
         button.isEnabled = false
         reply.index?.takeIf { it in spec.sectors.indices }?.let { disk.angle = spec.angle(it) }
-        val prize = if (reply.type == "promo") reply.prize.filterNot { it in "<>\"'&" } else reply.prize
+        val promo = reply.type == "promo"
+        val prize = if (promo) reply.prize.filterNot { it in "<>\"'&" }.ifBlank { "" } else reply.prize
         val vars = mutableMapOf("wheel_prize" to prize)
-        if (reply.type == "promo") vars["promo_code"] = prize
+        if (promo) vars["promo_code"] = prize
         ctx.state.updateRuntime(vars)
-        result.text = ctx.spans(if (prize.isEmpty()) spec.lose else spec.result)
+        result.text = ctx.spans(spec.resultTemplate(prize, promo))
         if (ctx.state.get<Boolean>(element, "wheelPrizeSent") != true) {
             ctx.state[element, "wheelPrizeSent"] = true
             ctx.actions.prize()
@@ -196,7 +200,7 @@ internal class PopupV3WheelView(private val element: PopupV3Element, private val
                 canvas.save()
                 canvas.rotate(-90f + (index + 0.5f) * step, c, c)
                 paint.style = Paint.Style.FILL
-                paint.color = Color.WHITE
+                paint.color = spec.labelColor
                 paint.textSize = (r / 9).coerceAtMost(ctx.dpF(14.0))
                 paint.textAlign = Paint.Align.RIGHT
                 textPaint.set(paint)
@@ -205,6 +209,8 @@ internal class PopupV3WheelView(private val element: PopupV3Element, private val
             }
             canvas.restore()
             paint.style = Paint.Style.FILL
+            paint.color = spec.border
+            canvas.drawCircle(c, c, r * 0.1f, paint)
             paint.color = spec.pointer
             pointer.reset()
             pointer.moveTo(c - ctx.dpF(8.0), 0f)

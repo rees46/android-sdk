@@ -535,6 +535,7 @@ internal object PopupV3Specs {
     data class Carousel(
         val slides: List<Slide>,
         val height: Double,
+        val autoHeight: Boolean,
         val autoplay: Boolean,
         val intervalMs: Long,
         val showArrows: Boolean,
@@ -584,6 +585,7 @@ internal object PopupV3Specs {
         return Carousel(
             slides = slides,
             height = maxOf(style.num("slideHeight", 220.0), 80.0),
+            autoHeight = style.raw("slideAutoHeight") == true,
             autoplay = PopupV3Values.bool(style.raw("slideAutoplay")) != false && many,
             intervalMs = maxOf(style.num("slideIntervalMs", 4000.0), 1000.0).toLong(),
             showArrows = PopupV3Values.bool(style.raw("slideShowArrows")) != false && many,

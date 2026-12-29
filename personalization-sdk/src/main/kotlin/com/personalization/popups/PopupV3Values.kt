@@ -266,6 +266,10 @@ internal object PopupV3Variables {
     }
 
     fun hasPromoToken(text: String): Boolean = PROMO_TOKEN.containsMatchIn(text)
+
+    fun hasPrizeToken(text: String): Boolean = TOKEN.findAll(text).any {
+        it.groupValues[1] == "wheel_prize" || it.groupValues[1] == "promo_code"
+    }
 }
 
 /** Ссылки и адреса картинок из дизайна. */

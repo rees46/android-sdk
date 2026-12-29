@@ -35,10 +35,15 @@ internal class PopupV3WheelSpec(element: PopupV3Element, texts: PopupV3Texts) {
     }.toList()
     val size = style.num("wheelSize", 280.0).coerceIn(120.0, 560.0)
     val border = style.color("wheelBorderColor", -1)
+    val labelColor = style.color("textColor", 0xff111827.toInt())
     val pointer = style.color("wheelPointerColor", 0xff111827.toInt())
     val button = style.text("wheelButtonText") ?: texts.spin
     val buttonBackground = style.color("buttonBgColor", 0xff111827.toInt())
     val buttonColor = style.color("buttonTextColor", -1)
+    val buttonFontSize = style.num("buttonFontSize", 14.0).coerceAtLeast(1.0)
+    val buttonRadius = style.num("buttonRadius", 10.0).coerceAtLeast(0.0)
+    val buttonPaddingX = style.num("buttonPaddingX", 18.0).coerceAtLeast(0.0)
+    val buttonPaddingY = style.num("buttonPaddingY", 10.0).coerceAtLeast(0.0)
     val duration = style.num("wheelSpinDurationMs", 4000.0).toLong().coerceAtLeast(1000L)
     val result = style.text("wheelResultTemplate") ?: "{{wheel_prize}}"
     val lose = style.text("wheelLoseTemplate").orEmpty()
@@ -46,4 +51,11 @@ internal class PopupV3WheelSpec(element: PopupV3Element, texts: PopupV3Texts) {
     val oncePerVisitor = PopupV3Values.bool(style.raw("wheelOncePerVisitor")) != false
 
     fun angle(index: Int): Float = 360f - (index + 0.5f) * 360f / sectors.size
+
+    fun resultTemplate(prize: String, promo: Boolean): String = when {
+        prize.isEmpty() -> lose
+        !promo || PopupV3Variables.hasPrizeToken(result) -> result
+        result.isBlank() -> "{{wheel_prize}}"
+        else -> result.trimEnd() + "\n{{wheel_prize}}"
+    }
 }

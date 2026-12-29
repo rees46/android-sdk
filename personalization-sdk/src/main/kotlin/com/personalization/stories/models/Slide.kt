@@ -19,6 +19,8 @@ import org.json.JSONObject
 class Slide(json: JSONObject) : Serializable {
     val id: String = json.optString("id", "")
     val background: String = json.optString("background", "")
+    /** API v3 only. Unknown or missing modes leave the whole background visible. */
+    internal val coverBackground: Boolean = json.opt("background_fit") == "cover"
     val backgroundColor: String = json.optString("background_color", DEFAULT_BACKGROUND_COLOR)
     val preview: String = json.optString("preview", "")
     val type: String = json.optString("type", "")
