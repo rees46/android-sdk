@@ -30,10 +30,11 @@ import kotlin.math.roundToInt
  *   закрывает попап с `close`.
  */
 @SuppressLint("ViewConstructor")
-internal class PopupV3SlideView(
+internal class PopupV3SlideView @JvmOverloads constructor(
     context: Context,
     private val spec: PopupV3Specs.Carousel,
-    private val ctx: PopupV3RenderContext
+    private val ctx: PopupV3RenderContext,
+    private val autoHeight: Boolean = false
 ) : LinearLayout(context) {
 
     private val viewport = Viewport(context)
@@ -73,7 +74,7 @@ internal class PopupV3SlideView(
             viewport.addView(arrow("‹", ctx.texts.previous, Gravity.START) { manual(index - 1) })
             viewport.addView(arrow("›", ctx.texts.next, Gravity.END) { manual(index + 1) })
         }
-        addView(viewport, LayoutParams(LayoutParams.MATCH_PARENT, if (spec.autoHeight) LayoutParams.WRAP_CONTENT else heightPx))
+        addView(viewport, LayoutParams(LayoutParams.MATCH_PARENT, if (autoHeight) LayoutParams.WRAP_CONTENT else heightPx))
         footers.values.forEach { addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)) }
         if (spec.showDots) {
             val row = LinearLayout(context).apply {
@@ -125,7 +126,7 @@ internal class PopupV3SlideView(
         if (slides.isEmpty()) return
         val previous = index
         index = ((next % slides.size) + slides.size) % slides.size
-        if (spec.autoHeight && previous != index) {
+        if (autoHeight && previous != index) {
             footers[previous]?.visibility = GONE
             footers[index]?.visibility = VISIBLE
             viewport.requestLayout()
@@ -147,7 +148,7 @@ internal class PopupV3SlideView(
         val textOnly = slide.imageUrl == null && slide.message != null
         val frame = FrameLayout(context).apply { setBackgroundColor(spec.background) }
         // In auto mode the media gets the entire viewport, even at the 80 dp minimum.
-        val footer = if (spec.autoHeight && (slide.hasButton || (!textOnly && slide.message != null))) {
+        val footer = if (autoHeight && (slide.hasButton || (!textOnly && slide.message != null))) {
             LinearLayout(context).apply {
                 orientation = VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
@@ -157,7 +158,7 @@ internal class PopupV3SlideView(
             }
         } else null
         slide.imageUrl?.let { url ->
-            val image = if (spec.autoHeight) SlideImage(context, page) else ImageView(context)
+            val image = if (autoHeight) SlideImage(context, page) else ImageView(context)
             frame.addView(image.apply {
                 contentDescription = slide.imageAlt
                 scaleType = when (spec.fit) {
@@ -168,7 +169,7 @@ internal class PopupV3SlideView(
                 }
                 val request = Glide.with(context).load(ctx.runtime(url))
                 // Decode without cropping to the previous page, bounded as for a standalone image.
-                if (spec.autoHeight) request.dontTransform()
+                if (autoHeight) request.dontTransform()
                     .downsample(DownsampleStrategy.AT_MOST)
                     .override(ctx.screenWidthPx.coerceAtLeast(1), ctx.screenHeightPx.coerceAtLeast(1))
                 request.into(this)
@@ -290,7 +291,7 @@ internal class PopupV3SlideView(
         }
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            if (!spec.autoHeight) return super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            if (!autoHeight) return super.onMeasure(widthMeasureSpec, heightMeasureSpec)
             val width = MeasureSpec.getSize(widthMeasureSpec)
             val ratio = ratios[index]
             val height = if (width > 0 && ratio > 0) {

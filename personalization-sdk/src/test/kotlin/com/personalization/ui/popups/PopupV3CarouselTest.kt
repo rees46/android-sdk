@@ -211,9 +211,11 @@ class PopupV3CarouselTest {
 
     @Test
     fun `only JSON true opts in and invalid dimensions or a failed load restore the fallback`() {
-        assertFalse(spec(design(three)).autoHeight)
         for (value in listOf(null, "true", 1, false)) {
-            assertFalse(spec(design(three, "slideAutoHeight" to value)).autoHeight)
+            val view = render(design(three.take(1), "slideAutoHeight" to value))
+            find(view, ImageView::class.java).single().deliver(320, 400)
+            view.measureAt(320)
+            assertEquals(220, view.getChildAt(0).height)
         }
         for (auto in listOf(false, true)) {
             val view = render(design(three.take(1), "slideAutoHeight" to auto, "slideHeight" to 180))
