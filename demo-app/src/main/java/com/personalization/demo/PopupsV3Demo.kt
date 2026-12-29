@@ -1,5 +1,9 @@
 package com.personalization.demo
 
+import android.content.Context
+import android.text.InputType
+import android.widget.EditText
+import androidx.appcompat.app.AlertDialog
 import com.personalization.SDK
 
 /**
@@ -45,4 +49,28 @@ internal fun SDK.enablePopupsV3() {
     popups.debug = true
     popups.ignoreInitFlag = true
     popups.enabled = true
+}
+
+/** A newly published design can be checked without changing the bundled examples. */
+internal fun showPopupById(context: Context, show: (Int) -> Unit): AlertDialog {
+    val field = EditText(context).apply {
+        inputType = InputType.TYPE_CLASS_NUMBER
+        hint = "Popup ID"
+    }
+    val dialog = AlertDialog.Builder(context)
+        .setTitle("Show popup")
+        .setView(field)
+        .setNegativeButton(android.R.string.cancel, null)
+        .setPositiveButton("Show", null)
+        .show()
+    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+        val id = field.text.toString().toIntOrNull()
+        if (id == null || id <= 0) {
+            field.error = "Enter a positive popup ID"
+        } else {
+            dialog.dismiss()
+            show(id)
+        }
+    }
+    return dialog
 }

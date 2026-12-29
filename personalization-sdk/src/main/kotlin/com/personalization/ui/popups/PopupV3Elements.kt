@@ -898,7 +898,8 @@ internal object PopupV3Renderer {
             ctx.log("popups v3: carousel ${element.id} has no slides")
             return null
         }
-        return PopupV3SlideView(ctx.context, spec, ctx)
+        // Keep this rendering option outside the v2.60.0 Carousel constructor and copy signature.
+        return PopupV3SlideView(ctx.context, spec, ctx, autoHeight = element.style.raw("slideAutoHeight") == true)
     }
 
     fun isEmail(value: String): Boolean = Patterns.EMAIL_ADDRESS.matcher(value).matches()

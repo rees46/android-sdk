@@ -7,7 +7,12 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.ScrollView
 import androidx.activity.ComponentActivity
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ApplicationProvider
 import com.personalization.SDK
 import com.personalization.features.inAppNotification.impl.ForegroundActivity
@@ -15,7 +20,9 @@ import com.personalization.ui.popups.PopupV3RootView
 import com.personalization.ui.popups.PopupV3Session
 import com.personalization.ui.popups.PopupV3Slots
 import com.personalization.ui.popups.popupBlocking
+import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkStatic
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -405,6 +412,60 @@ class PopupsV3SheetToastTest {
     /** Точка в рамке [view] на экране: [dy] ниже её верха. */
     private fun screenTop(view: View, dy: Float = 10f): Float = IntArray(2).also(view::getLocationOnScreen)[1] + dy
 
+    private fun input(view: View): EditText? = when (view) {
+        is EditText -> view
+        is ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { input(view.getChildAt(it)) }
+        else -> null
+    }
+
+    @Test
+    fun `safe areas and offset are additive at both toast edges and the sheet pads its content`() {
+        val style = JSONObject().put("offsetY", 11).put("padding", 0).put("borderWidth", 0)
+        val top = root(popup(1, "toast", "top", style))
+        val bottom = root(popup(2, "toast", "bottom", style))
+        val sheet = root(popup(3, "bottom_sheet", frame = style))
+        val insets = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 25, 0, 0))
+            .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 32))
+            .build()
+        mockkStatic(ViewCompat::class) {
+            every { ViewCompat.getRootWindowInsets(any()) } returns insets
+            listOf(top, bottom, sheet).forEach(::measure)
+            assertEquals(36, top.frame.top)
+            assertEquals(757, bottom.frame.bottom)
+            assertEquals(789, sheet.frame.bottom)
+            assertEquals(32, sheet.frame.paddingBottom)
+        }
+    }
+
+    @Test
+    fun `toasts leave input and scroll gestures alone and reject reverse and horizontal swipes`() {
+        for ((edge, direction) in listOf("top" to -1, "bottom" to 1)) {
+            val form = root(popup(1, "toast", edge, input = true), attach = true)
+            measure(form)
+            val location = IntArray(2).also(input(form)!!::getLocationOnScreen)
+            val x = location[0] + 6f
+            val y = location[1] + 6f
+            drag(form.frame, y, y + direction * 140, 300, x, x)
+            assertEquals(0, actions.closes)
+
+            val json = popupJson(2, "toast", edge, JSONObject().put("height", 120).put("heightMode", "px"))
+            json.getJSONObject("design").getJSONArray("rows").getJSONObject(0).put("minHeight", 600)
+            val toast = root(parse(json), attach = true)
+            measure(toast)
+            val scroll = toast.frame.getChildAt(0) as ScrollView
+            scroll.scrollTo(0, 240)
+            assertTrue(scroll.canScrollVertically(-direction))
+            val start = screenTop(toast.frame, 50f)
+            drag(toast.frame, start, start + direction * 120, 300)
+            assertEquals("scrolling toward the edge", 0, actions.closes)
+            scroll.scrollTo(0, if (direction < 0) 600 else 0)
+            drag(toast.frame, start, start + direction * 100, 300, 40f, 320f)
+            drag(toast.frame, start, start - direction * 150, 300)
+            assertEquals(0, actions.closes)
+        }
+    }
+
     @Test
     fun `swipes close only toward the edge past the threshold, not sideways, not from an input`() {
         val sheet = root(popup(1, "bottom_sheet", input = true), attach = true)
@@ -422,10 +483,7 @@ class PopupsV3SheetToastTest {
         drag(frame, y, y + 40, 40)
         assertEquals("fast", 2, actions.closes)
 
-        val input = frame.findViewWithTag<View>("e").let { box ->
-            fun find(view: View): View? = if (view is android.widget.EditText) view else (view as? ViewGroup)?.let { group -> (0 until group.childCount).firstNotNullOfOrNull { find(group.getChildAt(it)) } }
-            find(box)!!
-        }
+        val input = input(frame)!!
         val location = IntArray(2).also(input::getLocationOnScreen)
         drag(frame, location[1] + 5f, location[1] + 200f, 300, fromX = location[0] + 5f, toX = location[0] + 5f)
         assertEquals("from an input", 2, actions.closes)
@@ -452,6 +510,77 @@ class PopupsV3SheetToastTest {
     }
 
     private fun idle(ms: Long = 1_000) = shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ms))
+
+    @Test
+    fun `one intercepted move followed by a fast release closes once only toward the edge`() {
+        Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+        for ((layout, edge) in listOf("toast" to "top", "toast" to "bottom", "bottom_sheet" to "bottom")) {
+            val transport = Transport(emptyList())
+            val listener = Listener()
+            val style = JSONObject().put("heightMode", "px").put("height", 240).put("autoHideSeconds", 0)
+            val session = PopupV3Session(sdk, transport, { null }, popup(1, layout, edge, style), emptyMap(), listener)
+            session.start()
+            idle()
+            val root = session.view!!
+            measure(root)
+            val frame = root.frame
+            assertEquals(240, frame.height)
+            val dir = if (edge == "top") -1 else 1
+            fun gesture(move: Int, release: Int, end: Int = MotionEvent.ACTION_UP, elapsed: Long = 45) {
+                val start = SystemClock.uptimeMillis()
+                val location = IntArray(2).also(frame::getLocationOnScreen)
+                fun send(action: Int, time: Long, shift: Int) {
+                    val event = MotionEvent.obtain(start, start + time, action,
+                        location[0] + 100f, location[1] + 120f + shift * dir, 0)
+                    event.offsetLocation(-location[0].toFloat(), -location[1].toFloat())
+                    frame.dispatchTouchEvent(event)
+                    event.recycle()
+                }
+                send(MotionEvent.ACTION_DOWN, 0, 0)
+                send(MotionEvent.ACTION_MOVE, 32, move)
+                send(end, elapsed, release)
+                idle()
+            }
+            gesture(40, 48, MotionEvent.ACTION_CANCEL)
+            gesture(40, 48, elapsed = 500)
+            gesture(-40, -48)
+            gesture(40, -48)
+            assertTrue(transport.events.isEmpty())
+            assertEquals(0, listener.closed)
+            gesture(40, 48)
+            assertEquals(listOf(1 to "close"), transport.events)
+            assertEquals(1, listener.closed)
+        }
+    }
+
+    @Test
+    fun `a swipe at either edge cancels the held timer and sends close once even at its deadline`() {
+        Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+        for ((edge, seconds) in listOf("top" to 5, "bottom" to 0)) {
+            val transport = Transport(emptyList())
+            val clock = Clock()
+            val scheduler = Scheduler(clock)
+            val listener = Listener()
+            val popup = popup(1, "toast", edge, JSONObject().put("autoHideSeconds", seconds), input = true)
+            val toast = PopupV3Session(sdk, transport, { null }, popup, emptyMap(), listener, scheduler, { clock.now })
+            toast.start()
+            idle()
+            val root = toast.view!!
+            measure(root)
+            scheduler.advanceTo(4_999)
+            val field = input(root)!!
+            assertTrue(field.requestFocus())
+            scheduler.advanceTo(20_000)
+            assertTrue(transport.events.isEmpty())
+            field.clearFocus()
+            val y = screenTop(root.frame)
+            drag(root.frame, y, y + if (edge == "top") -150 else 150, 300)
+            scheduler.advanceTo(60_000)
+            idle()
+            assertEquals(1, listener.closed)
+            assertEquals(listOf(1 to "close"), transport.events)
+        }
+    }
 
     @Test
     fun `a toast lies over a modal opened after it, goes back to the activity, hides itself with close`() {

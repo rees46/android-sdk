@@ -14,6 +14,7 @@ import com.personalization.api.responses.search.Category
 import com.personalization.demo.DEMO_POPUPS
 import com.personalization.demo.STORIES_API_V3_DOMAIN
 import com.personalization.demo.demoShareUrl
+import com.personalization.demo.showPopupById
 import com.personalization.ui.PersonalizationTheme
 import com.personalization.ui.components.PersonalizationSuggestionRow
 import com.personalization.ui.components.PersonalizationTitle
@@ -112,8 +113,9 @@ internal class ShopHome(private val shop: DemoShop) : ShopScreen {
     private fun showPopup(anchor: View) {
         PopupMenu(context, anchor).apply {
             DEMO_POPUPS.entries.forEachIndexed { index, (id, title) -> menu.add(Menu.NONE, id, index, title) }
+            val byId = menu.add(Menu.NONE, Menu.NONE, DEMO_POPUPS.size, "Show by ID…")
             setOnMenuItemClickListener { item ->
-                shop.sdk.popups.show(item.itemId)
+                if (item == byId) showPopupById(context, shop.sdk.popups::show) else shop.sdk.popups.show(item.itemId)
                 true
             }
         }.show()

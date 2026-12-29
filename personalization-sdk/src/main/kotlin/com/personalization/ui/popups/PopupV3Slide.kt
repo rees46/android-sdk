@@ -2,19 +2,22 @@ package com.personalization.ui.popups
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
-import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.appcompat.widget.AppCompatImageView
 import com.bumptech.glide.Glide
+import com.bumptech.glide.load.resource.bitmap.DownsampleStrategy
 import com.personalization.popups.PopupV3Specs
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Карусель попапа (`slide`, DEV-4953) — как скрипт `SLIDER` компилятора:
@@ -27,14 +30,17 @@ import kotlin.math.abs
  *   закрывает попап с `close`.
  */
 @SuppressLint("ViewConstructor")
-internal class PopupV3SlideView(
+internal class PopupV3SlideView @JvmOverloads constructor(
     context: Context,
     private val spec: PopupV3Specs.Carousel,
-    private val ctx: PopupV3RenderContext
+    private val ctx: PopupV3RenderContext,
+    private val autoHeight: Boolean = false
 ) : LinearLayout(context) {
 
     private val viewport = Viewport(context)
     private val slides: List<View>
+    private val ratios = DoubleArray(spec.slides.size)
+    private val footers = mutableMapOf<Int, View>()
     private val dots = ArrayList<View>()
     private val heightPx = ctx.dp(spec.height)
     private var autoplayOn = spec.autoplay
@@ -62,13 +68,14 @@ internal class PopupV3SlideView(
         val inset = if (spec.borderWidth > 0) ctx.dp(spec.borderWidth).coerceAtLeast(1) else 0
         setPadding(inset, inset, inset, inset)
         popupClipRound(ctx.dpF(spec.radius))
-        slides = spec.slides.map(::slideView)
+        slides = spec.slides.mapIndexed(::slideView)
         slides.forEach { viewport.addView(it) }
         if (spec.showArrows) {
             viewport.addView(arrow("‹", ctx.texts.previous, Gravity.START) { manual(index - 1) })
             viewport.addView(arrow("›", ctx.texts.next, Gravity.END) { manual(index + 1) })
         }
-        addView(viewport, LayoutParams(LayoutParams.MATCH_PARENT, heightPx))
+        addView(viewport, LayoutParams(LayoutParams.MATCH_PARENT, if (autoHeight) LayoutParams.WRAP_CONTENT else heightPx))
+        footers.values.forEach { addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)) }
         if (spec.showDots) {
             val row = LinearLayout(context).apply {
                 orientation = HORIZONTAL
@@ -117,7 +124,13 @@ internal class PopupV3SlideView(
     /** По кругу, как `go()` скрипта. */
     private fun go(next: Int) {
         if (slides.isEmpty()) return
+        val previous = index
         index = ((next % slides.size) + slides.size) % slides.size
+        if (autoHeight && previous != index) {
+            footers[previous]?.visibility = GONE
+            footers[index]?.visibility = VISIBLE
+            viewport.requestLayout()
+        }
         viewport.drag = 0f
         viewport.place(animated = true)
         dots.forEachIndexed { i, dot ->
@@ -131,11 +144,22 @@ internal class PopupV3SlideView(
         }
     }
 
-    private fun slideView(slide: PopupV3Specs.Slide): View {
+    private fun slideView(page: Int, slide: PopupV3Specs.Slide): View {
         val textOnly = slide.imageUrl == null && slide.message != null
         val frame = FrameLayout(context).apply { setBackgroundColor(spec.background) }
+        // In auto mode the media gets the entire viewport, even at the 80 dp minimum.
+        val footer = if (autoHeight && (slide.hasButton || (!textOnly && slide.message != null))) {
+            LinearLayout(context).apply {
+                orientation = VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                visibility = if (page == index) VISIBLE else GONE
+                setPadding(ctx.dp(12.0), 0, ctx.dp(12.0), ctx.dp(10.0))
+                footers[page] = this
+            }
+        } else null
         slide.imageUrl?.let { url ->
-            frame.addView(ImageView(context).apply {
+            val image = if (autoHeight) SlideImage(context, page) else ImageView(context)
+            frame.addView(image.apply {
                 contentDescription = slide.imageAlt
                 scaleType = when (spec.fit) {
                     "contain" -> ImageView.ScaleType.FIT_CENTER
@@ -143,10 +167,15 @@ internal class PopupV3SlideView(
                     "none" -> ImageView.ScaleType.CENTER
                     else -> ImageView.ScaleType.CENTER_CROP
                 }
-                Glide.with(context).load(ctx.runtime(url)).into(this)
+                val request = Glide.with(context).load(ctx.runtime(url))
+                // Decode without cropping to the previous page, bounded as for a standalone image.
+                if (autoHeight) request.dontTransform()
+                    .downsample(DownsampleStrategy.AT_MOST)
+                    .override(ctx.screenWidthPx.coerceAtLeast(1), ctx.screenHeightPx.coerceAtLeast(1))
+                request.into(this)
             }, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         }
-        val buttonSpace = if (slide.hasButton) ctx.dp(BUTTON_SPACE) else 0
+        val buttonSpace = if (slide.hasButton && footer == null) ctx.dp(BUTTON_SPACE) else 0
         slide.message?.let { message ->
             val caption = PopupV3TextView(context).apply {
                 PopupV3Text.style(this, spec.fontFamily, spec.fontSize, spec.fontWeight, spec.textColor, spec.lineHeight)
@@ -156,6 +185,9 @@ internal class PopupV3SlideView(
             if (textOnly) {
                 frame.setPadding(ctx.dp(20.0), ctx.dp(16.0), ctx.dp(20.0), ctx.dp(16.0) + buttonSpace)
                 frame.addView(caption, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+            } else if (footer != null) {
+                caption.setPadding(0, ctx.dp(10.0), 0, 0)
+                footer.addView(caption, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             } else {
                 caption.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0, CAPTION_SHADE))
                 caption.setPadding(ctx.dp(12.0), ctx.dp(10.0), ctx.dp(12.0), ctx.dp(10.0) + buttonSpace)
@@ -163,18 +195,39 @@ internal class PopupV3SlideView(
             }
         }
         slide.href?.let { href ->
-            frame.isClickable = true
-            frame.setOnClickListener {
+            val open = OnClickListener {
                 ctx.actions.click()
                 ctx.actions.openLink(ctx.runtime(href))
             }
+            frame.setOnClickListener(open)
+            footer?.setOnClickListener(open)
         }
-        if (slide.hasButton) frame.addView(button(slide), FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-            bottomMargin = ctx.dp(12.0)
-            marginStart = ctx.dp(12.0)
-            marginEnd = ctx.dp(12.0)
-        })
+        if (slide.hasButton) {
+            if (footer != null) {
+                footer.addView(button(slide), LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = ctx.dp(10.0)
+                })
+            } else {
+                frame.addView(button(slide), FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+                    bottomMargin = ctx.dp(12.0)
+                    marginStart = ctx.dp(12.0)
+                    marginEnd = ctx.dp(12.0)
+                })
+            }
+        }
         return frame
+    }
+
+    private inner class SlideImage(context: Context, private val page: Int) : AppCompatImageView(context) {
+        override fun setImageDrawable(drawable: Drawable?) {
+            super.setImageDrawable(drawable)
+            val width = drawable?.intrinsicWidth ?: 0
+            val height = drawable?.intrinsicHeight ?: 0
+            val ratio = if (width > 0 && height > 0) height.toDouble() / width else 0.0
+            if (ratios[page] == ratio) return
+            ratios[page] = ratio
+            if (page == index) viewport.requestLayout()
+        }
     }
 
     private fun button(slide: PopupV3Specs.Slide): TextView = PopupV3TextView(context).apply {
@@ -231,9 +284,20 @@ internal class PopupV3SlideView(
         private var downY = 0f
         private var dragging = false
         private var declined = false
+        private var lastWidth = 0
 
         init {
             clipChildren = true
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            if (!autoHeight) return super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            val width = MeasureSpec.getSize(widthMeasureSpec)
+            val ratio = ratios[index]
+            val height = if (width > 0 && ratio > 0) {
+                (width * ratio).roundToInt().coerceIn(ctx.dp(80.0), MEASURED_SIZE_MASK)
+            } else heightPx
+            super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
         }
 
         fun place(animated: Boolean) {
@@ -246,7 +310,10 @@ internal class PopupV3SlideView(
 
         override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
             super.onLayout(changed, left, top, right, bottom)
-            if (changed) place(animated = false)
+            if (right - left != lastWidth) {
+                lastWidth = right - left
+                place(animated = false)
+            }
         }
 
         override fun onInterceptTouchEvent(event: MotionEvent): Boolean = track(event)

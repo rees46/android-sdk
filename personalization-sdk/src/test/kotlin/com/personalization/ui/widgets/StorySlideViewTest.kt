@@ -8,6 +8,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import androidx.core.graphics.Insets
+import androidx.media3.ui.AspectRatioFrameLayout
 import com.bumptech.glide.load.resource.gif.GifDrawable
 import com.personalization.Product
 import com.personalization.stories.models.Slide
@@ -40,6 +41,44 @@ class StorySlideViewTest {
     private val host = FakeHost()
 
     // --- API v3: the slide as the web SDK draws it, in the kit's look ------------------------------
+
+    @Test
+    fun `background fit belongs to the current V3 slide only, including GIFs`() {
+        host.v3 = true
+        fun image(fit: Any?): ImageView {
+            val json = JSONObject().put("type", "image").put("background", "https://cdn.test/a.gif")
+                .put("background_fit", fit)
+            return laidOut(Slide(json)).all().filterIsInstance<StoryImageView>().single()
+        }
+        assertEquals(ImageView.ScaleType.CENTER_CROP, image("cover").scaleType)
+        for (value in listOf(null, JSONObject.NULL, "contain", "fill", true, 1, JSONObject(), JSONArray())) {
+            assertEquals(ImageView.ScaleType.FIT_CENTER, image(value).scaleType)
+        }
+        assertEquals(ImageView.ScaleType.CENTER_CROP, image("cover").scaleType)
+        host.v3 = false
+        assertEquals(ImageView.ScaleType.FIT_CENTER, image("cover").scaleType)
+    }
+
+    @Test
+    fun `the preview and fallback poster match the first video frame`() {
+        host.v3 = true
+        for (fit in listOf("cover", null, "contain", "cover")) {
+            val slide = Slide(JSONObject().put("type", "video").put("background", "https://cdn.test/v.mp4")
+                .put("preview", "https://cdn.test/p.jpg").put("background_fit", fit))
+            val mode = if (fit == "cover") ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER
+            val video = laidOut(slide)
+            val poster = video.all().filterIsInstance<StoryImageView>().single()
+            assertEquals(mode, poster.scaleType)
+            assertEquals(View.VISIBLE, poster.visibility)
+            video.hidePoster()
+            assertEquals(View.GONE, poster.visibility)
+            val resize = if (fit == "cover") AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
+            assertEquals(resize, video.playerView!!.resizeMode)
+            val fallback = StorySlideView(activity, 0, 0, slide, 1, host, videoPoster = true)
+            assertNull(fallback.playerView)
+            assertEquals(mode, fallback.all().filterIsInstance<StoryImageView>().single().scaleType)
+        }
+    }
 
     @Test
     fun `on api v3 the media is decided by type and the slide is painted with its background_color`() {

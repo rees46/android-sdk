@@ -28,7 +28,7 @@ android {
     if (localPropertiesFile.exists()) {
         localProperties.load(new FileInputStream(localPropertiesFile))
     }
-    def shopId = localProperties.getProperty('shop.id', '357382bf66ac0ce2f1722677c59511')
+    def shopId = localProperties.getProperty('shop.id', 'c1140c8254976de297c3caf971701a')
     // Server-side shop secret (orders/by_user). Kept out of source — set shop.secret in local.properties.
     def shopSecret = localProperties.getProperty('shop.secret', 'demo-shop-secret')
     // Second shop — powers the "Multi-instance" tab where two shops live at once. Override in

@@ -1,13 +1,17 @@
 package com.personalization.ui.popups
 
 import android.app.Activity
+import android.graphics.drawable.GradientDrawable
 import android.os.Looper
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.ScrollView
 import android.widget.TextView
+import com.bumptech.glide.Glide
 import com.personalization.popups.PopupV3
 import com.personalization.popups.PopupV3Design
 import com.personalization.popups.PopupV3Element
@@ -192,6 +196,140 @@ class PopupV3CarouselTest {
     }
 
     // --- На экране ---
+
+    private fun View.measureAt(width: Int, height: Int? = null) {
+        measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(height ?: 0, if (height == null) View.MeasureSpec.UNSPECIFIED else View.MeasureSpec.EXACTLY))
+        layout(0, 0, measuredWidth, measuredHeight)
+    }
+
+    /** Deliver an uncropped drawable without a network request, as Glide's ImageView target does. */
+    private fun ImageView.deliver(width: Int, height: Int) {
+        Glide.with(this).clear(this)
+        setImageDrawable(GradientDrawable().apply { setSize(width, height) })
+    }
+
+    @Test
+    fun `only JSON true opts in and invalid dimensions or a failed load restore the fallback`() {
+        for (value in listOf(null, "true", 1, false)) {
+            val view = render(design(three.take(1), "slideAutoHeight" to value))
+            find(view, ImageView::class.java).single().deliver(320, 400)
+            view.measureAt(320)
+            assertEquals(220, view.getChildAt(0).height)
+        }
+        for (auto in listOf(false, true)) {
+            val view = render(design(three.take(1), "slideAutoHeight" to auto, "slideHeight" to 180))
+            val image = find(view, ImageView::class.java).single()
+            view.measureAt(320)
+            assertEquals(180, view.getChildAt(0).height)
+            image.deliver(320, 400)
+            view.measureAt(320)
+            assertEquals(if (auto) 400 else 180, view.getChildAt(0).height)
+            view.measureAt(0)
+            assertEquals(180, view.getChildAt(0).height)
+            image.deliver(0, 400)
+            view.measureAt(320)
+            assertEquals(180, view.getChildAt(0).height)
+            image.deliver(320, 160)
+            view.measureAt(320)
+            image.setImageDrawable(null)
+            view.measureAt(320)
+            assertEquals(180, view.getChildAt(0).height)
+        }
+    }
+
+    @Test
+    fun `active drawable follows arrows next dots and swipes and resizes on a width change`() {
+        val view = render(design(three + three.first(), "slideAutoHeight" to true))
+        val viewport = view.getChildAt(0)
+        val images = find(view, ImageView::class.java)
+        fun checkHeight(expected: Int, width: Int = 320) {
+            view.measureAt(width)
+            assertEquals(expected, viewport.height)
+            assertFalse(view.isLayoutRequested)
+        }
+        checkHeight(220)
+        images[0].deliver(320, 400)
+        checkHeight(400)
+        checkHeight(200, 160)
+        view.findViewWithTag<View>("slide-next").performClick()
+        checkHeight(220)
+        images[1].deliver(320, 160)
+        images[2].deliver(320, 40)
+        checkHeight(160)
+        find(view, TextView::class.java).single { it.tag == "slide-button" && it.text.toString() == "Далее" }.performClick()
+        checkHeight(220)
+        swipe(viewport, -100f)
+        checkHeight(80)
+        (view.getChildAt(view.childCount - 1) as ViewGroup).getChildAt(0).performClick()
+        checkHeight(400)
+        assertFalse(view.isAutoplaying)
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test
+    fun `autoplay remeasures cached images on every turn including wraparound`() {
+        val view = render(design(three.take(2), "slideAutoHeight" to true, "slideIntervalMs" to 1000))
+        val images = find(view, ImageView::class.java)
+        images[0].deliver(320, 400)
+        images[1].deliver(320, 160)
+        for (height in listOf(400, 160, 400)) {
+            view.measureAt(320)
+            assertEquals(height, view.getChildAt(0).height)
+            idle(1000)
+        }
+        assertTrue(view.isAutoplaying)
+    }
+
+    @Test
+    fun `auto frames follow media and footer while fixed frames scroll through surrounding content`() {
+        for (layout in listOf("modal", "bottom_sheet")) for (fixed in listOf(false, true)) {
+            val frame = JSONObject("""{"width":320,"widthMode":"px","padding":0,"borderWidth":0}""")
+            if (fixed) frame.put("heightMode", "px").put("height", 240)
+            val design = JSONObject("""{"rows":[{"id":"r","columns":[100]}],"elements":[
+                {"id":"before","type":"text","rowId":"r","style":{"message":"Before"}},
+                {"id":"carousel","type":"slide","rowId":"r","style":{"slideAutoHeight":true,"slides":[
+                    {"imageUrl":"https://cdn.test/portrait","message":"Caption","buttonText":"Next","buttonAction":"next"},
+                    {"imageUrl":"https://cdn.test/wide","message":"Caption","buttonText":"Close","buttonAction":"close"}]}},
+                {"id":"after","type":"text","rowId":"r","style":{"message":"After"}}
+            ]}""").put("frameStyle", frame)
+            val json = JSONObject().put("id", 1).put("layout", layout).put("trigger_type", "app_start").put("design", design)
+            val popup = (PopupV3.parse(json) as PopupV3.Parsed.Ok).popup
+            val root = PopupV3RootView(activity, popup, popup.design, emptyMap(), PopupV3State(), actions, null, true) {}
+            activity.setContentView(root)
+            root.measureAt(390, 800)
+            val view = find(root, PopupV3SlideView::class.java).single()
+            val images = find(view, ImageView::class.java)
+            val scroll = find(root, ScrollView::class.java).single()
+            images[0].deliver(320, 400)
+            images[1].deliver(320, 40)
+            root.measureAt(390, 800)
+            val tall = root.frame.height
+            assertEquals(400, view.getChildAt(0).height)
+            assertEquals(fixed, scroll.canScrollVertically(1))
+            if (fixed) {
+                assertEquals(240, tall)
+                scroll.scrollTo(0, 1000)
+                assertTrue(scroll.scrollY > 0)
+            }
+            for (index in 0..1) {
+                view.manual(index)
+                root.measureAt(390, 800)
+                val caption = find(view, TextView::class.java).single { it.isShown && it.text.toString() == "Caption" }
+                val button = find(view, TextView::class.java).single { it.isShown && it.tag == "slide-button" }
+                fun top(v: View) = IntArray(2).also(v::getLocationOnScreen)[1]
+                val order = listOf(root.findViewWithTag<View>("before"), images[index], caption, button,
+                    view.getChildAt(view.childCount - 1), root.findViewWithTag<View>("after"))
+                order.zipWithNext().forEach { (a, b) ->
+                    assertTrue(a.height > 0 && top(a) + a.height <= top(b))
+                }
+                if (layout == "bottom_sheet") assertEquals(800, root.frame.bottom)
+            }
+            assertEquals(80, view.getChildAt(0).height)
+            assertEquals(if (fixed) tall else tall - 320, root.frame.height)
+            assertEquals((scroll.getChildAt(0).height - scroll.height).coerceAtLeast(0), scroll.scrollY)
+        }
+    }
 
     @Test
     fun `arrows and dots navigate in a circle and send no click, a manual switch stops the autoplay`() {

@@ -110,7 +110,7 @@ internal interface StorySlideHost {
 /**
  * Вёрстка одного слайда (Card/Story). Медиа-слайд строится в тёмном контексте (C1),
  * слайд без медиа — в теме хоста на Background/Card (C2). Слои снизу вверх: поля вокруг
- * медиа, фото/видео целиком (fit), скрим (C3), слой касаний, органы управления с отступами
+ * медиа, фото/видео (contain или cover), скрим (C3), слой касаний, органы управления с отступами
  * от системных панелей и выреза, опросы, ряд низа со шторкой товаров (открытая накрывает карточку
  * опроса, как на iOS), навигация (прогресс, крестик, «Поделиться» — поверх опросов, как в веб-SDK),
  * кнопка «Повторить» (C5). Медиа идёт под панели, органы управления — нет.
@@ -264,11 +264,12 @@ internal class StorySlideView(
     }
 
     private fun addMedia() {
-        poster.scaleType = ImageView.ScaleType.FIT_CENTER
+        val cover = host.v3 && slide.coverBackground
+        poster.scaleType = if (cover) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER
         if (isVideo) {
             playerView = PlayerView(context).apply {
                 useController = false
-                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                resizeMode = if (cover) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
                 setShutterBackgroundColor(Color.TRANSPARENT)
                 setBackgroundColor(Color.TRANSPARENT)
             }
