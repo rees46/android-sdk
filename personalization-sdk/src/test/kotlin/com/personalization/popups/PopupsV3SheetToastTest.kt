@@ -512,6 +512,48 @@ class PopupsV3SheetToastTest {
     private fun idle(ms: Long = 1_000) = shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ms))
 
     @Test
+    fun `one intercepted move followed by a fast release closes once only toward the edge`() {
+        Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+        for ((layout, edge) in listOf("toast" to "top", "toast" to "bottom", "bottom_sheet" to "bottom")) {
+            val transport = Transport(emptyList())
+            val listener = Listener()
+            val style = JSONObject().put("heightMode", "px").put("height", 240).put("autoHideSeconds", 0)
+            val session = PopupV3Session(sdk, transport, { null }, popup(1, layout, edge, style), emptyMap(), listener)
+            session.start()
+            idle()
+            val root = session.view!!
+            measure(root)
+            val frame = root.frame
+            assertEquals(240, frame.height)
+            val dir = if (edge == "top") -1 else 1
+            fun gesture(move: Int, release: Int, end: Int = MotionEvent.ACTION_UP, elapsed: Long = 45) {
+                val start = SystemClock.uptimeMillis()
+                val location = IntArray(2).also(frame::getLocationOnScreen)
+                fun send(action: Int, time: Long, shift: Int) {
+                    val event = MotionEvent.obtain(start, start + time, action,
+                        location[0] + 100f, location[1] + 120f + shift * dir, 0)
+                    event.offsetLocation(-location[0].toFloat(), -location[1].toFloat())
+                    frame.dispatchTouchEvent(event)
+                    event.recycle()
+                }
+                send(MotionEvent.ACTION_DOWN, 0, 0)
+                send(MotionEvent.ACTION_MOVE, 32, move)
+                send(end, elapsed, release)
+                idle()
+            }
+            gesture(40, 48, MotionEvent.ACTION_CANCEL)
+            gesture(40, 48, elapsed = 500)
+            gesture(-40, -48)
+            gesture(40, -48)
+            assertTrue(transport.events.isEmpty())
+            assertEquals(0, listener.closed)
+            gesture(40, 48)
+            assertEquals(listOf(1 to "close"), transport.events)
+            assertEquals(1, listener.closed)
+        }
+    }
+
+    @Test
     fun `a swipe at either edge cancels the held timer and sends close once even at its deadline`() {
         Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
         for ((edge, seconds) in listOf("top" to 5, "bottom" to 0)) {

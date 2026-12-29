@@ -969,8 +969,11 @@ internal class PopupV3FrameView(
                 velocity = null
                 val density = resources.displayMetrics.density.toDouble()
                 val closes = if (edgeRules) {
+                    // The only MOVE may have intercepted a child, leaving translationY unchanged.
+                    // The final position also accounts for a finger returning away from the edge.
+                    val shift = (dy * swipeEdge).coerceAtLeast(0f) / density
                     event.actionMasked == MotionEvent.ACTION_UP &&
-                        PopupV3Swipe.closes(abs(translationY) / density, height / density, event.eventTime - downTime)
+                        PopupV3Swipe.closes(shift, height / density, event.eventTime - downTime)
                 } else {
                     abs(translationY) > height / 3f || speed > FLING_DP * resources.displayMetrics.density
                 }
