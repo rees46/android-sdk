@@ -6,11 +6,11 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
 import android.text.SpannableStringBuilder
 import android.text.TextUtils
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.animation.DecelerateInterpolator
@@ -18,6 +18,7 @@ import android.view.animation.LinearInterpolator
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.personalization.popups.PopupV3Element
+import com.personalization.popups.PopupV3Specs
 import com.personalization.popups.PopupV3WheelReply
 import com.personalization.popups.PopupV3WheelSpec
 import java.lang.ref.WeakReference
@@ -25,14 +26,14 @@ import java.lang.ref.WeakReference
 @SuppressLint("ViewConstructor")
 internal class PopupV3WheelView(private val element: PopupV3Element, private val ctx: PopupV3RenderContext) : LinearLayout(ctx.context) {
     private val spec = PopupV3WheelSpec(element, ctx.texts)
+    private val box = PopupV3Specs.box(element)
     private val spinState = ctx.state.get<SpinState>(element, "wheelSpin")
         ?: SpinState().also { ctx.state[element, "wheelSpin"] = it }
     private val disk = Disk()
     private val button = TextView(context).apply {
         text = ctx.spans(spec.button)
         gravity = Gravity.CENTER
-        setTextColor(spec.buttonColor)
-        setTextSize(TypedValue.COMPLEX_UNIT_DIP, spec.buttonFontSize.toFloat())
+        PopupV3Text.style(this, box.fontFamily, spec.buttonFontSize, 600.0, spec.buttonColor)
         background = popupBackground(context, spec.buttonBackground, spec.buttonRadius)
         val horizontal = ctx.dp(spec.buttonPaddingX)
         val vertical = ctx.dp(spec.buttonPaddingY)
@@ -42,7 +43,8 @@ internal class PopupV3WheelView(private val element: PopupV3Element, private val
     }
     private val result = TextView(context).apply {
         gravity = Gravity.CENTER
-        setTextColor(com.personalization.popups.PopupV3Specs.box(element).textColor)
+        PopupV3Text.style(this, box.fontFamily, box.fontSize, 600.0, box.textColor, box.lineHeight)
+        visibility = GONE
         accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
     }
     private var animator: ValueAnimator? = null
@@ -100,27 +102,33 @@ internal class PopupV3WheelView(private val element: PopupV3Element, private val
         orientation = VERTICAL
         gravity = Gravity.CENTER_HORIZONTAL
         addView(disk, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
-        addView(button, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dp(8.0) })
-        addView(result, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(button, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dp(10.0) })
+        addView(result, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dp(10.0) })
         spinState.bind(this)
     }
 
     private fun spin() {
         if (disposed || !button.isEnabled) return
         if (spec.requireForm && !ctx.actions.formSubmitted) {
-            result.text = ctx.texts.wheelFormFirst
+            display(ctx.texts.wheelFormFirst)
             return
         }
         spinState.start(ctx.actions, element.id, spec.requireForm)
+    }
+
+    private fun display(text: CharSequence) {
+        result.text = text
+        result.visibility = if (text.isEmpty()) GONE else VISIBLE
     }
 
     private fun render(animate: Boolean = false) {
         animator?.cancel()
         val reply = spinState.reply
         button.isEnabled = !spinState.waiting && reply !is PopupV3WheelReply.Success
+        button.alpha = if (button.isEnabled) 1f else 0.6f
         when (reply) {
             null -> if (spinState.waiting) {
-                result.text = ""
+                display("")
                 animator = ValueAnimator.ofFloat(disk.angle, disk.angle + 360f).apply {
                     duration = 900L
                     repeatCount = ValueAnimator.INFINITE
@@ -130,7 +138,7 @@ internal class PopupV3WheelView(private val element: PopupV3Element, private val
                 }
             }
             is PopupV3WheelReply.Error -> {
-                result.text = if (reply.reason == "no_prizes") ctx.texts.wheelNoPrizes else ctx.texts.wheelError
+                display(if (reply.reason == "no_prizes") ctx.texts.wheelNoPrizes else ctx.texts.wheelError)
             }
             is PopupV3WheelReply.Success -> {
                 val index = reply.index?.takeIf { it in spec.sectors.indices }
@@ -158,12 +166,13 @@ internal class PopupV3WheelView(private val element: PopupV3Element, private val
         if (promo) vars["promo_code"] = prize
         ctx.state.updateRuntime(vars)
         val rendered = ctx.spans(if (prize.isEmpty()) spec.lose else spec.result)
-        result.text = if (promo && spec.needsPromoLine(prize, rendered)) {
+        val message = if (promo && spec.needsPromoLine(prize, rendered)) {
             SpannableStringBuilder(rendered.trimEnd()).apply {
                 if (isNotEmpty()) append('\n')
                 append(prize)
             }
         } else rendered
+        display(message)
         if (!spinState.prizeSent) {
             spinState.prizeSent = true
             ctx.actions.prize()
@@ -189,7 +198,11 @@ internal class PopupV3WheelView(private val element: PopupV3Element, private val
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val rect = RectF()
         private val pointer = Path()
-        private val textPaint = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG)
+        private val textPaint = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = spec.labelColor
+            typeface = Typeface.DEFAULT_BOLD
+            textAlign = Paint.Align.CENTER
+        }
         init {
             contentDescription = spec.sectors.joinToString(", ") { it.label }
         }
@@ -204,10 +217,14 @@ internal class PopupV3WheelView(private val element: PopupV3Element, private val
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val c = width / 2f
-            val r = c - ctx.dpF(6.0)
+            val r = c - ctx.dpF(4.0)
             if (r <= 0) return
             rect.set(c - r, c - r, c + r, c + r)
             val step = 360f / spec.sectors.size
+            // Web SVG viewBox 200 × 200: label centred at 62, hub 12, font 9, stroke 1.5.
+            val scale = r / 100f
+            textPaint.textSize = 9f * scale
+            val baseline = c - 62f * scale - (textPaint.ascent() + textPaint.descent()) / 2
             canvas.save()
             canvas.rotate(angle, c, c)
             spec.sectors.forEachIndexed { index, sector ->
@@ -216,27 +233,25 @@ internal class PopupV3WheelView(private val element: PopupV3Element, private val
                 canvas.drawArc(rect, -90f + index * step, step, true, paint)
                 paint.style = Paint.Style.STROKE
                 paint.color = spec.border
-                paint.strokeWidth = ctx.dpF(1.0)
+                paint.strokeWidth = 1.5f * scale
                 canvas.drawArc(rect, -90f + index * step, step, true, paint)
+            }
+            spec.sectors.forEachIndexed { index, sector ->
                 canvas.save()
-                canvas.rotate(-90f + (index + 0.5f) * step, c, c)
-                paint.style = Paint.Style.FILL
-                paint.color = spec.labelColor
-                paint.textSize = (r / 9).coerceAtMost(ctx.dpF(14.0))
-                paint.textAlign = Paint.Align.RIGHT
-                textPaint.set(paint)
-                canvas.drawText(TextUtils.ellipsize(sector.label, textPaint, r * 0.72f, TextUtils.TruncateAt.END).toString(), c + r * 0.9f, c - (paint.ascent() + paint.descent()) / 2, paint)
+                canvas.rotate((index + 0.5f) * step, c, c)
+                val label = TextUtils.ellipsize(sector.label, textPaint, r * 0.72f, TextUtils.TruncateAt.END)
+                canvas.drawText(label.toString(), c, baseline, textPaint)
                 canvas.restore()
             }
             canvas.restore()
             paint.style = Paint.Style.FILL
             paint.color = spec.border
-            canvas.drawCircle(c, c, r * 0.1f, paint)
+            canvas.drawCircle(c, c, 12f * scale, paint)
             paint.color = spec.pointer
             pointer.reset()
-            pointer.moveTo(c - ctx.dpF(8.0), 0f)
-            pointer.lineTo(c + ctx.dpF(8.0), 0f)
-            pointer.lineTo(c, ctx.dpF(20.0))
+            pointer.moveTo(c - ctx.dpF(10.0), 0f)
+            pointer.lineTo(c + ctx.dpF(10.0), 0f)
+            pointer.lineTo(c, ctx.dpF(18.0))
             pointer.close()
             canvas.drawPath(pointer, paint)
         }

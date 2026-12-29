@@ -7,6 +7,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Looper
 import android.text.Spanned
 import android.text.style.StyleSpan
+import android.view.View
 import android.widget.TextView
 import com.personalization.ui.components.PersonalizationProduct
 import com.personalization.ui.popups.PopupV3Actions
@@ -24,6 +25,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -102,13 +104,20 @@ class PopupsV3WheelTest {
         activity.setContentView(view)
         val button = view.getChildAt(1) as TextView
         val result = view.getChildAt(2) as TextView
+        assertEquals(View.GONE, result.visibility)
+        assertEquals(1f, button.alpha, 0.001f)
         button.performClick()
+        assertEquals(View.VISIBLE, result.visibility)
         assertTrue(actions.requests.isEmpty())
         actions.formSubmitted = true
         button.performClick()
         assertFalse(button.isEnabled)
+        assertEquals(0.6f, button.alpha, 0.001f)
+        assertEquals(View.GONE, result.visibility)
         actions.requests[0](PopupV3WheelReply.Error("form_required"))
         assertTrue(button.isEnabled)
+        assertEquals(1f, button.alpha, 0.001f)
+        assertEquals(View.VISIBLE, result.visibility)
         button.performClick()
         idle(10000)
         assertTrue(button.isEnabled)
@@ -120,6 +129,8 @@ class PopupsV3WheelTest {
         assertEquals("SAVE-10", result.text.toString())
         assertEquals("SAVE-10", ctx.variables["promo_code"])
         assertFalse(button.isEnabled)
+        assertEquals(0.6f, button.alpha, 0.001f)
+        assertEquals(View.VISIBLE, result.visibility)
         assertEquals(1, actions.prizes)
     }
 
@@ -193,9 +204,10 @@ class PopupsV3WheelTest {
         wheel.root.removeView(old)
         val active = wheel.view()
         wheel.root.addView(active)
-        idle(1_999)
+        // Leave room for Robolectric's animation frame ticks around view attachment.
+        idle(1_500)
         assertFalse(active.button.isEnabled)
-        idle(1)
+        idle(500)
         assertEquals(wheel.ctx.texts.wheelError, active.result)
         assertTrue(active.button.isEnabled)
         active.button.performClick()
@@ -271,6 +283,7 @@ class PopupsV3WheelTest {
         assertEquals("No code", render("Won", "none", "").toString())
     }
 
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test fun `wheel styles use editor defaults and the configured button dimensions and colors`() {
         val defaults = PopupV3WheelSpec(element(), PopupV3Texts())
         assertEquals(0xff111827.toInt(), defaults.labelColor)
@@ -283,8 +296,13 @@ class PopupsV3WheelTest {
         val spec = PopupV3WheelSpec(element(style), PopupV3Texts())
         assertEquals(0xff112233.toInt(), spec.border)
         assertEquals(0xff334455.toInt(), spec.pointer)
-        assertEquals(0xff445566.toInt(), spec.labelColor)
-        val button = PopupV3WheelView(element(style), wheel.ctx).button
+        assertEquals(0xff111827.toInt(), spec.labelColor)
+        val view = PopupV3WheelView(element(style), wheel.ctx)
+        val button = view.button
+        val result = view.getChildAt(2) as TextView
+        assertEquals(0xff445566.toInt(), result.currentTextColor)
+        assertEquals(600, result.typeface.weight)
+        assertEquals(600, button.typeface.weight)
         val background = button.background as GradientDrawable
         assertEquals(0xff556677.toInt(), background.color!!.defaultColor)
         assertEquals(0xff778899.toInt(), button.currentTextColor)
@@ -294,25 +312,39 @@ class PopupsV3WheelTest {
         assertEquals(wheel.ctx.dp(7.0), button.paddingBottom)
     }
 
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test fun `sector labels are dark by default and the hub takes the border color`() {
-        val style = JSONObject("""{"wheelBorderColor":"#123456","wheelSectors":[{"label":"A"},{"label":"B"}]}""")
-        val disk = PopupV3WheelView(element(style), Wheel().ctx).getChildAt(0)
+        val style = JSONObject("""{"textColor":"#ffffff","wheelBorderColor":"#123456","wheelSectors":[{"label":"A"},{"label":"B"}]}""")
+        val wheel = Wheel()
+        val disk = PopupV3WheelView(element(style), wheel.ctx).getChildAt(0)
+        val r = 140f - wheel.ctx.dpF(4.0)
         val labels = mutableListOf<Int>()
         val hubs = mutableListOf<Int>()
+        val rotations = mutableListOf<Float>()
         disk.layout(0, 0, 280, 280)
         disk.draw(object : Canvas() {
+            override fun rotate(degrees: Float) {
+                rotations += degrees
+            }
+
             override fun drawText(text: String, x: Float, y: Float, paint: Paint) {
                 labels += paint.color
+                assertTrue(paint.typeface.isBold)
+                assertEquals(Paint.Align.CENTER, paint.textAlign)
+                assertEquals(0.09f * r, paint.textSize, 0.01f)
+                assertEquals(140f, x, 0.01f)
+                assertEquals(140f - 0.62f * r, y + (paint.ascent() + paint.descent()) / 2, 0.01f)
             }
 
             override fun drawCircle(cx: Float, cy: Float, radius: Float, paint: Paint) {
                 assertEquals(140f, cx, 0f)
                 assertEquals(140f, cy, 0f)
-                assertTrue(radius > 0)
+                assertEquals(0.12f * r, radius, 0.01f)
                 hubs += paint.color
             }
         })
         assertEquals(List(2) { 0xff111827.toInt() }, labels)
+        assertEquals(listOf(90f, 270f), rotations.filter { it != 0f })
         assertEquals(listOf(0xff123456.toInt()), hubs)
     }
 

@@ -35,7 +35,7 @@ internal class PopupV3WheelSpec(element: PopupV3Element, texts: PopupV3Texts) {
     }.toList()
     val size = style.num("wheelSize", 280.0).coerceIn(120.0, 560.0)
     val border = style.color("wheelBorderColor", -1)
-    val labelColor = style.color("textColor", 0xff111827.toInt())
+    val labelColor = 0xff111827.toInt()
     val pointer = style.color("wheelPointerColor", 0xff111827.toInt())
     val button = style.text("wheelButtonText") ?: texts.spin
     val buttonBackground = style.color("buttonBgColor", 0xff111827.toInt())
