@@ -20,11 +20,13 @@ import android.widget.TextView
 import com.personalization.popups.PopupV3Element
 import com.personalization.popups.PopupV3WheelReply
 import com.personalization.popups.PopupV3WheelSpec
+import java.lang.ref.WeakReference
 
 @SuppressLint("ViewConstructor")
 internal class PopupV3WheelView(private val element: PopupV3Element, private val ctx: PopupV3RenderContext) : LinearLayout(ctx.context) {
     private val spec = PopupV3WheelSpec(element, ctx.texts)
-    private val handler = Handler(Looper.getMainLooper())
+    private val spinState = ctx.state.get<SpinState>(element, "wheelSpin")
+        ?: SpinState().also { ctx.state[element, "wheelSpin"] = it }
     private val disk = Disk()
     private val button = TextView(context).apply {
         text = ctx.spans(spec.button)
@@ -44,16 +46,53 @@ internal class PopupV3WheelView(private val element: PopupV3Element, private val
         accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
     }
     private var animator: ValueAnimator? = null
-    private var sequence = 0
-    private var waiting = false
     private var disposed = false
-    private var settled = false
-    private val timeout = Runnable {
-        if (waiting) {
+
+    // The popup session owns the request, deadline and answer. A rotation only replaces the observer.
+    private class SpinState {
+        private val handler = Handler(Looper.getMainLooper())
+        private var current: WeakReference<PopupV3WheelView>? = null
+        private var request: Any? = null
+        var waiting = false
+            private set
+        var reply: PopupV3WheelReply? = null
+            private set
+        var prizeSent = false
+
+        private val timeout = Runnable {
+            // Keep the request identity: a late success is valid until the visitor retries.
             waiting = false
-            animator?.cancel()
-            button.isEnabled = true
-            result.text = ctx.texts.wheelError
+            reply = PopupV3WheelReply.Error("timeout")
+            current?.get()?.render()
+        }
+
+        fun bind(view: PopupV3WheelView) {
+            current = WeakReference(view)
+            view.render()
+        }
+
+        fun unbind(view: PopupV3WheelView) {
+            if (current?.get() === view) current = null
+        }
+
+        fun start(actions: PopupV3Actions, elementId: String, requireForm: Boolean) {
+            if (waiting || reply is PopupV3WheelReply.Success) return
+            val token = Any()
+            request = token
+            waiting = true
+            reply = null
+            current?.get()?.render()
+            handler.postDelayed(timeout, 10_000L)
+            actions.wheelSpin(elementId, requireForm) { answer ->
+                if (request !== token) return@wheelSpin
+                request = null
+                handler.removeCallbacks(timeout)
+                val onTime = waiting
+                waiting = false
+                if (!onTime && answer is PopupV3WheelReply.Error) return@wheelSpin
+                reply = answer
+                current?.get()?.render(animate = onTime)
+            }
         }
     }
 
@@ -63,73 +102,55 @@ internal class PopupV3WheelView(private val element: PopupV3Element, private val
         addView(disk, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         addView(button, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dp(8.0) })
         addView(result, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        ctx.state.get<PopupV3WheelReply.Success>(element, "wheelResult")?.let { show(it) }
+        spinState.bind(this)
     }
 
     private fun spin() {
-        if (waiting || settled || disposed || !button.isEnabled) return
+        if (disposed || !button.isEnabled) return
         if (spec.requireForm && !ctx.actions.formSubmitted) {
             result.text = ctx.texts.wheelFormFirst
             return
         }
-        val request = ++sequence
-        waiting = true
-        button.isEnabled = false
-        result.text = ""
-        animator = ValueAnimator.ofFloat(disk.angle, disk.angle + 360f).apply {
-            duration = 900L
-            repeatCount = ValueAnimator.INFINITE
-            interpolator = LinearInterpolator()
-            addUpdateListener { disk.angle = it.animatedValue as Float }
-            start()
-        }
-        handler.postDelayed(timeout, 10_000L)
-        ctx.actions.wheelSpin(element.id, spec.requireForm) { reply ->
-            if (request != sequence) return@wheelSpin
-            // The prize is the visitor's even when the wheel is off the screen: the view that comes back, or a new one
-            // of the same popup after a rotation, shows it from the state.
-            if (reply is PopupV3WheelReply.Success && ctx.state.get<PopupV3WheelReply.Success>(element, "wheelResult") == null) {
-                ctx.state[element, "wheelResult"] = reply
-            }
-            if (disposed || settled) return@wheelSpin
-            handler.removeCallbacks(timeout)
-            val late = !waiting
-            waiting = false
-            animator?.cancel()
-            when (reply) {
-                is PopupV3WheelReply.Error -> {
-                    if (late) return@wheelSpin
-                    result.text = if (reply.reason == "no_prizes") ctx.texts.wheelNoPrizes else ctx.texts.wheelError
-                    button.isEnabled = true
+        spinState.start(ctx.actions, element.id, spec.requireForm)
+    }
+
+    private fun render(animate: Boolean = false) {
+        animator?.cancel()
+        val reply = spinState.reply
+        button.isEnabled = !spinState.waiting && reply !is PopupV3WheelReply.Success
+        when (reply) {
+            null -> if (spinState.waiting) {
+                result.text = ""
+                animator = ValueAnimator.ofFloat(disk.angle, disk.angle + 360f).apply {
+                    duration = 900L
+                    repeatCount = ValueAnimator.INFINITE
+                    interpolator = LinearInterpolator()
+                    addUpdateListener { disk.angle = it.animatedValue as Float }
+                    start()
                 }
-                is PopupV3WheelReply.Success -> {
-                    settled = true
-                    button.isEnabled = false
-                    ctx.state[element, "wheelResult"] = reply
-                    val index = reply.index?.takeIf { it in spec.sectors.indices }
-                    if (late || reply.repeat || index == null) show(reply)
-                    else {
-                        val start = disk.angle % 360f
-                        animator = ValueAnimator.ofFloat(start, 2160f + spec.angle(index)).apply {
-                            duration = spec.duration
-                            interpolator = DecelerateInterpolator()
-                            addUpdateListener { disk.angle = it.animatedValue as Float }
-                            addListener(object : android.animation.AnimatorListenerAdapter() {
-                                override fun onAnimationEnd(animation: android.animation.Animator) {
-                                    if (!disposed) show(reply)
-                                }
-                            })
-                            start()
+            }
+            is PopupV3WheelReply.Error -> {
+                result.text = if (reply.reason == "no_prizes") ctx.texts.wheelNoPrizes else ctx.texts.wheelError
+            }
+            is PopupV3WheelReply.Success -> {
+                val index = reply.index?.takeIf { it in spec.sectors.indices }
+                if (!animate || reply.repeat || index == null) return show(reply)
+                animator = ValueAnimator.ofFloat(disk.angle % 360f, 2160f + spec.angle(index)).apply {
+                    duration = spec.duration
+                    interpolator = DecelerateInterpolator()
+                    addUpdateListener { disk.angle = it.animatedValue as Float }
+                    addListener(object : android.animation.AnimatorListenerAdapter() {
+                        override fun onAnimationEnd(animation: android.animation.Animator) {
+                            if (!disposed) show(reply)
                         }
-                    }
+                    })
+                    start()
                 }
             }
         }
     }
 
     private fun show(reply: PopupV3WheelReply.Success) {
-        settled = true
-        button.isEnabled = false
         reply.index?.takeIf { it in spec.sectors.indices }?.let { disk.angle = spec.angle(it) }
         val promo = reply.type == "promo"
         val prize = if (promo) reply.prize.filterNot { it in "<>\"'&" }.ifBlank { "" } else reply.prize
@@ -143,8 +164,8 @@ internal class PopupV3WheelView(private val element: PopupV3Element, private val
                 append(prize)
             }
         } else rendered
-        if (ctx.state.get<Boolean>(element, "wheelPrizeSent") != true) {
-            ctx.state[element, "wheelPrizeSent"] = true
+        if (!spinState.prizeSent) {
+            spinState.prizeSent = true
             ctx.actions.prize()
         }
     }
@@ -153,20 +174,13 @@ internal class PopupV3WheelView(private val element: PopupV3Element, private val
         super.onAttachedToWindow()
         if (disposed) {
             disposed = false
-            ctx.state.get<PopupV3WheelReply.Success>(element, "wheelResult")?.let { show(it) }
-            if (waiting) {
-                waiting = false
-                if (!settled) {
-                    button.isEnabled = true
-                    result.text = ctx.texts.wheelError
-                }
-            }
+            spinState.bind(this)
         }
     }
 
     override fun onDetachedFromWindow() {
         disposed = true
-        handler.removeCallbacks(timeout)
+        spinState.unbind(this)
         animator?.cancel()
         super.onDetachedFromWindow()
     }
