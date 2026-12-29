@@ -55,8 +55,9 @@ internal class PopupV3WheelSpec(element: PopupV3Element, texts: PopupV3Texts) {
     /** Compare the rendered text so markup can surround or split a literal code. */
     fun needsPromoLine(prize: String, rendered: CharSequence): Boolean {
         if (prize.isBlank() || PopupV3Variables.hasPrizeToken(result)) return false
-        // SAVE in (SAVE) stands alone. SAVE-20 and SAVE20 are different codes.
-        val codeChar = """[\p{L}\p{M}\p{N}_-]"""
-        return !Regex("(?<!$codeChar)" + Regex.escape(prize) + "(?!$codeChar)").containsMatchIn(rendered)
+        // A separator can connect two parts of a code (SAVE.20), but a final period is punctuation.
+        val codeChar = """[\p{L}\p{M}\p{N}]"""
+        val wholeCode = Regex("(?<!$codeChar[_.+-]?)" + Regex.escape(prize) + "(?![_.+-]?$codeChar)")
+        return !wholeCode.containsMatchIn(rendered)
     }
 }

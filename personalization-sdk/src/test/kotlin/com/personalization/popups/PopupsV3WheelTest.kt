@@ -269,12 +269,21 @@ class PopupsV3WheelTest {
         assertEquals("Your code SALE", marked.toString())
         assertEquals(1, marked.getSpans(0, marked.length, StyleSpan::class.java).size)
         assertEquals("(SAVE)", render("(SA**VE**)", prize = "SAVE").toString())
+        assertEquals("SAVE.", render("**SAVE**.", prize = "SAVE").toString())
         assertEquals("(SAVE)", render("({{coupon_code}})", prize = "SAVE").toString())
-        assertEquals("(SAVE-20)", render("(SAVE-20)", prize = "SAVE-20").toString())
+        for (separator in listOf("", "-", "_", "+", ".")) {
+            val longer = "SAVE" + separator + "20"
+            assertEquals("($longer)", render("(**$longer**)", prize = longer).toString())
+            for (other in listOf(longer, "20" + separator + "SAVE")) {
+                assertEquals("Use $other\nSAVE", render("Use **$other**", prize = "SAVE").toString())
+            }
+        }
+        assertEquals("SAVE+20", render("{{ promo_code }}+20", prize = "SAVE").toString())
+        assertEquals("20.SAVE", render("20.{{ wheel_prize }}", prize = "SAVE").toString())
         assertEquals("Code: SAVE!", render("Code: SAVE!", prize = "SAVE").toString())
         assertEquals("(A+B.2)", render("(A+B.2)", prize = "A+B.2").toString())
         assertEquals("AAABx2\nA+B.2", render("AAABx2", prize = "A+B.2").toString())
-        for (other in listOf("SAVE-20", "SAVE20", "SAVE_20", "RESAVE", "PRE-SAVE", "ЯSAVE", "SAVEé")) {
+        for (other in listOf("SAVE-20-SAVE", "RESAVE", "PRE-SAVE", "ЯSAVE", "SAVEé")) {
             assertEquals("$other\nSAVE", render(other, prize = "SAVE").toString())
         }
         assertEquals("No code", render("Won", prize = "").toString())
