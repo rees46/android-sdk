@@ -13,6 +13,8 @@ import com.personalization.SdkLogHandler
 import com.personalization.SdkLogMessage
 import com.personalization.SdkRegistry
 import com.personalization.api.models.search.AgentDialogResponse
+import com.personalization.api.models.search.AgentMessage
+import com.personalization.api.models.search.AgentResponse
 import com.personalization.api.models.search.AgentSession
 import com.personalization.core.BridgeApi
 import com.personalization.core.internal.CoreV2
@@ -40,6 +42,7 @@ import okhttp3.HttpUrl
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.QueueDispatcher
 import okhttp3.mockwebserver.RecordedRequest
 import org.json.JSONObject
 import org.junit.After
@@ -185,6 +188,43 @@ class AgentSearchNamespaceTest {
             outcome { sdk.search.agentDialog() },
         )
         assertEquals(SearchApiImpl.AGENT_PATH, appPaths.poll())
+        assertTrue(apiPaths.none { it == SearchApiImpl.AGENT_PATH })
+    }
+
+    @Test
+    fun `flat successes and failed envelopes each make one request and finish once`() {
+        val main = HeldMain()
+        val sdk = bridgeInstance(main) {}
+        awaitState(sdk, SdkState.READY)
+        app.dispatcher = QueueDispatcher()
+        val dialog = """{"sessions":[{"id":12}],"session":null}"""
+        val answer = """{"session":{"id":12},"message":{"content":"Hi"}}"""
+        val results = mutableListOf<SdkResult<*>>()
+
+        for (body in listOf(dialog, """{"status":"fail","payload":$dialog}""")) {
+            app.enqueue(MockResponse().setBody(body))
+            val count = results.size
+            sdk.search.agentDialog(null, null) { results += it }
+            while (results.size == count && main.runNext()) Unit
+        }
+        for (body in listOf(answer, """{"status":"error","payload":$answer}""")) {
+            app.enqueue(MockResponse().setBody(body))
+            val count = results.size
+            sdk.search.agent("hi", null, null) { results += it }
+            while (results.size == count && main.runNext()) Unit
+        }
+
+        assertEquals(
+            listOf(
+                SdkResult.Success(AgentDialogResponse(sessions = listOf(AgentSession(12)))),
+                SdkResult.Failure(SdkError.Decoding),
+                SdkResult.Success(AgentResponse(AgentSession(12), AgentMessage(null, content = "Hi"))),
+                SdkResult.Failure(SdkError.Decoding),
+            ),
+            results,
+        )
+        assertEquals(4, app.requestCount)
+        assertEquals(listOf("GET", "GET", "POST", "POST"), List(4) { app.takeRequest().method })
         assertTrue(apiPaths.none { it == SearchApiImpl.AGENT_PATH })
     }
 

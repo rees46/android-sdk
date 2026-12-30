@@ -303,13 +303,13 @@
     {
       "name": "agentDialog: ответ без payload",
       "call": {"namespace": "search", "method": "agentDialog", "args": {}},
-      "response": {"status": 200, "body": {"sessions": [], "session": null}},
+      "response": {"status": 200, "body": {"status": "success", "sessions": [], "session": null}},
       "expect": {"error": {"type": "decoding"}}
     },
     {
       "name": "agent: ответ без payload",
       "call": {"namespace": "search", "method": "agent", "args": {"message": "привет"}},
-      "response": {"status": 200, "body": {"session": {"id": 13}, "message": {"id": 1, "role": "assistant", "content": "Привет"}}},
+      "response": {"status": 200, "body": {"status": "success", "session": {"id": 13}, "message": {"id": 1, "role": "assistant", "content": "Привет"}}},
       "expect": {"error": {"type": "decoding"}}
     },
     {
