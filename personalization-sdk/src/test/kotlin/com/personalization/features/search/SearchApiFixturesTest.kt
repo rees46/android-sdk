@@ -39,6 +39,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -96,6 +97,97 @@ class SearchApiFixturesTest {
         fixtures.server.enqueue(MockResponse().setResponseCode(200))
 
         assertEquals(SdkResult.Success(SearchBlankResponse()), fixtures.outcome { search.blank() })
+    }
+
+    @Test
+    fun `flat responses preserve order, long ids and optional message fields`() {
+        val message = """{"role":"future","products":[{"id":"A","oldprice":0},{"name":"no id"},{"id":"B"}]}"""
+        val session = """{"id":"3000000012","messages":[$message,{"id":3000000099}]}"""
+        val expected = AgentMessage(null, AgentMessageRole("future"), products = listOf(AgentProduct("A"), AgentProduct("B")))
+        val selected = AgentSession(3000000012, messages = listOf(expected, AgentMessage(3000000099)))
+        assertEquals(
+            AgentDialogResponse(listOf(AgentSession(9), AgentSession(4)), selected),
+            AgentJson.dialog(JSONObject("""{"sessions":[{"id":9},{"id":4}],"session":$session}""")),
+        )
+        assertEquals(AgentResponse(selected, expected), AgentJson.answer(JSONObject("""{"session":$session,"message":$message}""")))
+        assertEquals(AgentDialogResponse(), AgentJson.dialog(JSONObject("""{"sessions":[]}""")))
+        assertEquals(AgentDialogResponse(), AgentJson.dialog(JSONObject("""{"sessions":[],"session":null}""")))
+    }
+
+    @Test
+    fun `flat selected session ids are exact for both operations`() {
+        fun checkId(token: String, expected: Long?) {
+            val session = """{"id":$token}"""
+            val dialog = AgentJson.dialog(JSONObject("""{"sessions":[],"session":$session}"""))
+            val answer = AgentJson.answer(JSONObject("""{"session":$session,"message":{}}"""))
+            assertEquals(token, expected?.let { AgentDialogResponse(session = AgentSession(it)) }, dialog)
+            assertEquals(token, expected?.let { AgentResponse(AgentSession(it), AgentMessage(null)) }, answer)
+        }
+
+        for (id in listOf(Long.MIN_VALUE, 9_007_199_254_740_991L, 9_007_199_254_740_992L, 9_007_199_254_740_993L, Long.MAX_VALUE)) {
+            checkId(id.toString(), id)
+            checkId("\"$id\"", id)
+            checkId("\"$id.0\"", id)
+        }
+        checkId("\" 42 \"", 42)
+        checkId("42.0", 42)
+        checkId("4.2e1", 42)
+        checkId("\"9.007199254740993e15\"", 9_007_199_254_740_993L)
+        for (id in listOf("9223372036854775808", "-9223372036854775809", "12f", "1.5", "42.0000000000000001", "42e-1", "1e30")) {
+            checkId("\"$id\"", null)
+        }
+        // Android's JSONTokener already rounds these tokens to Double before calling the reader.
+        for (token in listOf("9223372036854775808", "-9223372036854775809", "9007199254740993.0", "-9007199254740993.0")) {
+            checkId(token, null)
+        }
+    }
+
+    @Test
+    fun `an envelope always wins over flat fields, even when invalid`() {
+        val flat = """{"sessions":[{"id":1}],"session":{"id":1},"message":{"id":1}}"""
+        val payload = JSONObject("""{"sessions":[{"id":2}],"session":{"id":2},"message":{"id":3}}""")
+        val mixed = JSONObject(flat).put("status", "success").put("payload", payload)
+        assertEquals(AgentDialogResponse(listOf(AgentSession(2)), AgentSession(2)), AgentJson.dialog(mixed))
+        assertEquals(AgentResponse(AgentSession(2), AgentMessage(3)), AgentJson.answer(mixed))
+        mixed.put("payload", JSONObject())
+        assertEquals(AgentDialogResponse(), AgentJson.dialog(mixed))
+        assertNull(AgentJson.answer(mixed))
+
+        for (invalid in listOf(
+            JSONObject(flat).put("payload", payload),
+            JSONObject(flat).put("status", JSONObject.NULL).put("payload", payload),
+            JSONObject(flat).put("status", "fail").put("payload", payload),
+            JSONObject(flat).put("status", "error").put("payload", payload),
+            JSONObject(flat).put("status", "success").put("payload", JSONObject.NULL),
+            JSONObject(flat).put("status", "success").put("payload", "bad"),
+            JSONObject(flat).put("error", "unavailable"),
+            JSONObject(flat).put("errors", "unavailable"),
+            JSONObject(flat).put("fail", true),
+            JSONObject(flat).put("success", false),
+        )) {
+            assertNull(invalid.toString(), AgentJson.dialog(invalid))
+            assertNull(invalid.toString(), AgentJson.answer(invalid))
+        }
+    }
+
+    @Test
+    fun `a flat response must match its operation`() {
+        for (body in listOf(null, JSONObject(), JSONObject("""{"session":{"id":1}}"""), JSONObject("""{"message":"failed"}"""))) {
+            assertNull(AgentJson.dialog(body))
+            assertNull(AgentJson.answer(body))
+        }
+        assertNull(AgentJson.dialog(JSONObject("""{"session":{"id":1},"message":{}}""")))
+        assertNull(AgentJson.dialog(JSONObject("""{"sessions":[],"message":"failed"}""")))
+        assertNull(AgentJson.answer(JSONObject("""{"sessions":[],"session":{"id":1}}""")))
+        for (bad in listOf("null", "false", "{}", "1.5", "\"bad\"")) {
+            assertNull(AgentJson.dialog(JSONObject("""{"sessions":$bad}""")))
+            assertNull(AgentJson.answer(JSONObject("""{"session":{"id":$bad},"message":{}}""")))
+        }
+        for (bad in listOf("[]", "false", "42", "\"bad\"")) {
+            assertNull(AgentJson.dialog(JSONObject("""{"sessions":[],"session":$bad}""")))
+            assertNull(AgentJson.answer(JSONObject("""{"session":{"id":1},"message":$bad}""")))
+        }
+        assertNull(AgentJson.dialog(JSONObject("""{"sessions":[],"session":{}}""")))
     }
 
     @Test
