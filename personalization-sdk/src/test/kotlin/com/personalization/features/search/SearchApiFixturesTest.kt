@@ -115,6 +115,34 @@ class SearchApiFixturesTest {
     }
 
     @Test
+    fun `flat selected session ids are exact for both operations`() {
+        fun checkId(token: String, expected: Long?) {
+            val session = """{"id":$token}"""
+            val dialog = AgentJson.dialog(JSONObject("""{"sessions":[],"session":$session}"""))
+            val answer = AgentJson.answer(JSONObject("""{"session":$session,"message":{}}"""))
+            assertEquals(token, expected?.let { AgentDialogResponse(session = AgentSession(it)) }, dialog)
+            assertEquals(token, expected?.let { AgentResponse(AgentSession(it), AgentMessage(null)) }, answer)
+        }
+
+        for (id in listOf(Long.MIN_VALUE, 9_007_199_254_740_991L, 9_007_199_254_740_992L, 9_007_199_254_740_993L, Long.MAX_VALUE)) {
+            checkId(id.toString(), id)
+            checkId("\"$id\"", id)
+            checkId("\"$id.0\"", id)
+        }
+        checkId("\" 42 \"", 42)
+        checkId("42.0", 42)
+        checkId("4.2e1", 42)
+        checkId("\"9.007199254740993e15\"", 9_007_199_254_740_993L)
+        for (id in listOf("9223372036854775808", "-9223372036854775809", "12f", "1.5", "42.0000000000000001", "42e-1", "1e30")) {
+            checkId("\"$id\"", null)
+        }
+        // Android's JSONTokener already rounds these tokens to Double before calling the reader.
+        for (token in listOf("9223372036854775808", "-9223372036854775809", "9007199254740993.0", "-9007199254740993.0")) {
+            checkId(token, null)
+        }
+    }
+
+    @Test
     fun `an envelope always wins over flat fields, even when invalid`() {
         val flat = """{"sessions":[{"id":1}],"session":{"id":1},"message":{"id":1}}"""
         val payload = JSONObject("""{"sessions":[{"id":2}],"session":{"id":2},"message":{"id":3}}""")

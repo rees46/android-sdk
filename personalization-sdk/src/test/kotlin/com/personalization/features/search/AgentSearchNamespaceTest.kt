@@ -192,7 +192,7 @@ class AgentSearchNamespaceTest {
     }
 
     @Test
-    fun `flat successes and failed envelopes each make one request and finish once`() {
+    fun `flat successes, invalid ids and failed envelopes each make one request and finish once`() {
         val main = HeldMain()
         val sdk = bridgeInstance(main) {}
         awaitState(sdk, SdkState.READY)
@@ -201,13 +201,15 @@ class AgentSearchNamespaceTest {
         val answer = """{"session":{"id":12},"message":{"content":"Hi"}}"""
         val results = mutableListOf<SdkResult<*>>()
 
-        for (body in listOf(dialog, """{"status":"fail","payload":$dialog}""")) {
+        val invalidDialog = """{"sessions":[],"session":{"id":"9223372036854775808"}}"""
+        val invalidAnswer = """{"session":{"id":"12f"},"message":{}}"""
+        for (body in listOf(dialog, invalidDialog, """{"status":"fail","payload":$dialog}""")) {
             app.enqueue(MockResponse().setBody(body))
             val count = results.size
             sdk.search.agentDialog(null, null) { results += it }
             while (results.size == count && main.runNext()) Unit
         }
-        for (body in listOf(answer, """{"status":"error","payload":$answer}""")) {
+        for (body in listOf(answer, invalidAnswer, """{"status":"error","payload":$answer}""")) {
             app.enqueue(MockResponse().setBody(body))
             val count = results.size
             sdk.search.agent("hi", null, null) { results += it }
@@ -218,13 +220,15 @@ class AgentSearchNamespaceTest {
             listOf(
                 SdkResult.Success(AgentDialogResponse(sessions = listOf(AgentSession(12)))),
                 SdkResult.Failure(SdkError.Decoding),
+                SdkResult.Failure(SdkError.Decoding),
                 SdkResult.Success(AgentResponse(AgentSession(12), AgentMessage(null, content = "Hi"))),
+                SdkResult.Failure(SdkError.Decoding),
                 SdkResult.Failure(SdkError.Decoding),
             ),
             results,
         )
-        assertEquals(4, app.requestCount)
-        assertEquals(listOf("GET", "GET", "POST", "POST"), List(4) { app.takeRequest().method })
+        assertEquals(6, app.requestCount)
+        assertEquals(listOf("GET", "GET", "GET", "POST", "POST", "POST"), List(6) { app.takeRequest().method })
         assertTrue(apiPaths.none { it == SearchApiImpl.AGENT_PATH })
     }
 
